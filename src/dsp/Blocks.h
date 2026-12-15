@@ -24,6 +24,13 @@ struct Context
     double beat = 0.0;
     double beatsPerSample = 0.0;
     bool sampleJump = false; // a block sets this to move a loaded sample's playhead elsewhere
+
+    // Patching, set by the chain: what each block put out (later ones from the sample
+    // before), what came out of the whole chain last sample, and what a Feedback block
+    // sends back: a block, or -1 for the end of the chain.
+    const Frame* outputs = nullptr;
+    Frame end;
+    int from = -1;
 };
 
 // Hides a jump in a signal by fading out the difference it left.

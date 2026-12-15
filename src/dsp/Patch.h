@@ -23,8 +23,12 @@ inline Frame operator* (Frame a, float g) { return { a.l * g, a.r * g }; }
 inline Frame mixFrames (Frame a, Frame b, float t) { return a + (b - a) * t; }
 
 // The kinds of module. A chain can hold any of them, the same one more than once.
-enum class Block { Cuts, Databend, Grains, Spectral, Metal, Vca, Distortion, Delay, Slow };
-inline constexpr int numBlockTypes = 9;
+enum class Block
+{
+    Cuts, Databend, Grains, Spectral, Metal, Vca, Distortion, Delay, Slow,
+    Feedback, Roll, Laser, Mouth, Sieve, Dive, Split, Code, Rewind, Spiral, Ring
+};
+inline constexpr int numBlockTypes = 20;
 inline constexpr int maxModules = 8;
 inline constexpr int maxSwitches = 3;
 
@@ -39,9 +43,20 @@ enum class Knob
     VcaVolume,
     DistMode, DistDrive, DistCharacter, DistFeedback, DistBias, DistTone, DistPunch, DistWet,
     DelayTime, DelayFeedback, DelayTaps, DelaySpread, DelayDiffusion, DelayWobble, DelayTone, DelayWet,
-    SlowSpeed, SlowLength, SlowRamp, SlowWet
+    SlowSpeed, SlowLength, SlowRamp, SlowWet,
+    FbAmount, FbTime, FbTone, FbDrive,
+    RollChance, RollRepeats, RollCurve, RollPitch, RollFade, RollWet,
+    LaserZap, LaserPitch, LaserSweep, LaserTime, LaserFeedback, LaserWet,
+    MouthVowel, MouthTalk, MouthSize, MouthResonance, MouthWet,
+    SieveKeep, SieveFlicker, SieveNoise, SieveHold, SieveWet,
+    DiveDepth, DiveTime, DiveCurve, DiveSense, DiveWet,
+    SplitRate, SplitChaos, SplitHaas, SplitHollow, SplitWet,
+    CodeSteps, CodeHits, CodeRotate, CodeSize, CodeGate, CodeFilter,
+    RewindChance, RewindLength, RewindSpin, RewindBrake, RewindWet,
+    SpiralShift, SpiralFeedback, SpiralDelay, SpiralSpread, SpiralWet,
+    RingNote, RingJump, RingRate, RingGlide, RingShape, RingWet
 };
-inline constexpr int numKnobs = 43;
+inline constexpr int numKnobs = 101;
 
 struct BlockInfo
 {
@@ -61,6 +76,17 @@ inline constexpr std::array<BlockInfo, numBlockTypes> blockInfo {{
     { "distortion", "Distortion", 23, 8, {} },
     { "delay",      "Delay",      31, 8, { "Sync", "Ping-pong", "Repitch" } },
     { "slow",       "Slow",       39, 4, { "Stretch", nullptr, nullptr } },
+    { "feedback",   "Feedback",   43, 4, { "Sync", nullptr, nullptr } },
+    { "roll",       "Roll",       47, 6, { "Reverse", nullptr, nullptr } },
+    { "laser",      "Laser",      53, 6, {} },
+    { "mouth",      "Mouth",      59, 5, { "Glide", nullptr, nullptr } },
+    { "sieve",      "Sieve",      64, 5, {} },
+    { "dive",       "Dive",       69, 5, { "On beat", nullptr, nullptr } },
+    { "split",      "Split",      74, 5, {} },
+    { "code",       "Code",       79, 6, { "Invert", nullptr, nullptr } },
+    { "rewind",     "Rewind",     85, 5, {} },
+    { "spiral",     "Spiral",     90, 5, {} },
+    { "ring",       "Ring",       95, 6, {} },
 }};
 
 inline const BlockInfo& infoOf (Block b) { return blockInfo[(size_t) b]; }
@@ -123,6 +149,64 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "slow_length",    "Length",    0.5f,  false },
     { "slow_ramp",      "Ramp",      0.0f,  false },
     { "slow_wet",       "Dry/Wet",   1.0f,  false },
+    { "fb_amount",      "Amount",    0.5f,  false },
+    { "fb_time",        "Time",      0.4f,  false },
+    { "fb_tone",        "Tone",      0.5f,  true  },
+    { "fb_drive",       "Drive",     0.3f,  false },
+    { "roll_chance",    "Chance",    0.4f,  false },
+    { "roll_repeats",   "Repeats",   0.4f,  false },
+    { "roll_curve",     "Curve",     0.7f,  true  },
+    { "roll_pitch",     "Pitch",     0.5f,  true  },
+    { "roll_fade",      "Fade",      0.2f,  false },
+    { "roll_wet",       "Dry/Wet",   1.0f,  false },
+    { "laser_zap",      "Zap",       0.5f,  false },
+    { "laser_pitch",    "Pitch",     0.5f,  false },
+    { "laser_sweep",    "Sweep",     0.5f,  false },
+    { "laser_time",     "Time",      0.3f,  false },
+    { "laser_feedback", "Feedback",  0.2f,  false },
+    { "laser_wet",      "Dry/Wet",   1.0f,  false },
+    { "mouth_vowel",    "Vowel",     0.0f,  false },
+    { "mouth_talk",     "Talk",      0.5f,  false },
+    { "mouth_size",     "Size",      0.5f,  true  },
+    { "mouth_res",      "Resonance", 0.5f,  false },
+    { "mouth_wet",      "Dry/Wet",   1.0f,  false },
+    { "sieve_keep",     "Keep",      0.3f,  false },
+    { "sieve_flicker",  "Flicker",   0.3f,  false },
+    { "sieve_noise",    "Noise",     0.0f,  false },
+    { "sieve_hold",     "Hold",      0.0f,  false },
+    { "sieve_wet",      "Dry/Wet",   1.0f,  false },
+    { "dive_depth",     "Depth",     0.2f,  true  },
+    { "dive_time",      "Time",      0.4f,  false },
+    { "dive_curve",     "Curve",     0.5f,  false },
+    { "dive_sense",     "Sense",     0.5f,  false },
+    { "dive_wet",       "Dry/Wet",   1.0f,  false },
+    { "split_rate",     "Rate",      0.5f,  false },
+    { "split_chaos",    "Chaos",     0.5f,  false },
+    { "split_haas",     "Haas",      0.3f,  false },
+    { "split_hollow",   "Hollow",    0.3f,  false },
+    { "split_wet",      "Dry/Wet",   1.0f,  false },
+    { "code_steps",     "Steps",     0.5f,  false },
+    { "code_hits",      "Hits",      0.4f,  false },
+    { "code_rotate",    "Rotate",    0.0f,  false },
+    { "code_size",      "Step",      0.5f,  false },
+    { "code_gate",      "Gate",      0.6f,  false },
+    { "code_filter",    "Filter",    0.0f,  false },
+    { "rewind_chance",  "Chance",    0.3f,  false },
+    { "rewind_length",  "Length",    0.4f,  false },
+    { "rewind_spin",    "Spin",      0.4f,  false },
+    { "rewind_brake",   "Brake",     0.3f,  false },
+    { "rewind_wet",     "Dry/Wet",   1.0f,  false },
+    { "spiral_shift",   "Shift",     0.65f, true  },
+    { "spiral_feedback","Feedback",  0.6f,  false },
+    { "spiral_delay",   "Delay",     0.3f,  false },
+    { "spiral_spread",  "Spread",    0.0f,  false },
+    { "spiral_wet",     "Dry/Wet",   0.6f,  false },
+    { "ring_note",      "Note",      0.5f,  false },
+    { "ring_jump",      "Jump",      0.4f,  false },
+    { "ring_rate",      "Rate",      0.5f,  false },
+    { "ring_glide",     "Glide",     0.1f,  false },
+    { "ring_shape",     "Shape",     0.0f,  false },
+    { "ring_wet",       "Dry/Wet",   0.8f,  false },
 }};
 
 using KnobValues = std::array<float, numKnobs>;
@@ -182,19 +266,39 @@ struct Envelope
 
 enum class SourceKind { Lfo, Envelope };
 
+// The settings of an LFO (Rate, Smooth, Phase) or envelope (Attack, Release, Gate) that
+// another source can move.
+inline constexpr int numSourceParams = 3;
+
 struct Source
 {
     SourceKind kind = SourceKind::Lfo;
     Lfo lfo;
     Envelope envelope;
+    std::array<Mover, numSourceParams> mover {};
+    std::array<float, numSourceParams> amount {};
 
     bool isOn() const { return kind == SourceKind::Lfo ? lfo.on : envelope.on; }
     bool operator== (const Source& o) const
     {
-        return kind == o.kind && (kind == SourceKind::Lfo ? lfo == o.lfo : envelope == o.envelope);
+        return kind == o.kind && (kind == SourceKind::Lfo ? lfo == o.lfo : envelope == o.envelope)
+            && mover == o.mover && amount == o.amount;
     }
     bool operator!= (const Source& o) const { return ! (*this == o); }
 };
+
+//==============================================================================
+// Patch cables. Each block takes its sound from the block before it, from the dry
+// input, or from any earlier block, so chains can split into branches. Blocks whose
+// output nothing takes are mixed together at the end. A Feedback block also has a
+// return: the end of the chain, or any block, even a later one.
+
+using Route = uint8_t;
+inline constexpr Route previousBlock = 0; // the block before, or the dry input for the first
+inline constexpr Route dryInput = 1;
+inline constexpr Route chainEnd = 0;      // for a return: what comes out of the chain
+inline constexpr Route fromBlock (int slot) { return (Route) (slot + 2); }
+inline constexpr int blockOf (Route r) { return (int) r - 2; } // negative for the others
 
 //==============================================================================
 
@@ -202,6 +306,8 @@ struct Module
 {
     Block type = Block::Cuts;
     bool on = true;
+    Route input = previousBlock; // where its sound comes from
+    Route from = chainEnd;       // Feedback only: what it sends back
     KnobValues value {};
     std::array<Mover, numKnobs> mover {};
     KnobValues amount {};
@@ -222,7 +328,8 @@ struct Module
 // Only the knobs a module uses count.
 inline bool sameModule (const Module& a, const Module& b)
 {
-    if (a.type != b.type || a.on != b.on || a.switches != b.switches)
+    if (a.type != b.type || a.on != b.on || a.switches != b.switches || a.input != b.input
+        || (a.type == Block::Feedback && a.from != b.from))
         return false;
     for (int k = a.firstKnob(); k < a.firstKnob() + a.knobCount(); ++k)
         if (a.value[(size_t) k] != b.value[(size_t) k] || a.mover[(size_t) k] != b.mover[(size_t) k]
@@ -295,19 +402,71 @@ inline void removeSource (Patch& patch, int index)
         patch.sources[(size_t) i] = patch.sources[(size_t) i + 1];
     --patch.sourceCount;
     const auto gone = moverOf (index);
+    const auto fix = [gone] (Mover& mover, float& amount)
+    {
+        if (mover == gone)
+        {
+            mover = Mover::None;
+            amount = 0.0f;
+        }
+        else if (mover > gone)
+        {
+            mover = (Mover) ((int) mover - 1);
+        }
+    };
     for (auto& m : patch.modules)
         for (size_t k = 0; k < m.mover.size(); ++k)
+            fix (m.mover[k], m.amount[k]);
+    for (auto& s : patch.sources)
+        for (size_t p = 0; p < s.mover.size(); ++p)
+            fix (s.mover[p], s.amount[p]);
+}
+
+// A route after the block at slot was taken out: to it becomes the usual one, and to
+// later blocks moves down one.
+inline Route routeAfterRemoving (Route r, int slot)
+{
+    const auto b = blockOf (r);
+    return b < 0 ? r : b == slot ? previousBlock : b > slot ? fromBlock (b - 1) : r;
+}
+
+// Keeps every cable on the same blocks after one moves from one place to another. An
+// input that would now come from a later block goes back to the usual one.
+inline void fixRoutesAfterMoving (Patch& patch, int from, int to)
+{
+    const auto moved = [from, to] (int b)
+    {
+        if (b == from)
+            return to;
+        if (from < to && b > from && b <= to)
+            return b - 1;
+        if (to < from && b >= to && b < from)
+            return b + 1;
+        return b;
+    };
+    for (int i = 0; i < patch.count; ++i)
+    {
+        auto& m = patch.module (i);
+        if (blockOf (m.input) >= 0)
         {
-            if (m.mover[k] == gone)
-            {
-                m.mover[k] = Mover::None;
-                m.amount[k] = 0.0f;
-            }
-            else if (m.mover[k] > gone)
-            {
-                m.mover[k] = (Mover) ((int) m.mover[k] - 1);
-            }
+            const auto b = moved (blockOf (m.input));
+            m.input = b < i ? fromBlock (b) : previousBlock;
         }
+        if (blockOf (m.from) >= 0)
+            m.from = fromBlock (moved (blockOf (m.from)));
+    }
+}
+
+inline void fixRoutesAfterRemoving (Patch& patch, int slot)
+{
+    for (int i = 0; i < patch.count; ++i)
+    {
+        auto& m = patch.module (i);
+        m.input = routeAfterRemoving (m.input, slot);
+        if (blockOf (m.input) >= i)
+            m.input = previousBlock;
+        m.from = routeAfterRemoving (m.from, slot);
+    }
 }
 
 // A mover after a source was taken out, for things outside the patch that name one.

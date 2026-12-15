@@ -8,7 +8,9 @@ namespace
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16;
 constexpr int headHeight = 68, stripHeight = 104, gap = 8, ottWidth = 92;
 constexpr int blocksTop = headHeight + stripHeight + 12;
-constexpr int globalsTop = blocksTop + BlockPane::height + 12, globalsHeight = 84;
+constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
+constexpr int panesTop = blocksTop + CableBand::height;
+constexpr int globalsTop = blocksTop + rackHeight + 12, globalsHeight = 84;
 constexpr int deckHeight = 92;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
 constexpr int rackWidth = contentWidth - ottWidth - gap, scrollBar = 6;
@@ -157,7 +159,7 @@ Panel::Panel (Processor& p)
       morph (morphNames, "Morph"),
       record ("Rec", "Record what comes out as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
-      wave (p), dragTile (wave), addTile (p), addSourceTile (p)
+      wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p)
 {
     setLookAndFeel (&look);
     setWantsKeyboardFocus (true);
@@ -224,6 +226,7 @@ Panel::Panel (Processor& p)
     rack.setViewedComponent (&rackHolder, false);
     lfoRack.setViewedComponent (&lfoHolder, false);
     rackHolder.addAndMakeVisible (addTile);
+    rackHolder.addAndMakeVisible (cables);
     lfoHolder.addAndMakeVisible (addSourceTile);
     addAndMakeVisible (rack);
     addChildComponent (lfoRack);
@@ -237,6 +240,18 @@ Panel::Panel (Processor& p)
     morphTimeChip.setTooltip ("What moves the morph time. It is read as each new sound starts.");
     morphTimeChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::MorphTime, { m, amount }); };
     morphTimeChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
+    const auto globalChip = [this] (MoverChip& chip, Global which, const juce::String& title, const juce::String& tip)
+    {
+        chip.setTitle (title);
+        if (tip.isNotEmpty())
+            chip.setTooltip (tip);
+        chip.onChange = [this, which] (Mover m, float amount) { processor.setMovement (which, { m, amount }); };
+        chip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
+        addAndMakeVisible (chip);
+    };
+    globalChip (keepHitsChip, Global::KeepHits, "Keep hits movement", {});
+    globalChip (ottChip, Global::Ott, "OTT movement", {});
+    globalChip (rangeChip, Global::Range, "Range movement", "What moves the range. It is read each time Random rolls.");
     for (auto* c : std::initializer_list<juce::Component*> {
              &obi, &chevrons, &back, &forward, &star, &list, &reset, &page, &ottSwitch, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
              &range.dial, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &ott.dial, &morph,
@@ -294,6 +309,11 @@ void Panel::refresh()
     const auto names = moverChoices (patch);
     showMovement (mix, mixChip, Global::Mix, movers, names);
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
+    showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
+    showMovement (ott, ottChip, Global::Ott, movers, names);
+    showMovement (range, rangeChip, Global::Range, movers, names);
+    ottChip.setAlpha (ottOn ? 1.0f : 0.45f);
+    cables.refresh (patch);
 
     back.setEnabled (processor.canGoBack());
     forward.setEnabled (processor.canGoForward());
@@ -403,7 +423,7 @@ void Panel::paint (juce::Graphics& g)
     // OTT, which always comes last. Its title bar is the switch.
     if (! lfoPage)
     {
-        const juce::Rectangle<int> last (contentLeft + contentWidth - ottWidth, blocksTop, ottWidth, BlockPane::height);
+        const juce::Rectangle<int> last (contentLeft + contentWidth - ottWidth, panesTop, ottWidth, BlockPane::height);
         g.setColour (p.line);
         g.drawRect (last);
 
@@ -415,7 +435,7 @@ void Panel::paint (juce::Graphics& g)
     // An empty page says what goes there and how to get it, beside the + that adds it.
     const auto emptyNote = [&] (const juce::String& title, const juce::String& body)
     {
-        auto area = juce::Rectangle<int> (contentLeft + AddTile::width + 28, blocksTop + BlockPane::barHeight + 6, 420, 120);
+        auto area = juce::Rectangle<int> (contentLeft + AddTile::width + 28, panesTop + BlockPane::barHeight + 6, 420, 120);
         g.setColour (p.text);
         g.setFont (labelFont());
         g.drawText (title, area.removeFromTop (20), juce::Justification::centredLeft);
@@ -445,25 +465,30 @@ void Panel::paint (juce::Graphics& g)
 void Panel::layOutBlocks()
 {
     int x = 0;
+    std::vector<juce::Range<int>> spans (panes.size());
     for (const auto i : screenOrder)
     {
         auto& pane = *panes[i];
         const auto w = BlockPane::widthFor (pane.type());
         if (&pane != lifted)
-            pane.setBounds (x, 0, w, BlockPane::height);
+            pane.setBounds (x, CableBand::height, w, BlockPane::height);
+        spans[i] = { x, x + w };
         x += w + gap;
     }
-    addTile.setBounds (x, 0, AddTile::width, BlockPane::height);
-    rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), BlockPane::height);
+    addTile.setBounds (x, CableBand::height, AddTile::width, BlockPane::height);
+    rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), rackHeight);
+    cables.setBounds (0, 0, rackHolder.getWidth(), CableBand::height);
+    cables.setLayout (std::move (spans), x - gap);
+    cables.setVisible (lifted == nullptr);
 
     x = 0;
     for (auto& pane : lfoPanes)
     {
-        pane->setBounds (x, 0, LfoPane::width, BlockPane::height);
+        pane->setBounds (x, 0, LfoPane::width, rackHeight);
         x += LfoPane::width + gap;
     }
-    addSourceTile.setBounds (x, 0, AddSourceTile::width, BlockPane::height);
-    lfoHolder.setSize (juce::jmax (lfoRack.getWidth(), x + AddSourceTile::width), BlockPane::height);
+    addSourceTile.setBounds (x, 0, AddSourceTile::width, rackHeight);
+    lfoHolder.setSize (juce::jmax (lfoRack.getWidth(), x + AddSourceTile::width), rackHeight);
 }
 
 void Panel::showLfoPage (bool show)
@@ -474,7 +499,7 @@ void Panel::showLfoPage (bool show)
     lfoRack.setVisible (show);
     // The LFO page has no use for the controls that only matter to Random and morphing.
     for (auto* c : std::initializer_list<juce::Component*> { &ottSwitch, &ott.dial, &range.dial, &morph, &morphTime.dial,
-                                                             &morphTimeChip, &keepHits.dial })
+                                                             &morphTimeChip, &keepHits.dial, &keepHitsChip, &ottChip, &range.dial, &rangeChip })
         c->setVisible (! show);
     refresh();
     repaint();
@@ -485,7 +510,7 @@ void Panel::liftBlock (BlockPane& pane, int x)
     lifted = &pane;
     pane.toFront (false);
     const auto w = pane.getWidth();
-    pane.setTopLeftPosition (juce::jlimit (0, rackHolder.getWidth() - w, x), 0);
+    pane.setTopLeftPosition (juce::jlimit (0, rackHolder.getWidth() - w, x), CableBand::height);
 
     // The others make room as it passes over them: it goes before the first whose middle
     // it hasn't reached.
@@ -547,11 +572,12 @@ void Panel::resized()
     load.setBounds (x + 308, buttonTop, 76, buttonSize);
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
-    rack.setBounds (contentLeft, blocksTop, rackWidth, BlockPane::height + scrollBar + 2);
-    lfoRack.setBounds (contentLeft, blocksTop, contentWidth, BlockPane::height + scrollBar + 2);
+    rack.setBounds (contentLeft, blocksTop, rackWidth, rackHeight + scrollBar + 2);
+    lfoRack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
     layOutBlocks();
-    ottSwitch.setBounds (contentLeft + contentWidth - ottWidth + 1, blocksTop + 1, ottWidth - 2, BlockPane::barHeight - 1);
-    ott.dial.setBounds (contentLeft + contentWidth - ottWidth + 2, blocksTop + BlockPane::barHeight + 4, ottWidth - 4, 84);
+    ottSwitch.setBounds (contentLeft + contentWidth - ottWidth + 1, panesTop + 1, ottWidth - 2, BlockPane::barHeight - 1);
+    ott.dial.setBounds (contentLeft + contentWidth - ottWidth + 2, panesTop + BlockPane::barHeight + 4, ottWidth - 4, 84 - 8);
+    ottChip.setBounds (contentLeft + contentWidth - ottWidth + 2, panesTop + BlockPane::barHeight + 4 + 84 - 8, ottWidth - 4, 17);
 
     const auto dial = [] (Dial& d, int left) { d.setBounds (left, globalsTop, 92, globalsHeight - 4); };
     const auto moved = [] (Dial& d, MoverChip& chip, int left)
@@ -559,10 +585,10 @@ void Panel::resized()
         d.setBounds (left, globalsTop, 92, globalsHeight - 8);
         chip.setBounds (left, globalsTop + globalsHeight - 8, 92, 17);
     };
-    dial (range.dial, contentLeft);
+    moved (range.dial, rangeChip, contentLeft);
     morph.setBounds (contentLeft + 116, globalsTop + 22, 380, 32);
     moved (morphTime.dial, morphTimeChip, contentLeft + 508);
-    dial (keepHits.dial, contentLeft + 640);
+    moved (keepHits.dial, keepHitsChip, contentLeft + 640);
     moved (mix.dial, mixChip, contentLeft + contentWidth - 196);
     dial (output.dial, contentLeft + contentWidth - 92);
 

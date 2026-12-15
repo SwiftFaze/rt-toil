@@ -20,6 +20,17 @@ void Chain::withModule (size_t slot, Action&& action)
         case Block::Distortion: action (u.distortion); break;
         case Block::Delay:      action (u.delay); break;
         case Block::Slow:       action (u.slow); break;
+        case Block::Feedback:   action (u.feedback); break;
+        case Block::Roll:       action (u.roll); break;
+        case Block::Laser:      action (u.laser); break;
+        case Block::Mouth:      action (u.mouth); break;
+        case Block::Sieve:      action (u.sieve); break;
+        case Block::Dive:       action (u.dive); break;
+        case Block::Split:      action (u.split); break;
+        case Block::Code:       action (u.code); break;
+        case Block::Rewind:     action (u.rewind); break;
+        case Block::Spiral:     action (u.spiral); break;
+        case Block::Ring:       action (u.ring); break;
     }
 }
 
@@ -51,6 +62,9 @@ void Chain::start (const Patch& patch, uint64_t newSeed, int64_t position, const
     source = newSource;
     count = patch.count;
     leveller.reset();
+    outputs.fill ({});
+    end = {};
+    route (patch);
     for (size_t s = 0; s < (size_t) count; ++s)
     {
         const auto& m = patch.module ((int) s);
@@ -67,6 +81,25 @@ void Chain::start (const Patch& patch, uint64_t newSeed, int64_t position, const
                 module.update (slot.knobs, slot.switches);
                 module.start (hashOf (seed, s, 1), position, source);
             });
+    }
+}
+
+void Chain::route (const Patch& patch)
+{
+    for (int s = 0; s < count; ++s)
+    {
+        auto& slot = slots[(size_t) s];
+        const auto& m = patch.module (s);
+        slot.input = blockOf (m.input) >= s ? previousBlock : m.input;
+        slot.from = blockOf (m.from) >= count ? chainEnd : m.from;
+        slot.heard = true;
+    }
+    for (int s = 0; s < count; ++s)
+    {
+        const auto& slot = slots[(size_t) s];
+        const auto taken = slot.input == previousBlock ? s - 1 : blockOf (slot.input);
+        if (taken >= 0)
+            slots[(size_t) taken].heard = false;
     }
 }
 
@@ -89,6 +122,7 @@ bool Chain::fits (const Patch& patch) const
 
 void Chain::update (const Patch& shape, const ModuleLevels& levels, const ModuleKnobs& values)
 {
+    route (shape); // cables can change while it plays
     for (size_t s = 0; s < (size_t) count; ++s)
     {
         auto& slot = slots[s];
@@ -102,10 +136,15 @@ void Chain::update (const Patch& shape, const ModuleLevels& levels, const Module
 
 Frame Chain::process (Frame in, int64_t position, Context& context)
 {
-    auto x = in;
+    context.outputs = outputs.data();
+    context.end = end;
     for (size_t s = 0; s < (size_t) count; ++s)
     {
         auto& slot = slots[s];
+        auto x = slot.input == dryInput ? in
+               : slot.input == previousBlock ? (s == 0 ? in : outputs[s - 1])
+               : outputs[(size_t) blockOf (slot.input)];
+        outputs[s] = x;
         auto& amount = slot.level;
         amount += (slot.wanted - amount) * levelCoeff;
         if (std::abs (slot.wanted - amount) < 1.0e-4f)
@@ -116,6 +155,7 @@ Frame Chain::process (Frame in, int64_t position, Context& context)
             slot.awake = false; // costs nothing while switched off
             continue;
         }
+        context.from = blockOf (slot.from);
         withModule (s, [&] (auto& module)
         {
             if (! slot.awake)
@@ -130,8 +170,20 @@ Frame Chain::process (Frame in, int64_t position, Context& context)
             slot.changed += d.l * d.l + d.r * d.r;
             slot.present += before.l * before.l + before.r * before.r + x.l * x.l + x.r * x.r;
         });
+        outputs[s] = x;
     }
-    return leveller.process (x, in);
+
+    // Every block nothing else takes from goes to the end, mixed at an even loudness.
+    Frame sum;
+    int heard = 0;
+    for (size_t s = 0; s < (size_t) count; ++s)
+        if (slots[s].heard)
+        {
+            sum = sum + outputs[s];
+            ++heard;
+        }
+    end = heard == 0 ? in : heard == 1 ? sum : sum * (1.0f / std::sqrt ((float) heard));
+    return leveller.process (end, in);
 }
 
 ModuleActivity Chain::takeActivity()

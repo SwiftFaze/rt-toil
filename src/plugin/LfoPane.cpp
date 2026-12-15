@@ -219,6 +219,15 @@ Dial& LfoPane::addDial (const juce::String& label, float initial, std::function<
     dial.onTouch = [this] { processor.keepRoll(); };
     dial.onValueChange = [&dial, changed] { changed ((float) dial.getValue()); };
     addAndMakeVisible (dial);
+
+    // Another LFO or envelope can move this setting, as it can any knob.
+    const auto param = (int) dials.size() - 1;
+    auto& chip = *chips.emplace_back (std::make_unique<MoverChip>());
+    chip.setTitle (label + " movement");
+    chip.setTooltip ("What moves the " + label.toLowerCase() + ". Click to choose another LFO or envelope, drag up or down to set how far.");
+    chip.onChange = [this, param] (Mover m, float amount) { processor.setSourceMover (index, param, m, amount); };
+    chip.onCreate = [this] (SourceKind k) { return addSourceFor (processor, k); };
+    addAndMakeVisible (chip);
     return dial;
 }
 
@@ -283,10 +292,20 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
             if (m.mover[(size_t) k] == mover() && m.amount[(size_t) k] > 0.0f)
                 now.push_back ({ moduleName (patch, slot) + " " + knobInfo[(size_t) k].name, (int) m.type });
     }
-    if (processor.movement (Global::Mix).mover == mover())
-        now.push_back ({ "Mix", -1 });
-    if (processor.movement (Global::MorphTime).mover == mover())
-        now.push_back ({ "Morph time", -1 });
+    const std::pair<Global, const char*> globals[] { { Global::Mix, "Mix" }, { Global::MorphTime, "Morph time" },
+                                                     { Global::KeepHits, "Keep hits" }, { Global::Ott, "OTT" }, { Global::Range, "Range" } };
+    for (const auto& [which, label] : globals)
+        if (processor.movement (which).mover == mover())
+            now.push_back ({ label, -1 });
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        const auto& s = patch.source (i);
+        const auto params = s.kind == SourceKind::Lfo ? juce::StringArray { "Rate", "Smooth", "Phase" }
+                                                      : juce::StringArray { "Attack", "Release", "Gate" };
+        for (int p = 0; p < numSourceParams; ++p)
+            if (s.mover[(size_t) p] == mover() && s.amount[(size_t) p] > 0.0f)
+                now.push_back ({ sourceName (patch, i) + " " + params[p], -1 });
+    }
     if (now != targets || wasOn != isOn())
     {
         targets = std::move (now);
@@ -298,11 +317,20 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
         ? std::vector<float> { envelope().attack, envelope().release, envelope().threshold }
         : std::vector<float> { lfo().rate, lfo().smooth, lfo().phase };
     const auto alpha = isOn() ? 1.0f : 0.45f;
+    const auto& own = patch.source (index);
+    const auto names = moverChoices (patch);
     for (size_t d = 0; d < dials.size(); ++d)
     {
         if (! dials[d]->isMouseButtonDown() && std::abs (dials[d]->getValue() - values[d]) > 1.0e-6)
             dials[d]->setValue (values[d], juce::dontSendNotification);
         dials[d]->setAlpha (alpha);
+        const auto m = own.mover[d];
+        const auto amount = own.amount[d];
+        dials[d]->setMotion (knobSpan (values[d], m, amount, sources.unipolar[(size_t) m]),
+                             movedValue (values[d], m, amount, sources), m != Mover::None && amount > 0.0f);
+        chips[d]->setNames (names);
+        chips[d]->set (m, amount);
+        chips[d]->setAlpha (alpha);
     }
     view.setAlpha (alpha);
     if (sync != nullptr)
@@ -366,7 +394,11 @@ void LfoPane::resized()
     view.setBounds (juce::Rectangle<int> (0, barHeight, getWidth(), cellHeight).reduced (8, 8));
     const auto third = getWidth() / 3;
     for (size_t d = 0; d < dials.size(); ++d)
-        dials[d]->setBounds (juce::Rectangle<int> ((int) d * third, barHeight + cellHeight, third, cellHeight).reduced (1, 6));
+    {
+        auto cell = juce::Rectangle<int> ((int) d * third, barHeight + cellHeight, third, cellHeight).reduced (1, 4);
+        chips[d]->setBounds (cell.removeFromBottom (17).reduced (2, 0));
+        dials[d]->setBounds (cell);
+    }
 }
 
 //==============================================================================

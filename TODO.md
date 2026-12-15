@@ -4,9 +4,9 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
 ## 1. Later (next)
 
-- [ ] **Feedback module:** sends the output back into the chain.
-- [ ] **Patch cables between blocks:** route any block's output to any other, instead of one
-      fixed row.
+- [ ] Final design pass (/impeccable) over the cable band and the eleven new blocks; check
+      the IN label beside the first jack, and screenshots of every new block.
+- [ ] Tune Random so more rolls with the new blocks are worth hearing (386 of 400, was 397).
 
 ## 2. Waiting on Rob
 
@@ -18,6 +18,12 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
 ## Done
 
+- [x] Patch cables: each block takes its sound from the block before, the dry input or any
+      earlier block (click its jack, or drag jack to jack). Unused outputs mix at OUT.
+- [x] Feedback block, which sends the end of the chain, or any block, back in.
+- [x] Ten new blocks: Roll, Laser, Mouth, Sieve, Dive, Split, Code, Rewind, Spiral, Ring.
+- [x] Every knob can be moved: also Range, Keep hits, OTT, and each LFO's and envelope's own
+      settings by another source.
 - [x] A new instance starts empty: no blocks, no LFOs. Reset empties it too.
 - [x] UI and wording pass: DESIGN.md written; "block" everywhere; menus with headers (the
       Add menu grouped by Time, Damage, Texture and Level); the takes folder menu shows the

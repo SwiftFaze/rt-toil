@@ -107,12 +107,13 @@ private:
     std::vector<int> chainShape, sourceShape; // the kinds the panes were built for
     std::vector<size_t> screenOrder;
     AddTile addTile;
+    CableBand cables;
     AddSourceTile addSourceTile;
     OttSwitch ottSwitch;
     BlockPane* lifted = nullptr;
 
     GlobalDial range, morphTime, keepHits, mix, output, ott;
-    MoverChip mixChip, morphTimeChip;
+    MoverChip mixChip, morphTimeChip, keepHitsChip, ottChip, rangeChip;
     Segments morph;
 
     OutlineButton record;

@@ -7,6 +7,12 @@ namespace toil
 
 namespace
 {
+// How each global is named in saved projects. Never change one.
+constexpr std::array<const char*, numGlobals> globalIds { "mix", "morphTime", "keepHits", "ott", "range" };
+}
+
+namespace
+{
 constexpr double longestSample = 15.0 * 60.0; // seconds
 constexpr size_t historyLimit = 500;
 
@@ -191,7 +197,7 @@ Patch Processor::findGoodRoll (const std::function<Patch (int)>& make)
 void Processor::roll()
 {
     const auto base = shownPatch();
-    const auto range = rangeValue->load();
+    const auto range = rangeNow();
     const auto locked = locks();
     recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, range, locked); }));
 }
@@ -199,14 +205,14 @@ void Processor::roll()
 void Processor::rollOneModule (int slot)
 {
     const auto base = shownPatch();
-    const auto range = rangeValue->load();
+    const auto range = rangeNow();
     recall (findGoodRoll ([&] (int n) { return rollModule (n, base, range, slot); }));
 }
 
 void Processor::rollOneSource (int index)
 {
     const auto base = shownPatch();
-    const auto range = rangeValue->load();
+    const auto range = rangeNow();
     recall (findGoodRoll ([&] (int n) { return rollSource (n, base, range, index); }));
 }
 
@@ -290,6 +296,7 @@ void Processor::removeModule (int slot)
         for (int i = slot; i + 1 < p.count; ++i)
             p.module (i) = p.module (i + 1);
         --p.count;
+        fixRoutesAfterRemoving (p, slot);
     });
     lockBits = moveBits (lockBits, [slot] (int s) { return s < slot ? s : s == slot ? -1 : s - 1; });
 }
@@ -310,6 +317,7 @@ void Processor::moveModule (int from, int to)
             for (int i = from; i > to; --i)
                 p.module (i) = p.module (i - 1);
         p.module (to) = moving;
+        fixRoutesAfterMoving (p, from, to);
     });
     lockBits = moveBits (lockBits, [from, to] (int s)
     {
@@ -320,6 +328,36 @@ void Processor::moveModule (int from, int to)
     });
 }
 
+void Processor::setInput (int slot, Route route)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count && blockOf (route) < slot)
+            p.module (slot).input = route;
+    });
+}
+
+void Processor::setReturn (int slot, Route route)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count && blockOf (route) < p.count)
+            p.module (slot).from = route;
+    });
+}
+
+void Processor::setSourceMover (int index, int param, Mover mover, float amount)
+{
+    edit ([&] (Patch& p)
+    {
+        if (index >= p.sourceCount || param < 0 || param >= numSourceParams || mover == moverOf (index))
+            return;
+        auto& s = p.sources[(size_t) index];
+        s.mover[(size_t) param] = mover;
+        s.amount[(size_t) param] = mover == Mover::None ? 0.0f : juce::jlimit (0.0f, 1.0f, amount);
+    });
+}
+
 void Processor::setSource (int index, const Source& source)
 {
     edit ([&] (Patch& p)
@@ -327,7 +365,11 @@ void Processor::setSource (int index, const Source& source)
         if (index >= p.sourceCount)
             return;
         auto& to = p.sources[(size_t) index];
+        const auto movers = to.mover;
+        const auto amounts = to.amount;
         to = source;
+        to.mover = movers; // set with setSourceMover
+        to.amount = amounts;
         auto& lfo = to.lfo;
         lfo.rate = juce::jlimit (0.0f, 1.0f, lfo.rate);
         lfo.smooth = juce::jlimit (0.0f, 1.0f, lfo.smooth);
@@ -570,8 +612,24 @@ Settings Processor::readSettings()
     const auto mixMovement = movement (Global::Mix);
     settings.mixMover = mixMovement.mover;
     settings.mixAmount = mixMovement.amount;
+    const auto hitsMovement = movement (Global::KeepHits);
+    settings.keepHitsMover = hitsMovement.mover;
+    settings.keepHitsAmount = hitsMovement.amount;
+    if (settings.ott > 0.0f)
+    {
+        const auto ottMovement = movement (Global::Ott);
+        settings.ottMover = ottMovement.mover;
+        settings.ottAmount = ottMovement.amount;
+    }
     settings.outputGain = juce::Decibels::decibelsToGain (outputValue->load());
     return settings;
+}
+
+// Range as it is right now, moved if something moves it.
+float Processor::rangeNow() const
+{
+    const auto moved = movement (Global::Range);
+    return movedValue (rangeValue->load(), moved.mover, moved.amount, engine.shownMovers());
 }
 
 // Morph time as it is right now, moved by its LFO or the envelope if it has one.
@@ -620,7 +678,7 @@ void Processor::rollFromSong (const Transport& transport)
 {
     const auto slot = transport.playing ? (uint64_t) std::llround (transport.ppq * 4.0) : ++idleRolls;
     const auto rolled = (int) (hashOf (slot, transport.playing ? 21 : 22, 0) % (uint64_t) numRolls);
-    overlay = makeRoll (rolled, held, rangeValue->load(), locks());
+    overlay = makeRoll (rolled, held, rangeNow(), locks());
     overlayOn = overlayDirty = true;
     engine.roll (overlay, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
 }
@@ -725,8 +783,10 @@ void Processor::getStateInformation (juce::MemoryBlock& destination)
     xml.addChildElement (state.copyState().createXml().release());
     xml.addChildElement (toXml (editedPatch()).release());
     xml.setAttribute ("locks", lockBits.load());
-    for (const auto [which, name] : { std::pair { Global::Mix, "mix" }, std::pair { Global::MorphTime, "morphTime" } })
+    for (int g = 0; g < numGlobals; ++g)
     {
+        const auto which = (Global) g;
+        const auto* name = globalIds[(size_t) g];
         const auto m = movement (which);
         if (m.mover == Mover::None)
             continue;
@@ -789,7 +849,10 @@ void Processor::setStateInformation (const void* data, int size)
         const auto mover = text.containsOnly ("0123456789") ? text.getIntValue() : oldNames.indexOf (text);
         if (mover < 1 || mover > patch.sourceCount)
             continue;
-        auto& to = movements[(size_t) (e->getStringAttribute ("of") == "mix" ? Global::Mix : Global::MorphTime)];
+        const auto of = juce::StringArray (globalIds.data(), numGlobals).indexOf (e->getStringAttribute ("of"));
+        if (of < 0)
+            continue;
+        auto& to = movements[(size_t) of];
         to.mover = mover;
         to.amount = juce::jlimit (0.0f, 1.0f, (float) e->getDoubleAttribute ("amount"));
     }

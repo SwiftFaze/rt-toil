@@ -34,6 +34,34 @@ void showLock (IconButton& lock, bool locked, const juce::String& what)
                             : "Lock " + what + ", so Random leaves it alone");
 }
 
+const char* blurbOf (Block b)
+{
+    switch (b)
+    {
+        case Block::Cuts:       return "chops, repeats and reverses";
+        case Block::Databend:   return "damages it as if it were data";
+        case Block::Grains:     return "clouds of tiny pieces";
+        case Block::Spectral:   return "freezes, smears and shifts the spectrum";
+        case Block::Metal:      return "rings at a pitch, like struck metal";
+        case Block::Vca:        return "turns it down, or off";
+        case Block::Distortion: return "drives, clips and folds";
+        case Block::Delay:      return "echoes, and rings at short times";
+        case Block::Slow:       return "slows down like tape";
+        case Block::Feedback:   return "sends the end of the chain back in";
+        case Block::Roll:       return "repeats that speed up or slow down";
+        case Block::Laser:      return "turns hits into zaps";
+        case Block::Mouth:      return "makes it talk in vowels";
+        case Block::Sieve:      return "keeps only a few partials";
+        case Block::Dive:       return "pitch dives on every hit";
+        case Block::Split:      return "throws the stereo around";
+        case Block::Code:       return "gates it in a euclidean rhythm";
+        case Block::Rewind:     return "spins the record back";
+        case Block::Spiral:     return "shifts it up or down forever";
+        case Block::Ring:       return "ring modulation that jumps between notes";
+    }
+    return "";
+}
+
 namespace
 {
 // What each switch does, for its tooltip.
@@ -43,12 +71,17 @@ juce::String switchTip (Block type, int which)
     {
         case Block::Cuts:  return "Keep the cuts on the beat";
         case Block::Vca:   return "Silence this block";
+        case Block::Feedback: return "Time in notes, on the beat";
+        case Block::Roll:  return "Play the repeats after the first backwards";
+        case Block::Mouth: return "Slide from vowel to vowel instead of jumping";
+        case Block::Dive:  return "Dive on every beat instead of on every hit";
+        case Block::Code:  return "Silence the hits and let the rest through";
         case Block::Delay:
             return which == 0 ? "Time in notes, on the beat"
                  : which == 1 ? "Echoes bounce from side to side"
                               : "Changing the time bends the pitch, like tape, instead of crossfading";
         case Block::Slow:  return "Keep the pitch while slowing down. Off slows like tape, pitch and all.";
-        case Block::Databend: case Block::Grains: case Block::Spectral: case Block::Metal: case Block::Distortion:
+        default:
             break;
     }
     return {};
@@ -60,7 +93,7 @@ juce::String switchTip (Block type, int which)
 BlockPane::Bar::Bar (BlockPane& p) : pane (p)
 {
     setTitle (juce::String (infoOf (p.kind).name) + " on or off");
-    setTooltip ("Click to turn on or off. Drag to move it along the chain.");
+    setTooltip (juce::String (infoOf (p.kind).name) + ": " + blurbOf (p.kind) + ". Click to turn on or off. Drag to move it along the chain.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -262,6 +295,269 @@ void BlockPane::resized()
 
 //==============================================================================
 
+CableBand::CableBand (Processor& p) : processor (p)
+{
+    setTooltip ("Patch cables. Click a block's jack to choose where it takes its sound from, "
+                "or drag from one jack to a later one. Blocks nothing takes from are mixed at OUT.");
+}
+
+void CableBand::setLayout (std::vector<juce::Range<int>> panes, int newEnd)
+{
+    spans = std::move (panes);
+    end = newEnd;
+    repaint();
+}
+
+void CableBand::refresh (const Patch& shown)
+{
+    auto changed = shown.count != patch.count;
+    for (int i = 0; ! changed && i < shown.count; ++i)
+        changed = shown.module (i).input != patch.module (i).input || shown.module (i).from != patch.module (i).from
+               || shown.module (i).type != patch.module (i).type || shown.module (i).on != patch.module (i).on;
+    patch = shown;
+    if (changed)
+        repaint();
+}
+
+juce::Point<float> CableBand::jackPoint (int jack) const
+{
+    const auto y = (float) height * 0.5f + 1.0f;
+    if (jack == dryJack)
+        return { 22.0f, y };
+    if (jack == outJack)
+        return { (float) end - 4.0f, y };
+    if (jack < 0 || jack >= (int) spans.size())
+        return { 0.0f, y };
+    return { (float) spans[(size_t) jack].getStart() + 14.0f, y };
+}
+
+int CableBand::jackAt (juce::Point<int> at) const
+{
+    for (int s = 0; s < (int) spans.size() && s < patch.count; ++s)
+        if (std::abs ((float) at.x - jackPoint (s).x) < 10.0f)
+            return s;
+    if (patch.count > 0 && at.x < 30)
+        return dryJack;
+    if (patch.count > 0 && std::abs (at.x - end) < 30)
+        return outJack;
+    return noJack;
+}
+
+void CableBand::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (p.ground);
+    if (patch.count == 0 || spans.size() < (size_t) patch.count)
+        return;
+
+    const auto cable = [&] (juce::Point<float> a, juce::Point<float> b, juce::Colour colour, bool dashed)
+    {
+        juce::Path path;
+        path.startNewSubPath (a);
+        const auto lift = juce::jmin ((float) height * 0.5f, std::abs (b.x - a.x) / 40.0f + 2.0f);
+        path.quadraticTo ((a.x + b.x) * 0.5f, a.y - lift * 2.0f, b.x, b.y);
+        g.setColour (colour);
+        if (dashed)
+        {
+            juce::Path dashes;
+            const float pattern[] { 4.0f, 3.0f };
+            juce::PathStrokeType (1.5f).createDashedStroke (dashes, path, pattern, 2);
+            g.fillPath (dashes);
+        }
+        else
+        {
+            g.strokePath (path, juce::PathStrokeType (1.5f));
+        }
+    };
+
+    // Where each block's sound comes from.
+    g.setFont (labelFont().withHeight (9.0f));
+    g.setColour (p.dim);
+    g.drawText ("IN", 0, 0, 16, height, juce::Justification::centredLeft);
+    g.drawText ("OUT", end, 0, 30, height, juce::Justification::centredLeft);
+    std::vector<bool> taken ((size_t) patch.count, false);
+    for (int s = 0; s < patch.count; ++s)
+    {
+        const auto& m = patch.module (s);
+        const auto to = jackPoint (s);
+        if (m.input == previousBlock)
+        {
+            const auto from = s == 0 ? jackPoint (dryJack) : jackPoint (s - 1);
+            g.setColour (p.lineStrong);
+            g.drawLine ({ from, to }, 1.0f);
+            if (s > 0)
+                taken[(size_t) s - 1] = true;
+        }
+        else if (m.input == dryInput)
+        {
+            cable (jackPoint (dryJack), to, p.text, false);
+        }
+        else
+        {
+            const auto b = blockOf (m.input);
+            taken[(size_t) b] = true;
+            cable (jackPoint (b), to, p.block[(size_t) patch.module (b).type], false);
+        }
+    }
+    // Blocks nothing takes from run on to the end.
+    for (int s = 0; s < patch.count; ++s)
+        if (! taken[(size_t) s])
+        {
+            if (s == patch.count - 1)
+            {
+                g.setColour (p.lineStrong);
+                g.drawLine ({ jackPoint (s), jackPoint (outJack) }, 1.0f);
+            }
+            else
+            {
+                cable (jackPoint (s), jackPoint (outJack), p.block[(size_t) patch.module (s).type].withAlpha (0.7f), false);
+            }
+        }
+    // What each Feedback block sends back, dashed.
+    for (int s = 0; s < patch.count; ++s)
+    {
+        const auto& m = patch.module (s);
+        if (m.type != Block::Feedback)
+            continue;
+        const auto b = blockOf (m.from);
+        cable (b < 0 ? jackPoint (outJack) : jackPoint (b), jackPoint (s),
+               b < 0 ? p.dim : p.block[(size_t) patch.module (b).type], true);
+    }
+
+    // The jacks: filled when the mouse is on them, cyan where a drag would land.
+    for (int s = 0; s < patch.count; ++s)
+    {
+        const auto c = jackPoint (s);
+        const auto box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (c);
+        const auto target = dragging && hover == s && s != dragFrom;
+        g.setColour (target ? p.cyan : hover == s ? p.text : p.ground);
+        g.fillRect (box);
+        g.setColour (target ? p.cyan : p.block[(size_t) patch.module (s).type].withMultipliedAlpha (patch.module (s).on ? 1.0f : 0.45f));
+        g.drawRect (box, 1.5f);
+    }
+    if (dragging)
+    {
+        g.setColour (p.cyan);
+        g.drawLine ({ jackPoint (dragFrom), dragAt.toFloat() }, 1.5f);
+    }
+}
+
+void CableBand::mouseMove (const juce::MouseEvent& e)
+{
+    const auto now = jackAt (e.getPosition());
+    if (now != hover)
+    {
+        hover = now;
+        setMouseCursor (now >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+        repaint();
+    }
+}
+
+void CableBand::mouseExit (const juce::MouseEvent&)
+{
+    hover = noJack;
+    repaint();
+}
+
+void CableBand::mouseDown (const juce::MouseEvent& e)
+{
+    dragFrom = jackAt (e.getPosition());
+    dragging = false;
+}
+
+void CableBand::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragFrom < 0 || e.getDistanceFromDragStart() < 4)
+        return;
+    dragging = true;
+    dragAt = e.getPosition();
+    hover = jackAt (dragAt);
+    repaint();
+}
+
+void CableBand::mouseUp (const juce::MouseEvent& e)
+{
+    const auto from = dragFrom;
+    dragFrom = noJack;
+    if (dragging)
+    {
+        dragging = false;
+        connect (from, jackAt (e.getPosition()));
+        repaint();
+        return;
+    }
+    if (from >= 0)
+        showMenu (from);
+}
+
+// Dragging from an earlier block to a later one patches the later one's input. Onto a
+// Feedback block from any block, or from OUT, sets what it sends back.
+void CableBand::connect (int from, int to)
+{
+    if (from < 0 || from == to || to == noJack)
+        return;
+    if (to == dryJack)
+    {
+        processor.setInput (from, dryInput);
+        return;
+    }
+    if (to == outJack)
+    {
+        if (patch.module (from).type == Block::Feedback)
+            processor.setReturn (from, chainEnd);
+        return;
+    }
+    if (from < to)
+        processor.setInput (to, fromBlock (from));
+    else if (patch.module (to).type == Block::Feedback)
+        processor.setReturn (to, fromBlock (from));
+    else if (patch.module (from).type == Block::Feedback)
+        processor.setReturn (from, fromBlock (to));
+}
+
+namespace
+{
+constexpr int inputBase = 1, returnBase = 100; // menu ids
+}
+
+void CableBand::showMenu (int slot)
+{
+    if (slot >= patch.count)
+        return;
+    const auto& m = patch.module (slot);
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader (moduleName (patch, slot).toUpperCase() + " TAKES ITS SOUND FROM");
+    menu.addItem (inputBase + previousBlock, slot == 0 ? juce::String ("The input") : "The block before: " + moduleName (patch, slot - 1),
+                  true, m.input == previousBlock);
+    if (slot > 0)
+    {
+        menu.addItem (inputBase + dryInput, "The dry input, beside the chain", true, m.input == dryInput);
+        for (int b = 0; b < slot - 1; ++b)
+            menu.addItem (inputBase + fromBlock (b), moduleName (patch, b), true, m.input == fromBlock (b));
+    }
+    if (m.type == Block::Feedback)
+    {
+        menu.addSectionHeader ("AND SENDS BACK");
+        menu.addItem (returnBase + chainEnd, "What comes out of the chain", true, m.from == chainEnd);
+        for (int b = 0; b < patch.count; ++b)
+            menu.addItem (returnBase + fromBlock (b), moduleName (patch, b), true, m.from == fromBlock (b));
+    }
+    const auto at = jackPoint (slot).toInt();
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (juce::Rectangle<int> (at.x - 4, 0, 8, height))),
+                        [safe = juce::Component::SafePointer<CableBand> (this), slot] (int picked)
+    {
+        if (safe == nullptr || picked <= 0)
+            return;
+        if (picked >= returnBase)
+            safe->processor.setReturn (slot, (Route) (picked - returnBase));
+        else
+            safe->processor.setInput (slot, (Route) (picked - inputBase));
+    });
+}
+
+//==============================================================================
+
 AddTile::AddTile (Processor& p)
     : processor (p),
       add (Icon::Plus, "Add a block to the end of the chain"),
@@ -272,10 +568,11 @@ AddTile::AddTile (Processor& p)
         // Grouped by what they do to the sound, so nine names are quick to scan.
         struct Group { const char* name; std::initializer_list<Block> blocks; };
         const Group groups[] {
-            { "TIME", { Block::Cuts, Block::Delay, Block::Slow } },
-            { "DAMAGE", { Block::Databend, Block::Distortion } },
-            { "TEXTURE", { Block::Grains, Block::Spectral, Block::Metal } },
-            { "LEVEL", { Block::Vca } },
+            { "RHYTHM", { Block::Cuts, Block::Roll, Block::Code, Block::Rewind } },
+            { "PITCH AND TIME", { Block::Slow, Block::Dive, Block::Delay, Block::Feedback, Block::Spiral } },
+            { "DAMAGE", { Block::Databend, Block::Distortion, Block::Ring } },
+            { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal, Block::Laser, Block::Mouth } },
+            { "LEVEL AND SPACE", { Block::Vca, Block::Split } },
         };
         juce::PopupMenu menu;
         menu.setLookAndFeel (&getLookAndFeel());
@@ -283,7 +580,12 @@ AddTile::AddTile (Processor& p)
         {
             menu.addSectionHeader (group.name);
             for (const auto type : group.blocks)
-                menu.addItem ((int) type + 1, infoOf (type).name, ! full);
+            {
+                juce::PopupMenu::Item item (infoOf (type).name);
+                item.setID ((int) type + 1).setEnabled (! full);
+                item.shortcutKeyDescription = blurbOf (type);
+                menu.addItem (item);
+            }
         }
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
         {
