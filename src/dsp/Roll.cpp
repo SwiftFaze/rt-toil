@@ -42,14 +42,14 @@ constexpr std::array<Span, numKnobs> usualRanges {{
     { 0.1f, 0.7f }, { 0.2f, 0.8f }, { 0.0f, 1.0f }, { 0.0f, 0.6f }, { 0.0f, 0.6f },               // Delay
     { 0.0f, 0.4f }, { 0.3f, 0.7f }, { 0.25f, 0.6f },
     { 0.3f, 1.0f }, { 0.0f, 1.0f }, { 0.0f, 0.6f }, { 0.85f, 1.0f },                              // Slow
-    { 0.3f, 0.75f }, { 0.05f, 0.6f }, { 0.25f, 0.75f }, { 0.0f, 0.6f },                           // Feedback
-    { 0.25f, 0.6f }, { 0.15f, 0.7f }, { 0.55f, 1.0f }, { 0.3f, 0.8f }, { 0.0f, 0.5f }, { 0.85f, 1.0f }, // Roll
+    { 0.45f, 0.85f }, { 0.05f, 0.6f }, { 0.25f, 0.75f }, { 0.0f, 0.6f },                          // Feedback
+    { 0.4f, 0.8f }, { 0.15f, 0.7f }, { 0.55f, 1.0f }, { 0.3f, 0.8f }, { 0.0f, 0.5f }, { 0.85f, 1.0f },  // Roll
     { 0.3f, 0.9f }, { 0.2f, 0.7f }, { 0.3f, 1.0f }, { 0.1f, 0.6f }, { 0.0f, 0.6f }, { 0.6f, 1.0f },  // Laser
     { 0.0f, 1.0f }, { 0.2f, 0.9f }, { 0.25f, 0.75f }, { 0.3f, 0.8f }, { 0.6f, 1.0f },               // Mouth
     { 0.0f, 0.5f }, { 0.0f, 0.6f }, { 0.0f, 0.5f }, { 0.0f, 0.6f }, { 0.7f, 1.0f },                 // Sieve
     { 0.0f, 0.45f }, { 0.15f, 0.7f }, { 0.3f, 0.8f }, { 0.3f, 0.8f }, { 0.8f, 1.0f },               // Dive
-    { 0.2f, 0.9f }, { 0.3f, 0.9f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.8f, 1.0f },                 // Split
-    { 0.2f, 0.8f }, { 0.25f, 0.8f }, { 0.0f, 1.0f }, { 0.2f, 0.8f }, { 0.3f, 0.9f }, { 0.0f, 0.7f }, // Code
+    { 0.2f, 0.9f }, { 0.5f, 1.0f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.8f, 1.0f },                 // Split
+    { 0.2f, 0.8f }, { 0.4f, 0.85f }, { 0.0f, 1.0f }, { 0.2f, 0.8f }, { 0.45f, 0.95f }, { 0.0f, 0.7f }, // Code
     { 0.2f, 0.55f }, { 0.1f, 0.7f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.85f, 1.0f },               // Rewind
     { 0.15f, 0.85f }, { 0.3f, 0.85f }, { 0.0f, 0.6f }, { 0.0f, 0.7f }, { 0.35f, 0.8f },             // Spiral
     { 0.2f, 0.8f }, { 0.2f, 0.9f }, { 0.2f, 0.9f }, { 0.0f, 0.5f }, { 0.0f, 0.7f }, { 0.4f, 0.9f },  // Ring
@@ -203,6 +203,8 @@ void rollKnob (Module& m, size_t knob, const Recipe& recipe, Rng& rng, int sourc
         value = std::min (value, 0.8f);
     if (knob == (size_t) K::VcaVolume || knob == (size_t) K::SlowWet)
         value = std::max (value, 0.3f); // never silent from the start
+    if (knob == (size_t) K::CodeHits || knob == (size_t) K::CodeGate)
+        value = std::max (value, 0.35f); // a gate that hardly opens is silence
     m.value[knob] = value;
 
     m.mover[knob] = Mover::None;
@@ -230,7 +232,7 @@ void rollSwitches (Module& m, Rng& rng)
         case B::Roll:     m.switches[0] = rng.uniform() < 0.25f; break;
         case B::Mouth:    m.switches[0] = rng.uniform() < 0.5f; break;
         case B::Dive:     m.switches[0] = rng.uniform() < 0.35f; break;
-        case B::Code:     m.switches[0] = rng.uniform() < 0.15f; break;
+        case B::Code:     m.switches[0] = rng.uniform() < 0.08f; break;
         case B::Databend: case B::Grains: case B::Spectral: case B::Metal: case B::Vca: case B::Distortion:
         case B::Laser: case B::Sieve: case B::Split: case B::Rewind: case B::Spiral: case B::Ring:
             break;
@@ -461,8 +463,19 @@ Module counterpart (int number, const Patch& base, const Patch& target, int slot
 
 } // namespace
 
-Patch makeRoll (int number, const Patch& base, float range, const Locks& locks)
+Patch makeRoll (int number, const Patch& given, float range, const Locks& locks)
 {
+    // With nothing to move the knobs, a roll would sit still, so it brings an LFO and an
+    // envelope of its own. Once there are any, the ones you have are kept.
+    auto base = given;
+    const auto bringsSources = base.sourceCount == 0;
+    if (bringsSources)
+    {
+        base.sourceCount = 2;
+        base.sources[0] = {};
+        base.sources[1] = {};
+        base.sources[1].kind = SourceKind::Envelope;
+    }
     const auto target = fullRoll (number, base);
     Rng rng (hashOf ((uint64_t) number, 102, 0));
 
@@ -513,7 +526,7 @@ Patch makeRoll (int number, const Patch& base, float range, const Locks& locks)
                 patch.module (i).on = true;
 
     Rng sourceRng (hashOf ((uint64_t) number, 105, 0));
-    blendSources (patch, target, range, locks.source, sourceRng);
+    blendSources (patch, target, bringsSources ? 1.0f : range, locks.source, sourceRng);
     return patch;
 }
 

@@ -196,7 +196,8 @@ void Dial::paint (juce::Graphics& g)
     const auto active = isMouseOverOrDragging() && isEnabled() && valueText;
     g.setFont (active ? font (Face::Mono, 11.0f) : labelFont());
     g.setColour (active ? p.text : p.dim);
-    g.drawFittedText (active ? valueText() : label.toUpperCase(), text.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    // A few pixels clear of the next dial's label, squeezing a long name to fit.
+    g.drawFittedText (active ? valueText() : label.toUpperCase(), text.toNearestInt().reduced (3, 0), juce::Justification::centred, 1, 0.7f);
 }
 
 //==============================================================================

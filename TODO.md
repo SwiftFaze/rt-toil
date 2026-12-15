@@ -4,9 +4,7 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
 ## 1. Later (next)
 
-- [ ] Final design pass (/impeccable) over the cable band and the eleven new blocks; check
-      the IN label beside the first jack, and screenshots of every new block.
-- [ ] Tune Random so more rolls with the new blocks are worth hearing (386 of 400, was 397).
+- [ ] Later: draw cables as you drag a block, instead of hiding them until it lands.
 
 ## 2. Waiting on Rob
 
@@ -18,6 +16,10 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
 ## Done
 
+- [x] Design pass on the cables and new blocks: jacks clear of the IN label, cables to
+      OUT at full colour, dial labels never touch. DESIGN.md and README cover them.
+- [x] Random tuned for the new blocks: 392 of 400 rolls worth hearing first time.
+- [x] Random on a patch with no LFOs brings an LFO and an envelope, so the roll moves.
 - [x] Patch cables: each block takes its sound from the block before, the dry input or any
       earlier block (click its jack, or drag jack to jack). Unused outputs mix at OUT.
 - [x] Feedback block, which sends the end of the chain, or any block, back in.
