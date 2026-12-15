@@ -6,6 +6,11 @@ namespace toil
 namespace
 {
 juce::String percent (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
+juce::String hertz (float hz)
+{
+    const auto a = std::abs (hz);
+    return a >= 1000.0f ? juce::String (hz / 1000.0f, 1) + " kHz" : juce::String (hz, a < 10.0f ? 1 : 0) + " Hz";
+}
 juce::String semitones (float v) { return (v > 0.0f ? "+" : "") + juce::String (juce::roundToInt (v)) + " st"; }
 
 juce::String duration (float seconds)
@@ -96,6 +101,51 @@ juce::String knobText (Knob knob, float v)
         case Knob::DelayTaps:    return juce::String (delayTaps (v)) + (delayTaps (v) == 1 ? " tap" : " taps");
         case Knob::SlowSpeed:    return "x " + juce::String (slowSpeed (v), 2);
         case Knob::SlowLength:   return slowLengthNames[(size_t) slowLength (v)];
+        case Knob::FbTime:       return duration (feedbackSeconds (v)) + " / " + divisionNames[(size_t) delayDivision (v)];
+        case Knob::FbDrive:      return "+" + juce::String (feedbackDriveDb (v), 1) + " dB";
+        case Knob::FbAmount:     return percent (feedbackGain (v));
+        case Knob::RollRepeats:  return juce::String (rollRepeats (v)) + " hits";
+        case Knob::RollCurve:
+        {
+            const auto b = bipolar (v);
+            return b > 0.0f ? juce::String ("Faster") : b < 0.0f ? juce::String ("Slower") : juce::String ("Even");
+        }
+        case Knob::RollPitch:    return semitones (rollSemitones (v)) + " each";
+        case Knob::LaserZap:     return juce::String (laserStages (v)) + " stages";
+        case Knob::LaserPitch:   return hertz (laserHz (v));
+        case Knob::LaserSweep:   return juce::String (laserSweepOctaves (v), 1) + " oct";
+        case Knob::LaserTime:    return duration (laserSeconds (v));
+        case Knob::MouthVowel:
+        {
+            const auto i = juce::jlimit (0, 4, juce::roundToInt (v * 4.0f));
+            return vowelNames[(size_t) i];
+        }
+        case Knob::MouthTalk:    return talkNames[(size_t) mouthTalk (v)];
+        case Knob::MouthSize:    return "x " + juce::String (mouthShift (v), 2);
+        case Knob::SieveKeep:    return juce::String (sievePartials (v)) + " partials";
+        case Knob::SieveHold:    return v < 0.02f ? juce::String ("Off") : duration (sieveHoldSeconds (v));
+        case Knob::DiveDepth:    return semitones (std::round (diveSemitones (v)));
+        case Knob::DiveTime:     return duration (diveSeconds (v));
+        case Knob::DiveCurve:    return "^ " + juce::String (diveCurve (v), 2);
+        case Knob::SplitRate:    return splitNames[(size_t) splitRate (v)];
+        case Knob::SplitHaas:    return duration (splitHaasSeconds (v));
+        case Knob::CodeSteps:    return juce::String (codeSteps (v)) + " steps";
+        case Knob::CodeHits:     return juce::String (codeHits (v, 16)) + " in 16";
+        case Knob::CodeSize:     return codeNames[(size_t) codeSize (v)];
+        case Knob::RewindLength: return juce::String (rewindBeats (v), 2) + " beats";
+        case Knob::RewindSpin:   return "x " + juce::String (rewindSpin (v), 1);
+        case Knob::SpiralShift:  return (spiralHz (v) > 0.0f ? "+" : "") + hertz (spiralHz (v));
+        case Knob::SpiralDelay:  return duration (spiralSeconds (v));
+        case Knob::RingNote:     return juce::MidiMessage::getMidiNoteName ((int) ringNote (v), true, true, 3);
+        case Knob::RingJump:     return juce::String::fromUTF8 ("\xc2\xb1") + juce::String (juce::roundToInt (ringJump (v))) + " st";
+        case Knob::RingRate:     return ringNames[(size_t) ringRate (v)];
+        case Knob::RingGlide:    return v < 0.02f ? juce::String ("Off") : duration (ringGlideSeconds (v));
+        case Knob::FbTone: case Knob::SpiralSpread:
+        case Knob::RollChance: case Knob::RollFade: case Knob::RollWet: case Knob::LaserFeedback: case Knob::LaserWet:
+        case Knob::MouthResonance: case Knob::MouthWet: case Knob::SieveFlicker: case Knob::SieveNoise: case Knob::SieveWet:
+        case Knob::DiveSense: case Knob::DiveWet: case Knob::SplitChaos: case Knob::SplitHollow: case Knob::SplitWet:
+        case Knob::CodeRotate: case Knob::CodeGate: case Knob::CodeFilter: case Knob::RewindChance: case Knob::RewindBrake:
+        case Knob::RewindWet: case Knob::SpiralFeedback: case Knob::SpiralWet: case Knob::RingShape: case Knob::RingWet:
         case Knob::CutStutter: case Knob::CutSilence: case Knob::BendDamage: case Knob::SpecFreeze:
         case Knob::SpecSmear: case Knob::MetalFm: case Knob::MetalWet: case Knob::DistCharacter: case Knob::DistPunch:
         case Knob::DistWet: case Knob::DelayFeedback: case Knob::DelaySpread: case Knob::DelayDiffusion:
@@ -284,6 +334,10 @@ std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
         auto* e = xml->createNewChildElement ("Module");
         e->setAttribute ("type", infoOf (m.type).id);
         e->setAttribute ("on", m.on);
+        if (m.input != previousBlock)
+            e->setAttribute ("input", (int) m.input);
+        if (m.type == Block::Feedback && m.from != chainEnd)
+            e->setAttribute ("from", (int) m.from);
         for (int s = 0; s < switchCount (m.type); ++s)
             e->setAttribute ("switch" + juce::String (s), m.switches[(size_t) s]);
         for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
@@ -319,6 +373,12 @@ std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
             e->setAttribute ("threshold", source.envelope.threshold);
             e->setAttribute ("on", source.envelope.on);
         }
+        for (int p = 0; p < numSourceParams; ++p)
+            if (source.mover[(size_t) p] != Mover::None)
+            {
+                e->setAttribute ("mover" + juce::String (p), (int) source.mover[(size_t) p]);
+                e->setAttribute ("amount" + juce::String (p), source.amount[(size_t) p]);
+            }
     }
     return xml;
 }
@@ -347,6 +407,26 @@ Patch patchFromXml (const juce::XmlElement& original)
         else
             readEnvelope (*e, source.envelope);
     }
+    // Their movers once all of them are known, as one can move another further down.
+    {
+        int i = 0;
+        for (const auto* e : xml.getChildWithTagNameIterator ("Source"))
+        {
+            if (i >= patch.sourceCount)
+                break;
+            auto& source = patch.sources[(size_t) i];
+            for (int p = 0; p < numSourceParams; ++p)
+            {
+                const auto mover = e->getIntAttribute ("mover" + juce::String (p));
+                if (mover >= 1 && mover <= patch.sourceCount && mover != (int) moverOf (i))
+                {
+                    source.mover[(size_t) p] = (Mover) mover;
+                    source.amount[(size_t) p] = juce::jlimit (0.0f, 1.0f, (float) e->getDoubleAttribute ("amount" + juce::String (p)));
+                }
+            }
+            ++i;
+        }
+    }
 
     patch.count = 0;
     for (const auto* e : xml.getChildWithTagNameIterator ("Module"))
@@ -361,6 +441,11 @@ Patch patchFromXml (const juce::XmlElement& original)
         auto& m = patch.module (patch.count++);
         m = Module ((Block) type);
         m.on = e->getBoolAttribute ("on", true);
+        const auto at = patch.count - 1;
+        const auto input = e->getIntAttribute ("input", previousBlock);
+        m.input = input == dryInput || (input >= 2 && blockOf ((Route) input) < at) ? (Route) input : previousBlock;
+        const auto from = e->getIntAttribute ("from", chainEnd);
+        m.from = from >= 2 && from < 2 + maxModules ? (Route) from : chainEnd;
         for (int s = 0; s < switchCount (m.type); ++s)
             m.switches[(size_t) s] = e->getBoolAttribute ("switch" + juce::String (s));
         for (const auto* knob : e->getChildWithTagNameIterator ("Knob"))
@@ -372,6 +457,10 @@ Patch patchFromXml (const juce::XmlElement& original)
                     m.amount[(size_t) k] = m.mover[(size_t) k] == Mover::None ? 0.0f : unitAttribute (*knob, "amount", 0.0f);
                 }
     }
+    // A return may name a block that turned out not to load.
+    for (int i = 0; i < patch.count; ++i)
+        if (blockOf (patch.module (i).from) >= patch.count)
+            patch.module (i).from = chainEnd;
     return patch;
 }
 

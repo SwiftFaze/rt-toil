@@ -3,6 +3,7 @@
 #include "Blocks.h"
 #include "Dynamics.h"
 #include "Modules.h"
+#include "Mutations.h"
 #include "Scope.h"
 
 #include <array>
@@ -49,6 +50,17 @@ private:
         Distortion distortion;
         Delay delay;
         Slow slow;
+        Feedback feedback;
+        Roll roll;
+        Laser laser;
+        Mouth mouth;
+        Sieve sieve;
+        Dive dive;
+        Split split;
+        Code code;
+        Rewind rewind;
+        Spiral spiral;
+        Ring ring;
     };
 
     struct Slot
@@ -59,14 +71,20 @@ private:
         bool awake = false;
         KnobValues knobs {};
         Switches switches {};
+        Route input = previousBlock, from = chainEnd;
+        bool heard = true; // nothing later takes its sound, so it goes to the end
         float changed = 0.0f, present = 0.0f;
     };
+
+    void route (const Patch&);
 
     template <typename Action>
     void withModule (size_t slot, Action&&);
 
     std::array<Slot, maxModules> slots;
     std::array<Block, maxModules> type {};
+    std::array<Frame, maxModules> outputs {};
+    Frame end;
     int count = 0;
     Leveller leveller;
     uint64_t seed = 1;

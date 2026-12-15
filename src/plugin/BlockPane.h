@@ -17,12 +17,15 @@ Mover addSourceFor (Processor&, SourceKind);
 // Lock buttons say what a click will do.
 void showLock (IconButton&, bool locked, const juce::String& what);
 
+// What a kind of block does, in a few words, for menus and tooltips.
+const char* blurbOf (Block);
+
 // One block in the chain: its switch and name, which is also the handle to move it, a
 // cross to remove it, its knobs and switches, and its own dice and lock.
 class BlockPane : public juce::Component
 {
 public:
-    static constexpr int barHeight = 28, cellHeight = 92, footHeight = 36;
+    static constexpr int barHeight = 28, cellHeight = 86, footHeight = 36;
     static constexpr int height = barHeight + 3 * cellHeight + footHeight;
     static constexpr int narrow = 170, wide = 255; // two columns of knobs, or three
 
@@ -77,6 +80,44 @@ private:
     std::vector<Cell> cells;
     std::vector<std::unique_ptr<OutlineButton>> switches;
     IconButton dice, lock;
+};
+
+// The strip above the chain where the patch cables run. Every block has a jack at its
+// top. Click one to choose where that block takes its sound from, or drag from one jack
+// to a later one. A Feedback block's jack also says what it sends back. Blocks whose
+// sound nothing takes run on to OUT, where they are mixed.
+class CableBand : public juce::Component,
+                  public juce::SettableTooltipClient
+{
+public:
+    static constexpr int height = 18;
+
+    explicit CableBand (Processor&);
+    // Where each block's pane is, by slot, and where the chain ends.
+    void setLayout (std::vector<juce::Range<int>> panes, int end);
+    void refresh (const Patch&);
+
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    static constexpr int dryJack = -1, outJack = -2, noJack = -3;
+
+    int jackAt (juce::Point<int>) const;
+    juce::Point<float> jackPoint (int jack) const;
+    void showMenu (int slot);
+    void connect (int from, int to);
+
+    Processor& processor;
+    Patch patch;
+    std::vector<juce::Range<int>> spans;
+    int end = 0, hover = noJack, dragFrom = noJack;
+    juce::Point<int> dragAt;
+    bool dragging = false;
 };
 
 // The end of the chain: adds a block, and locks the chain so Random keeps its blocks.

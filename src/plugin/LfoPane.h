@@ -79,6 +79,7 @@ private:
     IconButton remove;
     View view;
     std::vector<std::unique_ptr<Dial>> dials;
+    std::vector<std::unique_ptr<MoverChip>> chips; // what moves each setting
     std::unique_ptr<OutlineButton> sync;
     IconButton dice, lock;
 };

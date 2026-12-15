@@ -71,6 +71,57 @@ void Movers::reset()
         f.open = false;
     }
     beat = seconds = 0.0;
+    restartDrift();
+}
+
+void Movers::setClock (double newBeat, double newSeconds, const Patch& patch)
+{
+    const auto beats = std::clamp (newBeat - beat, 0.0, 1.0);
+    const auto secs = std::clamp (newSeconds - seconds, 0.0, 1.0);
+    beat = newBeat;
+    seconds = newSeconds;
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        const auto& s = patch.source (i);
+        if (s.kind != SourceKind::Lfo || s.mover[0] == Mover::None)
+            continue;
+        // How much further the moved rate goes than the set one, added up.
+        const auto moved = movedLfo (patch, i);
+        const auto perStep = [&] (const Lfo& l)
+        {
+            return l.sync ? beats / mapping::divisionBeats[(size_t) mapping::lfoDivision (l.rate)]
+                          : secs * (double) mapping::lfoHz (l.rate);
+        };
+        drift[(size_t) i] += perStep (moved) - perStep (s.lfo);
+    }
+    last = values (patch);
+}
+
+Lfo Movers::movedLfo (const Patch& patch, int i) const
+{
+    const auto& s = patch.source (i);
+    auto l = s.lfo;
+    l.rate = movedValue (l.rate, s.mover[0], s.amount[0], last);
+    l.smooth = movedValue (l.smooth, s.mover[1], s.amount[1], last);
+    l.phase = movedValue (l.phase, s.mover[2], s.amount[2], last);
+    return l;
+}
+
+Envelope Movers::movedEnvelope (const Patch& patch, int i) const
+{
+    const auto& s = patch.source (i);
+    auto e = s.envelope;
+    e.attack = movedValue (e.attack, s.mover[0], s.amount[0], last);
+    e.release = movedValue (e.release, s.mover[1], s.amount[1], last);
+    e.threshold = movedValue (e.threshold, s.mover[2], s.amount[2], last);
+    return e;
+}
+
+double Movers::cycles (const Patch& patch, int i) const
+{
+    if (i >= patch.sourceCount)
+        return 0.0;
+    return lfoCycles (movedLfo (patch, i), beat, seconds) + drift[(size_t) i];
 }
 
 void Movers::listen (Frame source, const Patch& patch)
@@ -82,7 +133,7 @@ void Movers::listen (Frame source, const Patch& patch)
         if (s.kind != SourceKind::Envelope)
             continue;
         auto& f = followers[(size_t) i];
-        const auto& env = s.envelope;
+        const auto env = movedEnvelope (patch, i);
         if (env.attack != f.attack || env.release != f.release)
         {
             f.attack = env.attack;
@@ -119,7 +170,8 @@ Movers::Sources Movers::values (const Patch& patch) const
         const auto m = (size_t) moverOf (i);
         if (s.kind == SourceKind::Lfo)
         {
-            out.value[m] = lfoValue (s.lfo, i, patch.number, beat, seconds);
+            const auto l = movedLfo (patch, i);
+            out.value[m] = l.on ? lfoShape (l.shape, lfoCycles (l, beat, seconds) + drift[(size_t) i], l.smooth, lfoSeed (patch.number, i)) : 0.0f;
         }
         else
         {
@@ -281,6 +333,7 @@ void Engine::restart()
 {
     const auto position = sourceHistory.end();
     sourceHistory.begin (position, nullptr);
+    movers.restartDrift();
     chains[active].start (current, hashOf ((uint64_t) current.number, 5, 0), position, &sourceHistory);
     if (position > 0)
         switcher.arm();
@@ -305,8 +358,8 @@ void Engine::move (const Patch& patch, const ModuleKnobs& from, ModuleKnobs& to)
 
 void Engine::tick (const Settings& settings, double beat, double seconds)
 {
-    movers.setClock (beat, seconds);
     const auto& live = settings.patch;
+    movers.setClock (beat, seconds, live);
 
     // Modules added, taken out or moved: start the chain again, behind a quick crossfade.
     if (! chains[active].fits (live))
@@ -345,7 +398,10 @@ void Engine::tick (const Settings& settings, double beat, double seconds)
     const auto& movement = sliding && t < 0.5f ? morphFrom : live;
     move (movement, base, moved);
     chains[active].update (live, levels, moved);
-    mixTarget = movedValue (settings.mix, settings.mixMover, settings.mixAmount, movers.values (live));
+    const auto now = movers.values (live);
+    mixTarget = movedValue (settings.mix, settings.mixMover, settings.mixAmount, now);
+    keepHitsTarget = movedValue (settings.keepHits, settings.keepHitsMover, settings.keepHitsAmount, now);
+    ottTarget = movedValue (settings.ott, settings.ottMover, settings.ottAmount, now);
 
     if (morphing && ! sliding)
     {
@@ -421,8 +477,8 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         restart();
         mix = mixTarget = settings.mix;
         output = settings.outputGain;
-        ottAmount = settings.ott;
-        keepHits = settings.keepHits;
+        ottAmount = ottTarget = settings.ott;
+        keepHits = keepHitsTarget = settings.keepHits;
     }
 
     const auto running = sampleMode ? samplePlayer.isPlaying() : transport.playing;
@@ -470,8 +526,8 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         if (context.sampleJump && sampleMode)
             samplePlayer.jump (jumpRng.uniform());
 
-        keepHits += (settings.keepHits - keepHits) * globalCoeff;
-        ottAmount += (settings.ott - ottAmount) * globalCoeff;
+        keepHits += (keepHitsTarget - keepHits) * globalCoeff;
+        ottAmount += (ottTarget - ottAmount) * globalCoeff;
         wet = mixFrames (wet, source, hits.process (source) * keepHits);
         wet = limiter.process (ott.process (wet, ottAmount));
 
@@ -516,7 +572,7 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
     }
     for (size_t i = 0; i < cyclesShown.size(); ++i)
     {
-        cyclesShown[i].store (movers.cycles (current.sources[i].lfo), std::memory_order_relaxed);
+        cyclesShown[i].store (movers.cycles (current, (int) i), std::memory_order_relaxed);
         loudnessShown[i].store (movers.loudness ((int) i), std::memory_order_relaxed);
     }
     progressShown.store (samplePlayer.progress(), std::memory_order_relaxed);

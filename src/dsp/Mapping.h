@@ -85,6 +85,74 @@ inline constexpr std::array<double, 5> slowLengthBeats { 1.0, 2.0, 4.0, 8.0, 16.
 inline constexpr std::array<const char*, 5> slowLengthNames { "1 beat", "2 beats", "1 bar", "2 bars", "4 bars" };
 inline int slowLength (float length) { return std::clamp ((int) (length * 5.0f), 0, 4); }
 
+//== Feedback
+inline float feedbackSeconds (float time) { return expLerp (0.002f, 2.0f, time); }
+inline float feedbackGain (float amount) { return 0.97f * amount; } // always dies away in the end, so bounces agree
+inline float feedbackDriveDb (float drive) { return lerp (0.0f, 24.0f, drive); }
+
+//== Roll
+inline int rollRepeats (float repeats) { return 2 + (int) std::round (repeats * 14.0f); }
+inline float rollCurve (float curve) { return std::pow (2.0f, -bipolar (curve) * 1.6f); } // exponent on time: below 1 speeds up
+inline float rollSemitones (float pitch) { return std::round (bipolar (pitch) * 12.0f); } // per repeat, up to an octave
+inline constexpr std::array<double, 4> rollBeats { 0.5, 1.0, 2.0, 4.0 };
+
+//== Laser
+inline int laserStages (float zap) { return (int) std::round (zap * 64.0f); }
+inline float laserHz (float pitch) { return expLerp (60.0f, 9000.0f, pitch); }
+inline float laserSweepOctaves (float sweep) { return sweep * 6.0f; }
+inline float laserSeconds (float time) { return expLerp (0.01f, 1.5f, time); }
+
+//== Mouth
+inline constexpr std::array<const char*, 5> vowelNames { "A", "E", "I", "O", "U" };
+inline constexpr std::array<double, 5> talkBeats { 0.0, 1.0, 0.5, 0.25, 0.125 }; // 0 holds the vowel
+inline int mouthTalk (float talk) { return std::clamp ((int) (talk * 5.0f), 0, 4); }
+inline constexpr std::array<const char*, 5> talkNames { "Still", "1/4", "1/8", "1/16", "1/32" };
+inline float mouthShift (float size) { return std::pow (2.0f, bipolar (size) * 0.8f); }
+inline float mouthQ (float resonance) { return expLerp (2.0f, 30.0f, resonance); }
+
+//== Sieve
+inline int sievePartials (float keep) { return 1 + (int) std::round (keep * keep * 79.0f); }
+inline float sieveHoldSeconds (float hold) { return hold < 0.02f ? 0.0f : expLerp (0.02f, 2.0f, hold); }
+
+//== Dive
+inline float diveSemitones (float depth) { return bipolar (depth) * 36.0f; }
+inline float diveSeconds (float time) { return expLerp (0.02f, 2.0f, time); }
+inline float diveCurve (float curve) { return expLerp (0.25f, 4.0f, curve); }
+
+//== Split
+inline constexpr std::array<double, 6> splitBeats { 1.0, 0.5, 0.25, 0.125, 1.0 / 12.0, 0.0625 };
+inline constexpr std::array<const char*, 6> splitNames { "1/4", "1/8", "1/16", "1/32", "1/16T", "1/64" };
+inline int splitRate (float rate) { return std::clamp ((int) (rate * 6.0f), 0, 5); }
+inline float splitHaasSeconds (float haas) { return 0.02f * haas; }
+
+//== Code
+inline int codeSteps (float steps) { return 2 + (int) std::round (steps * 30.0f); }
+inline int codeHits (float hits, int steps) { return std::clamp ((int) std::round (hits * (float) steps), 1, steps); }
+inline int codeRotate (float rotate, int steps) { return std::clamp ((int) (rotate * (float) steps), 0, steps - 1); }
+inline constexpr std::array<double, 5> codeBeats { 0.5, 0.25, 1.0 / 6.0, 0.125, 0.0625 };
+inline constexpr std::array<const char*, 5> codeNames { "1/8", "1/16", "1/16T", "1/32", "1/64" };
+inline int codeSize (float size) { return std::clamp ((int) (size * 5.0f), 0, 4); }
+
+//== Rewind
+inline float rewindBeats (float length) { return expLerp (0.25f, 4.0f, length); }
+inline float rewindSpin (float spin) { return expLerp (1.0f, 6.0f, spin); }
+
+//== Spiral
+inline float spiralHz (float shift)
+{
+    const auto b = bipolar (shift);
+    return std::copysign (expLerp (0.5f, 2000.0f, std::abs (b)) - 0.5f, b);
+}
+inline float spiralSeconds (float delay) { return expLerp (0.001f, 0.6f, delay); }
+
+//== Ring
+inline float ringNote (float note) { return 24.0f + std::round (note * 72.0f); } // MIDI
+inline float ringJump (float jump) { return jump < 0.03f ? 0.0f : snapSemitones (jump * 24.0f); }
+inline constexpr std::array<double, 6> ringBeats { 0.0, 2.0, 1.0, 0.5, 0.25, 0.125 }; // 0 never jumps
+inline constexpr std::array<const char*, 6> ringNames { "Still", "1/2", "1/4", "1/8", "1/16", "1/32" };
+inline int ringRate (float rate) { return std::clamp ((int) (rate * 6.0f), 0, 5); }
+inline float ringGlideSeconds (float glide) { return glide < 0.02f ? 0.0f : expLerp (0.002f, 0.5f, glide); }
+
 //== LFOs
 inline float lfoHz (float rate) { return expLerp (0.05f, 30.0f, rate); }
 inline constexpr int numDivisions = 12;

@@ -23,6 +23,8 @@ struct Settings
     float mix = 1.0f;
     Mover mixMover = Mover::None; // the LFO or envelope moving Mix, and how far
     float mixAmount = 0.0f;
+    Mover keepHitsMover = Mover::None, ottMover = Mover::None;
+    float keepHitsAmount = 0.0f, ottAmount = 0.0f;
     float outputGain = 1.0f;
 };
 
@@ -71,10 +73,12 @@ public:
 
     void prepare (double sampleRate);
     void reset();
+    void restartDrift() { drift.fill (0.0); last = {}; }
     void listen (Frame source, const Patch&);
-    void setClock (double newBeat, double newSeconds) { beat = newBeat; seconds = newSeconds; }
+    // Moves the clock on, and with it any LFO whose rate is being moved.
+    void setClock (double newBeat, double newSeconds, const Patch&);
     Sources values (const Patch&) const;
-    double cycles (const Lfo& lfo) const { return lfoCycles (lfo, beat, seconds); }
+    double cycles (const Patch&, int source) const;
     float loudness (int source) const; // before the gate, 0..1
 
 private:
@@ -86,8 +90,13 @@ private:
         float attack = -1.0f, release = -1.0f; // what the coefficients are for
     };
 
+    Lfo movedLfo (const Patch&, int source) const;
+    Envelope movedEnvelope (const Patch&, int source) const;
+
     double sampleRate = 48000.0;
     double beat = 0.0, seconds = 0.0;
+    std::array<double, maxSources> drift {}; // cycles gained or lost while the rate was moved
+    Sources last {};                          // as of the last tick, for sources moving sources
     float loudestFall = 0.0f;
     std::array<Follower, maxSources> followers {};
 };
@@ -176,6 +185,7 @@ private:
     Limiter limiter;
     HitDetector hits;
     float keepHits = 0.0f, ottAmount = 0.0f, mix = 1.0f, mixTarget = 1.0f, output = 1.0f;
+    float keepHitsTarget = 0.0f, ottTarget = 0.0f;
 
     Rng jumpRng;
     double freeBeat = 0.0, freeSeconds = 0.0;

@@ -42,6 +42,17 @@ constexpr std::array<Span, numKnobs> usualRanges {{
     { 0.1f, 0.7f }, { 0.2f, 0.8f }, { 0.0f, 1.0f }, { 0.0f, 0.6f }, { 0.0f, 0.6f },               // Delay
     { 0.0f, 0.4f }, { 0.3f, 0.7f }, { 0.25f, 0.6f },
     { 0.3f, 1.0f }, { 0.0f, 1.0f }, { 0.0f, 0.6f }, { 0.85f, 1.0f },                              // Slow
+    { 0.3f, 0.75f }, { 0.05f, 0.6f }, { 0.25f, 0.75f }, { 0.0f, 0.6f },                           // Feedback
+    { 0.25f, 0.6f }, { 0.15f, 0.7f }, { 0.55f, 1.0f }, { 0.3f, 0.8f }, { 0.0f, 0.5f }, { 0.85f, 1.0f }, // Roll
+    { 0.3f, 0.9f }, { 0.2f, 0.7f }, { 0.3f, 1.0f }, { 0.1f, 0.6f }, { 0.0f, 0.6f }, { 0.6f, 1.0f },  // Laser
+    { 0.0f, 1.0f }, { 0.2f, 0.9f }, { 0.25f, 0.75f }, { 0.3f, 0.8f }, { 0.6f, 1.0f },               // Mouth
+    { 0.0f, 0.5f }, { 0.0f, 0.6f }, { 0.0f, 0.5f }, { 0.0f, 0.6f }, { 0.7f, 1.0f },                 // Sieve
+    { 0.0f, 0.45f }, { 0.15f, 0.7f }, { 0.3f, 0.8f }, { 0.3f, 0.8f }, { 0.8f, 1.0f },               // Dive
+    { 0.2f, 0.9f }, { 0.3f, 0.9f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.8f, 1.0f },                 // Split
+    { 0.2f, 0.8f }, { 0.25f, 0.8f }, { 0.0f, 1.0f }, { 0.2f, 0.8f }, { 0.3f, 0.9f }, { 0.0f, 0.7f }, // Code
+    { 0.2f, 0.55f }, { 0.1f, 0.7f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.85f, 1.0f },               // Rewind
+    { 0.15f, 0.85f }, { 0.3f, 0.85f }, { 0.0f, 0.6f }, { 0.0f, 0.7f }, { 0.35f, 0.8f },             // Spiral
+    { 0.2f, 0.8f }, { 0.2f, 0.9f }, { 0.2f, 0.9f }, { 0.0f, 0.5f }, { 0.0f, 0.7f }, { 0.4f, 0.9f },  // Ring
 }};
 
 // The orders modules go in. Slow tends to come first, Delay last, Distortion after the edits.
@@ -52,8 +63,38 @@ constexpr std::array<B, numBlockTypes> grainsFirst { B::Grains, B::Cuts, B::Data
 constexpr std::array<B, numBlockTypes> metalFirst { B::Metal, B::Databend, B::Distortion, B::Cuts, B::Grains, B::Spectral, B::Vca, B::Delay, B::Slow };
 constexpr std::array<B, numBlockTypes> slowFirst { B::Slow, B::Cuts, B::Distortion, B::Spectral, B::Grains, B::Databend, B::Metal, B::Vca, B::Delay };
 
-// Chances in Block order: Cuts, Databend, Grains, Spectral, Metal, VCA, Distortion, Delay, Slow.
+constexpr std::array<B, numBlockTypes> rollFirst { B::Roll, B::Cuts, B::Code, B::Dive, B::Distortion, B::Ring, B::Split, B::Laser, B::Delay };
+constexpr std::array<B, numBlockTypes> mouthFirst { B::Mouth, B::Cuts, B::Ring, B::Distortion, B::Code, B::Split, B::Feedback, B::Delay, B::Slow };
+constexpr std::array<B, numBlockTypes> sieveFirst { B::Sieve, B::Spiral, B::Grains, B::Laser, B::Code, B::Split, B::Feedback, B::Delay, B::Slow };
+constexpr std::array<B, numBlockTypes> rewindFirst { B::Rewind, B::Dive, B::Cuts, B::Slow, B::Distortion, B::Split, B::Laser, B::Feedback, B::Delay };
+
+// Chances in Block order: Cuts, Databend, Grains, Spectral, Metal, VCA, Distortion, Delay, Slow,
+// then Feedback, Roll, Laser, Mouth, Sieve, Dive, Split, Code, Rewind, Spiral, Ring.
 constexpr Recipe recipes[] {
+    // Drum roll: beats that run away with themselves
+    { { 0.6f, 0.2f, 0.1f, 0.05f, 0.1f, 0.05f, 0.35f, 0.15f, 0.05f, 0.1f, 1.0f, 0.2f, 0.05f, 0.05f, 0.3f, 0.4f, 0.3f, 0.2f, 0.05f, 0.2f },
+      rollFirst, 0.35f, {{ { K::RollChance, { 0.35f, 0.75f } }, { K::RollRepeats, { 0.3f, 0.9f } }, { K::RollPitch, { 0.55f, 1.0f } } }} },
+    // Ray gun: hits turned into zaps
+    { { 0.7f, 0.2f, 0.1f, 0.1f, 0.1f, 0.05f, 0.3f, 0.2f, 0.05f, 0.25f, 0.2f, 1.0f, 0.05f, 0.1f, 0.3f, 0.3f, 0.2f, 0.05f, 0.25f, 0.15f },
+      cutsFirst, 0.4f, {{ { K::LaserZap, { 0.5f, 1.0f } }, { K::LaserSweep, { 0.5f, 1.0f } }, { K::LaserWet, { 0.8f, 1.0f } } }} },
+    // Talkbox: the beat says things
+    { { 0.6f, 0.15f, 0.1f, 0.1f, 0.1f, 0.05f, 0.4f, 0.2f, 0.05f, 0.2f, 0.25f, 0.1f, 1.0f, 0.05f, 0.1f, 0.3f, 0.4f, 0.05f, 0.1f, 0.35f },
+      mouthFirst, 0.4f, {{ { K::MouthTalk, { 0.4f, 1.0f } }, { K::MouthResonance, { 0.4f, 0.9f } }, { K::MouthWet, { 0.8f, 1.0f } } }} },
+    // Glass: a few partials, flickering
+    { { 0.4f, 0.2f, 0.3f, 0.2f, 0.2f, 0.05f, 0.1f, 0.35f, 0.1f, 0.3f, 0.1f, 0.3f, 0.05f, 1.0f, 0.1f, 0.3f, 0.3f, 0.05f, 0.4f, 0.1f },
+      sieveFirst, 0.45f, {{ { K::SieveKeep, { 0.0f, 0.35f } }, { K::SieveFlicker, { 0.2f, 0.7f } }, { K::SpiralShift, { 0.55f, 0.9f } } }} },
+    // Turntablist: grabbed, spun back, dropped in
+    { { 0.6f, 0.15f, 0.1f, 0.05f, 0.05f, 0.05f, 0.3f, 0.15f, 0.3f, 0.1f, 0.3f, 0.15f, 0.05f, 0.05f, 0.7f, 0.3f, 0.2f, 1.0f, 0.05f, 0.1f },
+      rewindFirst, 0.3f, {{ { K::RewindChance, { 0.3f, 0.6f } }, { K::DiveDepth, { 0.0f, 0.35f } } }} },
+    // Data stream: euclidean gates through a ring modulator
+    { { 0.5f, 0.4f, 0.1f, 0.1f, 0.2f, 0.05f, 0.3f, 0.2f, 0.05f, 0.15f, 0.2f, 0.2f, 0.2f, 0.2f, 0.1f, 0.5f, 1.0f, 0.05f, 0.15f, 0.8f },
+      rollFirst, 0.45f, {{ { K::CodeFilter, { 0.3f, 0.9f } }, { K::RingWet, { 0.5f, 0.9f } }, { K::CodeHits, { 0.3f, 0.7f } } }} },
+    // Barber pole: everything climbing forever
+    { { 0.5f, 0.2f, 0.3f, 0.2f, 0.1f, 0.05f, 0.2f, 0.3f, 0.1f, 0.4f, 0.1f, 0.2f, 0.1f, 0.3f, 0.2f, 0.3f, 0.2f, 0.05f, 1.0f, 0.1f },
+      sieveFirst, 0.35f, {{ { K::SpiralFeedback, { 0.6f, 0.95f } }, { K::SpiralWet, { 0.5f, 0.9f } } }} },
+    // Howl: the chain eats its own tail
+    { { 0.8f, 0.4f, 0.2f, 0.2f, 0.3f, 0.05f, 0.5f, 0.2f, 0.1f, 1.0f, 0.2f, 0.2f, 0.1f, 0.1f, 0.2f, 0.2f, 0.2f, 0.1f, 0.3f, 0.2f },
+      cutsFirst, 0.45f, {{ { K::FbAmount, { 0.5f, 0.9f } }, { K::FbDrive, { 0.2f, 0.8f } } }} },
     // Shrapnel: frantic edits, some of them bent
     { { 1.0f, 0.5f, 0.2f, 0.15f, 0.15f, 0.05f, 0.25f, 0.1f, 0.05f }, cutsFirst, 0.35f, {{
         { K::CutLength, { 0.0f, 0.35f } }, { K::CutStutter, { 0.5f, 1.0f } }, { K::CutSilence, { 0.15f, 0.6f } },
@@ -137,6 +178,13 @@ constexpr Recipe recipes[] {
 
 constexpr int numRecipes = (int) (sizeof (recipes) / sizeof (recipes[0]));
 
+// Kinds a recipe doesn't mention still turn up now and then.
+float chanceOf (const Recipe& recipe, B type)
+{
+    const auto c = recipe.chance[(size_t) type];
+    return c > 0.0f ? c : 0.04f;
+}
+
 Span rangeFor (const Recipe& recipe, size_t knob)
 {
     for (const auto& r : recipe.ranges)
@@ -177,8 +225,14 @@ void rollSwitches (Module& m, Rng& rng)
             m.switches[1] = rng.uniform() < 0.4f;
             m.switches[2] = rng.uniform() < 0.5f;
             break;
-        case B::Slow:  m.switches[0] = rng.uniform() < 0.4f; break;
+        case B::Slow:     m.switches[0] = rng.uniform() < 0.4f; break;
+        case B::Feedback: m.switches[0] = rng.uniform() < 0.5f; break;
+        case B::Roll:     m.switches[0] = rng.uniform() < 0.25f; break;
+        case B::Mouth:    m.switches[0] = rng.uniform() < 0.5f; break;
+        case B::Dive:     m.switches[0] = rng.uniform() < 0.35f; break;
+        case B::Code:     m.switches[0] = rng.uniform() < 0.15f; break;
         case B::Databend: case B::Grains: case B::Spectral: case B::Metal: case B::Vca: case B::Distortion:
+        case B::Laser: case B::Sieve: case B::Split: case B::Rewind: case B::Spiral: case B::Ring:
             break;
     }
 }
@@ -270,14 +324,28 @@ Patch fullRoll (int number, const Patch& base)
     patch.sources = base.sources;
     patch.sourceCount = base.sourceCount;
 
-    // Pick the kinds, in the recipe's order, sometimes with a pair swapped.
-    std::array<B, numBlockTypes> order = recipe.order;
+    // Pick the kinds, in the recipe's order, sometimes with a pair swapped. A recipe lists
+    // only the kinds it cares about first; every other kind follows.
+    std::array<B, numBlockTypes> order {};
+    {
+        std::array<bool, numBlockTypes> listed {};
+        int n = 0;
+        for (const auto type : recipe.order)
+            if (! listed[(size_t) type])
+            {
+                listed[(size_t) type] = true;
+                order[(size_t) n++] = type;
+            }
+        for (int t = 0; t < numBlockTypes; ++t)
+            if (! listed[(size_t) t])
+                order[(size_t) n++] = (B) t;
+    }
     for (int swaps = rng.range (0, 2); swaps > 0; --swaps)
         std::swap (order[(size_t) rng.range (0, 5)], order[(size_t) rng.range (0, 5)]);
     std::array<B, maxModules> picked {};
     int count = 0;
     for (const auto type : order)
-        if (rng.uniform() < recipe.chance[(size_t) type] && count < maxModules)
+        if (rng.uniform() < chanceOf (recipe, type) && count < maxModules)
             picked[(size_t) count++] = type;
 
     // Now and then the same kind twice in a row, set differently.
@@ -330,6 +398,19 @@ Patch fullRoll (int number, const Patch& base)
         m = Module (picked[(size_t) i]);
         rollModuleSettings (m, recipe, rng, patch.sourceCount);
     }
+
+    // Now and then a branch: a later block takes the dry sound, or an earlier block's,
+    // so two paths play side by side. Feedback sometimes sends back a single block.
+    Rng cables (hashOf ((uint64_t) number, 108, 0));
+    if (count >= 3 && cables.uniform() < 0.2f)
+    {
+        const auto at = cables.range (2, count - 1);
+        const auto take = cables.range (0, at - 2);
+        patch.module (at).input = cables.uniform() < 0.5f ? dryInput : fromBlock (take);
+    }
+    for (int i = 0; i < count; ++i)
+        if (patch.module (i).type == B::Feedback && cables.uniform() < 0.3f)
+            patch.module (i).from = fromBlock (cables.range (0, count - 1));
 
     Rng sourceRng (hashOf ((uint64_t) number, 104, 0));
     for (int i = 0; i < patch.sourceCount; ++i)
@@ -409,6 +490,8 @@ Patch makeRoll (int number, const Patch& base, float range, const Locks& locks)
                     used[(size_t) j] = true;
                     m = base.module (j);
                     blendModule (m, target.module (i), range, rng);
+                    m.input = target.module (i).input; // the cables belong to the new chain
+                    m.from = target.module (i).from;
                     break;
                 }
         }

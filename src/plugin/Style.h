@@ -4,6 +4,8 @@
 // no shadows. Red is only for the obi and for what is live or playing. Cyan is only for
 // focus and drop targets. Each block has its own colour, used only to show what it does.
 
+#include "dsp/Patch.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace toil
@@ -12,7 +14,7 @@ namespace toil
 struct Palette
 {
     juce::Colour ground, raised, sunk, line, lineStrong, text, dim, faint, red, cyan, stripe;
-    std::array<juce::Colour, 9> block; // by Block: Cuts, Databend, Grains, Spectral, Metal, VCA, Distortion, Delay, Slow
+    std::array<juce::Colour, numBlockTypes> block; // by Block
     static Palette dark();
     static Palette light();
 };

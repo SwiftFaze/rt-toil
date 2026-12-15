@@ -9,8 +9,10 @@
 namespace toil
 {
 
-// The two global controls an LFO or the envelope can move.
-enum class Global { Mix, MorphTime };
+// The global controls an LFO or the envelope can move. Range and Morph time are read
+// as each new sound starts.
+enum class Global { Mix, MorphTime, KeepHits, Ott, Range };
+inline constexpr int numGlobals = 5;
 
 struct Movement
 {
@@ -55,18 +57,21 @@ public:
     bool addModule (Block); // false when the chain is full
     void removeModule (int slot);
     void moveModule (int from, int to);
+    void setInput (int slot, Route);     // patch a cable into a block
+    void setReturn (int slot, Route);    // what a Feedback block sends back
 
     // Editing the LFOs and envelopes.
     void setSource (int index, const Source&);
     bool addSource (SourceKind);
     void removeSource (int index); // what it moved goes still
+    void setSourceMover (int index, int param, Mover, float amount);
 
     Locks locks() const;
     void setModuleLocked (int slot, bool);
     void setSourceLocked (int index, bool);
     void setChainLocked (bool);
 
-    // Mix and Morph time can be moved too. That belongs to the project, not the sound,
+    // The global controls can be moved too. That belongs to the project, not the sound,
     // so Random leaves it alone.
     Movement movement (Global) const;
     void setMovement (Global, Movement);
@@ -152,7 +157,8 @@ private:
         std::atomic<int> mover { 0 };
         std::atomic<float> amount { 0.0f };
     };
-    std::array<MovementState, 2> movements; // by Global
+    std::array<MovementState, numGlobals> movements; // by Global
+    float rangeNow() const;
 
     std::atomic<float>* mixValue = nullptr;
     std::atomic<float>* outputValue = nullptr;

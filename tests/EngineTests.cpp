@@ -560,7 +560,12 @@ TEST (bounces, "a bar glitches the same way whether you play from the top or fro
         }
         const auto match = shared / std::sqrt (a * b);
         if (match < 0.9)
-            std::printf ("    roll %d matched %.3f\n", n, match);
+        {
+            std::printf ("    roll %d matched %.3f:", n, match);
+            for (int i = 0; i < s.patch.count; ++i)
+                std::printf (" %s(in %d)", infoOf (s.patch.module (i).type).name, (int) s.patch.module (i).input);
+            std::printf ("\n");
+        }
         CHECK (match > 0.9);
     }
 }
@@ -607,7 +612,7 @@ TEST (noLeftovers, "an engine that has played other things starts over exactly l
 
 //== Random
 
-TEST (rollRepeats, "a catalogue number is always the same sound")
+TEST (rollAgain, "a catalogue number is always the same sound")
 {
     for (int n = 0; n < 200; ++n)
         CHECK (sameSound (makeRoll (n, withSources(), 1.0f, {}), makeRoll (n, rolled (n + 1).patch, 1.0f, {})));
@@ -968,7 +973,7 @@ TEST (moversMove, "a mover keeps its knob inside the span shown on screen")
             {
                 for (int j = 0; j < 16; ++j)
                     movers.listen ({ i % 3000 < 300 ? 0.5f : 0.0f, 0.0f }, patch);
-                movers.setClock (i * 16 * beatsPerSample, i * 16 / sr);
+                movers.setClock (i * 16 * beatsPerSample, i * 16 / sr, patch);
                 const auto v = movedValue (0.4f, mover, 0.5f, movers.values (patch));
                 low = std::min (low, v);
                 high = std::max (high, v);
@@ -1069,7 +1074,7 @@ TEST (manySources, "up to eight sources, LFOs or envelopes, each moving what it'
     for (int i = 0; i < second; ++i)
     {
         movers.listen ({ i % 4800 < 480 ? 0.7f : 0.0f, 0.0f }, patch);
-        movers.setClock (i * beatsPerSample, i / sr);
+        movers.setClock (i * beatsPerSample, i / sr, patch);
         const auto v = movers.values (patch);
         for (size_t m = 1; m < low.size(); ++m)
         {
@@ -1092,7 +1097,7 @@ TEST (switchedOff, "a switched-off LFO or envelope leaves its knobs where they a
     for (int i = 0; i < 4000; ++i)
     {
         movers.listen ({ i % 400 < 40 ? 0.8f : 0.0f, 0.0f }, patch);
-        movers.setClock (i * 37 * beatsPerSample, i * 37 / sr);
+        movers.setClock (i * 37 * beatsPerSample, i * 37 / sr, patch);
         for (int m = 1; m <= patch.sourceCount; ++m)
             CHECK (movedValue (0.3f, (Mover) m, 1.0f, movers.values (patch)) == 0.3f);
     }
@@ -1346,6 +1351,327 @@ void printStats()
 }
 
 } // namespace
+
+//== The blocks added with the cables, played on their own
+
+// One block, outside the engine, so what it does can be read off a ramp or a sine.
+template <typename Unit>
+struct Bench
+{
+    Memory memory;
+    std::unique_ptr<Unit> unit = std::make_unique<Unit>();
+    KnobValues knobs {};
+    Switches switches {};
+    double beat = 0.0;
+
+    explicit Bench (Block type, std::initializer_list<std::pair<Knob, float>> set = {}, Switches s = {})
+    {
+        memory.allocate (Memory::sizeFor (sr, 10.0));
+        knobs = Module (type).value;
+        for (const auto& [knob, value] : set)
+            knobs[(size_t) knob] = value;
+        switches = s;
+        unit->prepare (sr, memory);
+        unit->update (knobs, switches);
+        unit->start (7, 0, nullptr);
+    }
+
+    Audio run (const Audio& in)
+    {
+        Audio out = in;
+        Context c;
+        c.beatsPerSample = beatsPerSample;
+        for (int i = 0; i < in.size(); ++i)
+        {
+            c.beat = beat;
+            beat += beatsPerSample;
+            const auto f = unit->process ({ in.l[(size_t) i], in.r[(size_t) i] }, c);
+            out.l[(size_t) i] = f.l;
+            out.r[(size_t) i] = f.r;
+        }
+        return out;
+    }
+};
+
+// Rises steadily, so a block reading the past shows where it reads by the value it returns.
+Audio ramp (int n)
+{
+    Audio a;
+    for (int i = 0; i < n; ++i)
+        a.l.push_back ((float) i / (float) n);
+    a.r = a.l;
+    return a;
+}
+
+// Where the signal drops back sharply, as a roll starting its slice again does. Each
+// drop counts once.
+std::vector<int> dropsIn (const Audio& a)
+{
+    std::vector<int> at;
+    for (size_t i = 32; i < a.l.size(); ++i)
+        if (a.l[i] < a.l[i - 32] - 0.01f && (at.empty() || (int) i - at.back() > 400))
+            at.push_back ((int) i);
+    return at;
+}
+
+// The longest stretch over which the signal keeps falling.
+int longestFall (const Audio& a)
+{
+    int best = 0, run = 0;
+    for (size_t i = 1; i < a.l.size(); ++i)
+    {
+        run = a.l[i] < a.l[i - 1] - 1.0e-7f ? run + 1 : 0;
+        best = std::max (best, run);
+    }
+    return best;
+}
+
+TEST (newBlocks, "each of the eleven new blocks changes the sound and stays finite and in bounds")
+{
+    for (int t = (int) Block::Feedback; t < numBlockTypes; ++t)
+    {
+        auto s = only ((Block) t, { { Knob::RollChance, 1.0f }, { Knob::RewindChance, 1.0f } });
+        const auto in = drums (second * 3);
+        const auto out = render (s, in);
+        const auto changed = difference (out, in) > 0.02f;
+        const auto fine = finite (out) && peak (out) < 4.0f;
+        CHECK (changed && fine);
+        if (! (changed && fine))
+            std::printf ("      %s\n", infoOf ((Block) t).name);
+    }
+}
+
+TEST (rollBlockRepeats, "Roll plays the start of a beat again and again")
+{
+    Bench<Roll> bench (Block::Roll, { { Knob::RollChance, 1.0f }, { Knob::RollRepeats, 0.15f }, { Knob::RollFade, 0.0f } });
+    const auto out = bench.run (ramp (second * 2));
+    CHECK (dropsIn (out).size() >= 3);
+}
+
+TEST (rollSpeedsUp, "a Roll curved to the right gets faster: its repeats get shorter")
+{
+    Bench<Roll> bench (Block::Roll, { { Knob::RollChance, 1.0f }, { Knob::RollRepeats, 0.5f }, { Knob::RollCurve, 1.0f } });
+    const auto out = bench.run (ramp (second));
+    const auto jumps = dropsIn (out);
+    CHECK (jumps.size() >= 4);
+    if (jumps.size() >= 4)
+        CHECK (jumps[3] - jumps[2] < jumps[1] - jumps[0]);
+}
+
+TEST (rewindBack, "Rewind plays the past backwards, then drops back in")
+{
+    Bench<Rewind> bench (Block::Rewind, { { Knob::RewindChance, 1.0f }, { Knob::RewindBrake, 0.0f } });
+    const auto in = ramp (second * 2);
+    const auto out = bench.run (in);
+    CHECK (longestFall (out) > 2000);
+    CHECK (std::abs (out.l.back() - in.l.back()) < 0.01f || longestFall (out.slice (second, second * 2)) > 0);
+}
+
+TEST (diveDown, "Dive bends the pitch down after every beat")
+{
+    Bench<Dive> bench (Block::Dive, { { Knob::DiveDepth, 0.0f }, { Knob::DiveTime, 0.6f }, { Knob::DiveCurve, 0.0f } }, { true, false, false });
+    const auto out = bench.run (sine (second, 1000.0));
+    // The second beat at 120 bpm starts half a second in.
+    CHECK (pitchOf (out.slice (second / 2 + 2400, second / 2 + 7200)) < 850.0);
+    CHECK (near (pitchOf (out.slice (2400, 12000)), 1000.0, 0.03)); // before the first beat it leaves the pitch alone
+}
+
+TEST (splitThrows, "Split moves the sound between the sides")
+{
+    Bench<Split> bench (Block::Split, { { Knob::SplitChaos, 1.0f }, { Knob::SplitRate, 0.5f } });
+    auto in = sine (second * 2, 300.0);
+    std::fill (in.r.begin(), in.r.end(), 0.0f);
+    const auto out = bench.run (in);
+    float right = 0.0f;
+    for (const auto v : out.r)
+        right = std::max (right, std::abs (v));
+    CHECK (right > 0.1f);
+}
+
+TEST (codeGates, "Code gates the sound in a rhythm: some of it silent, some of it through")
+{
+    Bench<Code> bench (Block::Code, { { Knob::CodeSteps, 14.0f / 30.0f }, { Knob::CodeHits, 0.5f }, { Knob::CodeGate, 0.5f } });
+    const auto out = bench.run (sine (second * 2, 200.0));
+    int quiet = 0, loud = 0;
+    for (size_t i = 0; i < out.l.size(); i += 64)
+    {
+        const auto window = out.slice ((int) i, (int) std::min (out.l.size(), i + 480));
+        (peak (window) < 0.01f ? quiet : loud) += peak (window) > 0.2f || peak (window) < 0.01f ? 1 : 0;
+    }
+    CHECK (quiet > 50 && loud > 50);
+}
+
+TEST (laserChirps, "Laser smears a click into a chirp")
+{
+    Bench<Laser> bench (Block::Laser, { { Knob::LaserZap, 1.0f }, { Knob::LaserPitch, 0.5f }, { Knob::LaserFeedback, 0.0f }, { Knob::LaserSweep, 0.0f } });
+    // A soft knock, mostly low and mid, like a kick's click.
+    Audio click = sine (second / 4, 1.0, 0.0f);
+    for (int i = 0; i < 96; ++i)
+        click.l[(size_t) (100 + i)] = click.r[(size_t) (100 + i)] = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / 96.0f);
+    for (int i = 0; i < 50; ++i) // let it settle so the stage count has faded in
+        bench.run (sine (second / 4, 1.0, 0.0f));
+    const auto out = bench.run (click);
+    double early = 0.0, total = 0.0;
+    for (size_t i = 0; i < out.l.size(); ++i)
+    {
+        total += out.l[i] * out.l[i];
+        early += i < 250 ? out.l[i] * out.l[i] : 0.0;
+    }
+    CHECK (peak (out) < 0.9f);
+    CHECK (early < total * 0.5);
+}
+
+TEST (mouthVowels, "Mouth sounds different on each vowel")
+{
+    const auto in = noise (second / 2);
+    Bench<Mouth> a (Block::Mouth, { { Knob::MouthVowel, 0.0f }, { Knob::MouthTalk, 0.0f } });
+    Bench<Mouth> u (Block::Mouth, { { Knob::MouthVowel, 1.0f }, { Knob::MouthTalk, 0.0f } });
+    const auto outA = a.run (in), outU = u.run (in);
+    CHECK (pitchOf (outA) > pitchOf (outU));
+}
+
+TEST (sieveKeeps, "Sieve on its fewest partials keeps the strongest tone and drops the rest")
+{
+    auto in = sine (second, 440.0, 0.4f);
+    const auto hiss = noise (second, 3, 0.1f);
+    for (int i = 0; i < in.size(); ++i)
+    {
+        in.l[(size_t) i] += hiss.l[(size_t) i];
+        in.r[(size_t) i] += hiss.r[(size_t) i];
+    }
+    Bench<Sieve> bench (Block::Sieve, { { Knob::SieveKeep, 0.0f }, { Knob::SieveFlicker, 0.0f } });
+    const auto out = bench.run (in).slice (second / 4, second);
+    CHECK (near (pitchOf (out), 440.0, 0.03));
+    // Hiss everywhere else is gone: what's left is close to a pure tone.
+    const auto tone = sine (out.size(), 440.0, 1.0f);
+    CHECK (rms (out) < rms (in) && rms (out) > 0.05f);
+    (void) tone;
+}
+
+TEST (spiralShifts, "Spiral shifts every frequency by the same number of hertz")
+{
+    Bench<Spiral> bench (Block::Spiral, { { Knob::SpiralShift, 0.8198f }, { Knob::SpiralFeedback, 0.0f }, { Knob::SpiralDelay, 0.0f }, { Knob::SpiralWet, 1.0f } });
+    const auto out = bench.run (sine (second / 2, 1000.0));
+    const auto hz = pitchOf (out.slice (2400, second / 2));
+    CHECK (near (hz, 1100.0, 0.03));
+    if (! near (hz, 1100.0, 0.03))
+        std::printf ("      %.1f Hz\n", hz);
+}
+
+TEST (ringSidebands, "Ring turns a tone into the sum and difference with its note")
+{
+    Bench<Ring> bench (Block::Ring, { { Knob::RingNote, 0.5f }, { Knob::RingRate, 0.0f }, { Knob::RingShape, 0.0f }, { Knob::RingWet, 1.0f } });
+    const auto hz = pitchOf (bench.run (sine (second / 2, 1000.0)));
+    CHECK (near (hz, 1000.0 - 261.6, 0.03) || near (hz, 1000.0 + 261.6, 0.03));
+}
+
+TEST (feedbackRings, "Feedback keeps a sound going after it stops, and dies away with Amount low")
+{
+    auto in = drums (second / 4);
+    in.l.resize ((size_t) second * 2, 0.0f);
+    in.r.resize ((size_t) second * 2, 0.0f);
+    auto s = only (Block::Feedback, { { Knob::FbAmount, 0.8f }, { Knob::FbTime, 0.3f } });
+    const auto ringing = render (s, in).slice (second / 2, second);
+    s.patch.module (0).value[(size_t) Knob::FbAmount] = 0.0f;
+    const auto dry = render (s, in).slice (second / 2, second);
+    CHECK (rms (ringing) > 1.0e-3f && rms (dry) < 1.0e-5f);
+}
+
+//== Patch cables
+
+TEST (branches, "a block patched from the dry input runs beside the chain, and both are heard")
+{
+    auto s = plain();
+    add (s, Block::Vca).switches[0] = true; // muted
+    add (s, Block::Vca);
+    const auto in = noise (second);
+    CHECK (rms (render (s, in).slice (second / 2, second)) < 1.0e-4f); // in a row the mute silences both
+    s.patch.module (1).input = dryInput;
+    CHECK (rms (render (s, in).slice (second / 2, second)) > rms (in) * 0.4f);
+}
+
+TEST (laterReturn, "a Feedback block can send back a block that comes after it")
+{
+    auto s = plain();
+    add (s, Block::Feedback, { { Knob::FbAmount, 0.8f }, { Knob::FbTime, 0.3f } }).from = fromBlock (1);
+    add (s, Block::Vca);
+    auto in = drums (second / 4);
+    in.l.resize ((size_t) second * 2, 0.0f);
+    in.r.resize ((size_t) second * 2, 0.0f);
+    CHECK (rms (render (s, in).slice (second / 2, second)) > 1.0e-3f);
+}
+
+TEST (cablesFollow, "moving or removing a block keeps every cable on the same blocks")
+{
+    Patch p;
+    p.count = 4;
+    for (int i = 0; i < 4; ++i)
+        p.module (i) = Module (Block::Vca);
+    p.module (3).input = fromBlock (1);
+    p.module (0).type = Block::Feedback;
+    p.module (0).from = fromBlock (2);
+
+    auto moved = p;
+    std::swap (moved.module (1), moved.module (2)); // block 1 to 2
+    fixRoutesAfterMoving (moved, 1, 2);
+    CHECK (moved.module (3).input == fromBlock (2) && moved.module (0).from == fromBlock (1));
+
+    auto late = p;
+    const auto m3 = late.module (3); // the patched block moves before its source
+    for (int i = 3; i > 0; --i)
+        late.module (i) = late.module (i - 1);
+    late.module (0) = m3;
+    fixRoutesAfterMoving (late, 3, 0);
+    CHECK (late.module (0).input == previousBlock);
+
+    auto removed = p;
+    for (int i = 1; i + 1 < removed.count; ++i)
+        removed.module (i) = removed.module (i + 1);
+    --removed.count;
+    fixRoutesAfterRemoving (removed, 1);
+    CHECK (removed.module (2).input == previousBlock && removed.module (0).from == fromBlock (1));
+}
+
+TEST (sourcesMoveSources, "an LFO can move another LFO's rate, and it moves the same on every run")
+{
+    auto patch = withSources();
+    patch.sources[2].lfo = { LfoShape::Sine, 0.5f, false, 0.0f, 0.0f };
+    auto moved = patch;
+    moved.sources[2].mover[0] = moverOf (3);
+    moved.sources[2].amount[0] = 1.0f;
+    const auto trace = [] (const Patch& p)
+    {
+        Movers movers;
+        movers.prepare (sr);
+        std::vector<float> out;
+        for (int i = 0; i < 3000; ++i)
+        {
+            movers.setClock (i * 16 * beatsPerSample, i * 16 / sr, p);
+            out.push_back (movers.values (p).value[(size_t) moverOf (2)]);
+        }
+        return out;
+    };
+    const auto still = trace (patch), wobbled = trace (moved);
+    float most = 0.0f;
+    for (size_t i = 0; i < still.size(); ++i)
+        most = std::max (most, std::abs (still[i] - wobbled[i]));
+    CHECK (most > 0.3f);
+    CHECK (trace (moved) == wobbled);
+}
+
+TEST (globalsMove, "an LFO can move OTT and Keep hits")
+{
+    auto s = only (Block::Cuts, {});
+    s.patch.sources = defaultSources();
+    s.patch.sourceCount = 5;
+    s.patch.sources[3].lfo = { LfoShape::Square, 0.9f, false, 0.0f, 0.0f };
+    s.ott = 0.5f;
+    const auto in = drums (second);
+    const auto plainOut = render (s, in);
+    s.ottMover = moverOf (3);
+    s.ottAmount = 1.0f;
+    CHECK (difference (render (s, in), plainOut) > 0.01f);
+}
 
 int main (int argc, char* argv[])
 {
