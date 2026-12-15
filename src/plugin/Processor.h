@@ -9,6 +9,15 @@
 namespace toil
 {
 
+// The two global controls an LFO or the envelope can move.
+enum class Global { Mix, MorphTime };
+
+struct Movement
+{
+    Mover mover = Mover::None;
+    float amount = 0.0f;
+};
+
 struct LoadedSample : SampleData
 {
     juce::File file;
@@ -28,7 +37,8 @@ public:
     Patch shownPatch() const; // what is playing now, which automation may have rolled
     void roll();
     void rollOneBlock (int block);
-    void rollOneLfo (int pane); // numLfos for Level
+    void rollOneLfo (int pane); // numLfos for the envelope
+    void reset(); // back to the starting sound. Back undoes it
     void goBack() { travel (-1); }
     void goForward() { travel (1); }
     bool canGoBack() const { return cursor > 0; }
@@ -39,11 +49,15 @@ public:
     void setOrder (const std::array<Block, numBlocks>&);
     void setMover (int knob, Mover, float amount);
     void setLfo (int lfo, const Lfo&);
-    void setLevelFollow (const LevelFollow&);
+    void setEnvelope (const Envelope&);
     Locks locks() const;
     void setLocked (int block, bool);
     void setLfoLocked (int pane, bool);
-    void setOttOn (bool); // remembers the amount it had
+
+    // Mix and Morph time can be moved too. That belongs to the project, not the sound,
+    // so Random leaves it alone.
+    Movement movement (Global) const;
+    void setMovement (Global, Movement);
 
     //== The source
     void loadSample (const juce::File&, bool playWhenReady);
@@ -109,6 +123,7 @@ private:
     void dropOverlay();
     void publishOverlay();
     Settings readSettings();
+    float morphSeconds() const;
     Transport readTransport() const;
 
     juce::AudioProcessorValueTreeState state;
@@ -121,23 +136,31 @@ private:
     {
         std::atomic<int> shape { 0 };
         std::atomic<float> rate { 0.5f }, smooth { 0.0f }, phase { 0.0f };
-        std::atomic<bool> sync { false };
+        std::atomic<bool> sync { false }, on { true };
     };
     std::array<LfoState, numLfos> lfos;
-    std::atomic<float> levelAttack { 0.0f }, levelRelease { 0.0f };
+    std::atomic<float> envelopeAttack { 0.0f }, envelopeRelease { 0.0f }, envelopeThreshold { 0.0f };
+    std::atomic<bool> envelopeOn { true };
     std::atomic<int> lockBits { 0 };
-    float ottBefore = 0.4f; // message thread
+    struct MovementState
+    {
+        std::atomic<int> mover { 0 };
+        std::atomic<float> amount { 0.0f };
+    };
+    std::array<MovementState, 2> movements; // by Global
 
     std::array<std::atomic<float>*, numKnobs> knobValues {};
     std::array<std::atomic<float>*, numBlocks> blockValues {};
     std::atomic<float>* mixValue = nullptr;
     std::atomic<float>* outputValue = nullptr;
     std::atomic<float>* ottValue = nullptr;
+    std::atomic<float>* ottOnValue = nullptr;
     std::atomic<float>* keepHitsValue = nullptr;
     std::atomic<float>* randomValue = nullptr;
     std::atomic<float>* rangeValue = nullptr;
     std::atomic<float>* morphValue = nullptr;
     std::atomic<float>* morphTimeValue = nullptr;
+    juce::RangedAudioParameter* morphTimeParameter = nullptr;
     std::atomic<float>* syncValue = nullptr;
 
     // A roll changes many parameters. The audio thread gets the whole patch here first,

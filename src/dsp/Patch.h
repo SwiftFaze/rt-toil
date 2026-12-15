@@ -30,9 +30,9 @@ enum class Knob
     BendDamage, BendBlock, BendType, BendCrush,
     GrainSize, GrainDensity, GrainSpray, GrainPitch, GrainStretch,
     SpecFreeze, SpecSmear, SpecShift,
-    MetalNote, MetalRing, MetalMaterial, MetalFm
+    MetalNote, MetalRing, MetalMaterial, MetalFm, MetalWet
 };
-inline constexpr int numKnobs = 21;
+inline constexpr int numKnobs = 22;
 
 struct BlockInfo
 {
@@ -46,7 +46,7 @@ inline constexpr std::array<BlockInfo, numBlocks> blockInfo {{
     { "databend", "Databend", 5,  4 },
     { "grains",   "Grains",   9,  5 },
     { "spectral", "Spectral", 14, 3 },
-    { "metal",    "Metal",    17, 4 },
+    { "metal",    "Metal",    17, 5 },
 }};
 
 struct KnobInfo
@@ -79,16 +79,17 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "metal_ring",     "Ring",     0.5f,  false },
     { "metal_material", "Material", 0.5f,  false },
     { "metal_fm",       "FM",       0.1f,  false },
+    { "metal_wet",      "Dry/Wet",  1.0f,  false },
 }};
 
-// What moves a knob: one of four LFOs, or the loudness of the source.
-enum class Mover { None, Lfo1, Lfo2, Lfo3, Lfo4, Level };
+// What moves a knob: one of four LFOs, or the envelope of the source.
+enum class Mover { None, Lfo1, Lfo2, Lfo3, Lfo4, Envelope };
 inline constexpr int numMovers = 6; // None included, so a Mover indexes the sources
 inline constexpr int numLfos = 4;
 
 inline constexpr Mover lfoMover (int lfo) { return (Mover) (lfo + 1); }
 
-enum class LfoShape { Sine, Triangle, SawUp, SawDown, Square, Steps, Drift };
+enum class LfoShape { Sine, Triangle, SawUp, SawDown, Square, SampleHold, SmoothRandom };
 inline constexpr int numShapes = 7;
 
 struct Lfo
@@ -98,28 +99,34 @@ struct Lfo
     bool sync = false;
     float smooth = 0.0f; // softens the edges of saws, squares and steps
     float phase = 0.0f;  // where in its cycle it starts
+    bool on = true;      // off holds its knobs where they are set
 
     bool operator== (const Lfo& o) const
     {
-        return shape == o.shape && rate == o.rate && sync == o.sync && smooth == o.smooth && phase == o.phase;
+        return shape == o.shape && rate == o.rate && sync == o.sync && smooth == o.smooth && phase == o.phase && on == o.on;
     }
     bool operator!= (const Lfo& o) const { return ! (*this == o); }
 };
 
-// Follows the loudness of the source.
-struct LevelFollow
+// Follows the loudness of the source. Below the threshold the gate shuts and it falls to zero.
+struct Envelope
 {
     float attack = 0.0f, release = 0.39f;
+    float threshold = 0.0f; // a share of the recent peak. 0 leaves the gate open
+    bool on = true;
 
-    bool operator== (const LevelFollow& o) const { return attack == o.attack && release == o.release; }
-    bool operator!= (const LevelFollow& o) const { return ! (*this == o); }
+    bool operator== (const Envelope& o) const
+    {
+        return attack == o.attack && release == o.release && threshold == o.threshold && on == o.on;
+    }
+    bool operator!= (const Envelope& o) const { return ! (*this == o); }
 };
 
 // The LFOs a fresh patch starts with. The first two match the old Wander and Jump.
 inline std::array<Lfo, numLfos> defaultLfos()
 {
-    return {{ { LfoShape::Drift, 0.39f, false, 0.0f, 0.0f },
-              { LfoShape::Steps, 0.72f, false, 0.0f, 0.0f },
+    return {{ { LfoShape::SmoothRandom, 0.39f, false, 0.0f, 0.0f },
+              { LfoShape::SampleHold, 0.72f, false, 0.0f, 0.0f },
               { LfoShape::Sine, 2.0f / 12.0f + 0.01f, true, 0.0f, 0.0f },
               { LfoShape::Square, 6.0f / 12.0f + 0.01f, true, 0.2f, 0.0f } }};
 }
@@ -138,7 +145,7 @@ struct Patch
     KnobValues amount {};
     bool sync = false;
     std::array<Lfo, numLfos> lfo = defaultLfos();
-    LevelFollow level;
+    Envelope envelope;
 
     Patch()
     {
@@ -152,7 +159,7 @@ struct Patch
 inline bool sameSound (const Patch& a, const Patch& b)
 {
     return a.order == b.order && a.on == b.on && a.value == b.value && a.mover == b.mover
-        && a.amount == b.amount && a.sync == b.sync && a.lfo == b.lfo && a.level == b.level;
+        && a.amount == b.amount && a.sync == b.sync && a.lfo == b.lfo && a.envelope == b.envelope;
 }
 
 // The five blocks can be ordered 120 ways. Saving the order as one number keeps it a

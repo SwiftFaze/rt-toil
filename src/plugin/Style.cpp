@@ -94,6 +94,19 @@ void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> area, juce::
             g.fillRect (box (0.45f, 0.1f, 0.1f, 0.8f));
             g.fillRect (box (0.1f, 0.45f, 0.8f, 0.1f));
             break;
+        case Icon::Reset:
+        {
+            // An arrow most of the way round a circle, back to the start.
+            const auto centre = at (0.5f, 0.5f);
+            p.addCentredArc (centre.x, centre.y, s * 0.36f, s * 0.36f, 0.0f, 0.5f, 5.4f, true);
+            g.strokePath (p, juce::PathStrokeType (line));
+            juce::Path head;
+            const auto tip = centre + juce::Point<float> (std::sin (0.5f), -std::cos (0.5f)) * (s * 0.36f);
+            head.addTriangle (tip + juce::Point<float> (-0.2f, -0.18f) * s, tip + juce::Point<float> (0.2f, -0.02f) * s,
+                              tip + juce::Point<float> (-0.08f, 0.2f) * s);
+            g.fillPath (head);
+            break;
+        }
     }
 }
 

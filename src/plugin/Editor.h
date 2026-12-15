@@ -72,6 +72,7 @@ private:
     };
 
     void timerCallback() override { refresh(); }
+    void showMovement (GlobalDial&, MoverChip&, Global, const Movers::Sources&);
     void layOutBlocks();
     void liftBlock (BlockPane&, int x);
     void dropBlock();
@@ -88,7 +89,7 @@ private:
     Patch shown;
     bool shownIsFavourite = false;
 
-    IconButton back, forward, star, list;
+    IconButton back, forward, star, list, reset;
     Segments source;
     IconButton playSample;
     OutlineButton capture, load;
@@ -103,6 +104,7 @@ private:
     BlockPane* lifted = nullptr;
 
     GlobalDial range, morphTime, keepHits, mix, output, ott;
+    MoverChip mixChip, morphTimeChip;
     Segments morph;
 
     OutlineButton record;

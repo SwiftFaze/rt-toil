@@ -33,7 +33,7 @@ constexpr std::array<Span, numKnobs> usualRanges {{
     { 0.3f, 0.9f }, { 0.15f, 0.8f }, { 0.0f, 1.0f }, { 0.0f, 0.5f },
     { 0.1f, 0.8f }, { 0.35f, 0.9f }, { 0.1f, 0.8f }, { 0.3f, 0.7f }, { 0.0f, 0.8f },
     { 0.2f, 0.8f }, { 0.0f, 0.7f }, { 0.35f, 0.65f },
-    { 0.1f, 0.8f }, { 0.15f, 0.7f }, { 0.0f, 1.0f }, { 0.0f, 0.5f },
+    { 0.1f, 0.8f }, { 0.15f, 0.7f }, { 0.0f, 1.0f }, { 0.0f, 0.5f }, { 0.55f, 1.0f },
 }};
 
 constexpr std::array<B, 5> cutsFirst { B::Cuts, B::Databend, B::Grains, B::Spectral, B::Metal };
@@ -128,7 +128,7 @@ void rollKnob (Patch& patch, size_t knob, const Recipe& recipe, Rng& rng)
     {
         const auto pick = rng.uniform();
         patch.mover[knob] = pick < 0.225f ? Mover::Lfo2 : pick < 0.45f ? Mover::Lfo4
-                           : pick < 0.635f ? Mover::Lfo1 : pick < 0.82f ? Mover::Lfo3 : Mover::Level;
+                           : pick < 0.635f ? Mover::Lfo1 : pick < 0.82f ? Mover::Lfo3 : Mover::Envelope;
         patch.amount[knob] = 0.1f + 0.75f * rng.uniform() * rng.uniform();
     }
 }
@@ -140,7 +140,7 @@ void rollLfos (Patch& patch, Rng& rng)
     for (auto& lfo : patch.lfo)
     {
         const auto pick = rng.uniform();
-        lfo.shape = pick < 0.25f ? S::Steps : pick < 0.42f ? S::Drift : pick < 0.57f ? S::Square
+        lfo.shape = pick < 0.25f ? S::SampleHold : pick < 0.42f ? S::SmoothRandom : pick < 0.57f ? S::Square
                   : pick < 0.69f ? S::SawDown : pick < 0.79f ? S::SawUp : pick < 0.9f ? S::Sine : S::Triangle;
         lfo.sync = rng.uniform() < 0.6f;
         const auto where = rng.uniform();
@@ -149,11 +149,13 @@ void rollLfos (Patch& patch, Rng& rng)
         lfo.smooth = rng.uniform() < 0.5f ? 0.0f : 0.6f * rng.uniform();
         lfo.phase = rng.uniform() < 0.5f ? 0.0f : rng.uniform();
     }
-    patch.level.attack = rng.uniform() < 0.6f ? 0.0f : 0.5f * rng.uniform();
-    patch.level.release = mapping::lerp (0.2f, 0.7f, rng.uniform());
+    patch.envelope.attack = rng.uniform() < 0.6f ? 0.0f : 0.5f * rng.uniform();
+    patch.envelope.release = mapping::lerp (0.2f, 0.7f, rng.uniform());
+    patch.envelope.threshold = rng.uniform() < 0.5f ? 0.0f : mapping::lerp (0.2f, 0.6f, rng.uniform());
 }
 
-// Takes the LFOs of patch part of the way to target's.
+// Takes the LFOs of patch part of the way to target's. Whether each is switched on is
+// yours, so that stays.
 void blendLfos (Patch& patch, const Patch& target, float range, const std::array<bool, numLfoPanes>& locked, Rng& rng)
 {
     const auto full = range >= 0.999f;
@@ -166,7 +168,9 @@ void blendLfos (Patch& patch, const Patch& target, float range, const std::array
         const auto& to = target.lfo[i];
         if (full || swap)
         {
+            const auto on = lfo.on;
             lfo = to;
+            lfo.on = on;
             continue;
         }
         lfo.smooth += (to.smooth - lfo.smooth) * range;
@@ -176,14 +180,18 @@ void blendLfos (Patch& patch, const Patch& target, float range, const std::array
     }
     if (! locked[(size_t) numLfos])
     {
+        auto& envelope = patch.envelope;
         if (full)
         {
-            patch.level = target.level;
+            const auto on = envelope.on;
+            envelope = target.envelope;
+            envelope.on = on;
         }
         else
         {
-            patch.level.attack += (target.level.attack - patch.level.attack) * range;
-            patch.level.release += (target.level.release - patch.level.release) * range;
+            envelope.attack += (target.envelope.attack - envelope.attack) * range;
+            envelope.release += (target.envelope.release - envelope.release) * range;
+            envelope.threshold += (target.envelope.threshold - envelope.threshold) * range;
         }
     }
 }

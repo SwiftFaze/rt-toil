@@ -3,16 +3,60 @@
 namespace toil
 {
 
+namespace
+{
+constexpr int listLines = 4;
+}
+
+LfoPane::Bar::Bar (LfoPane& p) : pane (p)
+{
+    setTitle (p.isEnvelope() ? juce::String ("Envelope on or off") : "LFO " + juce::String (p.index + 1) + " on or off");
+    setTooltip ("Click to switch on or off. Off leaves its knobs where they are set.");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void LfoPane::Bar::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    const auto on = pane.isOn();
+    g.fillAll (p.raised);
+    g.setColour (p.line);
+    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+
+    const juce::Rectangle<int> marker (10, (getHeight() - 8) / 2, 8, 8);
+    g.setColour (on ? p.text : p.faint);
+    if (on)
+        g.fillRect (marker);
+    else
+        g.drawRect (marker);
+    g.setColour (on || isMouseOver() ? p.text : p.dim);
+    g.setFont (labelFont());
+    g.drawText (pane.isEnvelope() ? juce::String ("ENVELOPE") : "LFO " + juce::String (pane.index + 1),
+                26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
+}
+
+void LfoPane::Bar::mouseUp (const juce::MouseEvent& e)
+{
+    if (! contains (e.getPosition()))
+        return;
+    if (pane.isEnvelope())
+        pane.changeEnvelope ([] (Envelope& env) { env.on = ! env.on; });
+    else
+        pane.changeLfo ([] (Lfo& l) { l.on = ! l.on; });
+}
+
+//==============================================================================
+
 LfoPane::View::View (LfoPane& p) : pane (p)
 {
-    if (! pane.isLevel())
+    if (! pane.isEnvelope())
     {
         setTooltip ("Click to pick the shape");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
     else
     {
-        setTooltip ("The loudness of what goes in, as Level sees it");
+        setTooltip ("The loudness of what goes in. Below the line the gate is shut and the envelope falls to zero.");
     }
 }
 
@@ -23,22 +67,30 @@ void LfoPane::View::paint (juce::Graphics& g)
     g.fillAll (p.sunk);
     const auto top = area.getY() + 20.0f, bottom = area.getBottom() - 6.0f;
     const auto mid = (top + bottom) * 0.5f, reach = (bottom - top) * 0.5f;
+    const auto label = area.reduced (8.0f, 4.0f).withHeight (14.0f);
 
     g.setFont (labelFont());
-    if (pane.isLevel())
+    if (pane.isEnvelope())
     {
+        // Loudness that opens the gate is drawn solid, the rest faint.
+        const auto threshold = pane.patch.envelope.threshold;
         const auto width = area.getWidth() / (float) history.size();
-        g.setColour (p.dim);
         for (size_t i = 0; i < history.size(); ++i)
         {
             const auto v = history[(written + i) % history.size()];
             const auto h = juce::jmax (1.0f, v * (bottom - top));
+            g.setColour (v >= threshold ? p.dim : p.line);
             g.fillRect ((float) i * width, bottom - h, width + 0.5f, h);
+        }
+        if (threshold > 0.0f)
+        {
+            g.setColour (p.text);
+            g.fillRect (area.getX(), bottom - threshold * (bottom - top), area.getWidth(), 1.0f);
         }
         g.setColour (p.red);
         g.fillRect (area.getRight() - 3.0f, bottom - pane.live * (bottom - top), 3.0f, juce::jmax (1.0f, pane.live * (bottom - top)));
         g.setColour (p.dim);
-        g.drawText ("LOUDNESS", area.reduced (8.0f, 4.0f).withHeight (14.0f), juce::Justification::centredLeft);
+        g.drawText ("GATE " + thresholdText (threshold).toUpperCase(), label, juce::Justification::centredLeft);
     }
     else
     {
@@ -67,38 +119,53 @@ void LfoPane::View::paint (juce::Graphics& g)
         g.strokePath (future, juce::PathStrokeType (1.5f));
         g.setColour (p.text);
         g.strokePath (past, juce::PathStrokeType (2.0f));
-        g.setColour (p.red);
-        g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ now, yOf (pane.live) }));
+        if (lfo.on)
+        {
+            g.setColour (p.red);
+            const auto shape = lfoShape (lfo.shape, pane.cycles, lfo.smooth, seed);
+            g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ now, yOf (shape) }));
+        }
 
         g.setColour (isMouseOver() ? p.text : p.dim);
-        const auto label = area.reduced (8.0f, 4.0f).withHeight (14.0f);
         g.drawText (shapeNames[(int) lfo.shape].toUpperCase() + juce::String::fromUTF8 (" \xe2\x96\xbe"), label, juce::Justification::centredLeft);
-        g.drawText (lfoRateText (lfo).toUpperCase(), label, juce::Justification::centredRight);
+
+        // The rate sits in the bottom corner, so long shape names have the top to themselves.
+        const auto rate = lfoRateText (lfo).toUpperCase();
+        const auto tag = area.reduced (1.0f).removeFromBottom (15.0f).removeFromRight (juce::GlyphArrangement::getStringWidth (labelFont(), rate) + 12.0f);
+        g.setColour (p.sunk);
+        g.fillRect (tag);
+        g.setColour (p.dim);
+        g.drawText (rate, tag.withTrimmedRight (4.0f), juce::Justification::centredRight);
     }
-    g.setColour (isMouseOver() && ! pane.isLevel() ? p.lineStrong : p.line);
+    g.setColour (isMouseOver() && ! pane.isEnvelope() ? p.lineStrong : p.line);
     g.drawRect (getLocalBounds());
 }
 
 void LfoPane::View::mouseUp (const juce::MouseEvent&)
 {
-    if (! pane.isLevel())
+    if (! pane.isEnvelope())
         pane.showShapes();
 }
 
 //==============================================================================
 
 LfoPane::LfoPane (Processor& p, int i)
-    : processor (p), index (i), view (*this),
-      dice (Icon::Dice, i == numLfos ? juce::String ("Random for Level only") : "Random for LFO " + juce::String (i + 1) + " only"),
+    : processor (p), index (i), bar (*this), view (*this),
+      dice (Icon::Dice, i == numLfos ? juce::String ("Random for the envelope only") : "Random for LFO " + juce::String (i + 1) + " only"),
       lock (Icon::Unlocked, "Lock, so Random leaves this alone")
 {
+    addAndMakeVisible (bar);
     addAndMakeVisible (view);
-    if (isLevel())
+    if (isEnvelope())
     {
-        addDial ("Attack", LevelFollow().attack, [this] (float v) { changeLevel ([v] (LevelFollow& l) { l.attack = v; }); })
+        const Envelope initial;
+        addDial ("Attack", initial.attack, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.attack = v; }); })
             .valueText = [this] { return attackText ((float) dials[0]->getValue()); };
-        addDial ("Release", LevelFollow().release, [this] (float v) { changeLevel ([v] (LevelFollow& l) { l.release = v; }); })
+        addDial ("Release", initial.release, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.release = v; }); })
             .valueText = [this] { return releaseText ((float) dials[1]->getValue()); };
+        addDial ("Gate", initial.threshold, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.threshold = v; }); })
+            .valueText = [this] { return thresholdText ((float) dials[2]->getValue()); };
+        dials[2]->setTooltip ("How loud it has to get to open the gate, against the loudest lately. Turned down, the gate stays open.");
     }
     else
     {
@@ -113,7 +180,7 @@ LfoPane::LfoPane (Processor& p, int i)
             .valueText = [this] { return juce::String (juce::roundToInt (dials[1]->getValue() * 100.0)) + " %"; };
         addDial ("Phase", 0.0f, [this] (float v) { changeLfo ([v] (Lfo& l) { l.phase = v; }); })
             .valueText = [this] { return juce::String (juce::roundToInt (dials[2]->getValue() * 360.0)) + juce::String::fromUTF8 ("\xc2\xb0"); };
-        dials[1]->setTooltip ("Softens the edges of saws, squares and steps");
+        dials[1]->setTooltip ("Softens the edges of saws, squares and sample & hold");
         dials[2]->setTooltip ("Where in its cycle it starts");
 
         sync = std::make_unique<OutlineButton> ("Sync", "Lock the rate to the beat");
@@ -150,11 +217,11 @@ void LfoPane::changeLfo (const std::function<void (Lfo&)>& change)
     processor.setLfo (index, lfo);
 }
 
-void LfoPane::changeLevel (const std::function<void (LevelFollow&)>& change)
+void LfoPane::changeEnvelope (const std::function<void (Envelope&)>& change)
 {
-    auto level = processor.shownPatch().level;
-    change (level);
-    processor.setLevelFollow (level);
+    auto envelope = processor.shownPatch().envelope;
+    change (envelope);
+    processor.setEnvelope (envelope);
 }
 
 void LfoPane::showShapes()
@@ -162,10 +229,8 @@ void LfoPane::showShapes()
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
     const auto current = (int) patch.lfo[(size_t) index].shape;
-    const std::array<const char*, numShapes> what { "Sine", "Triangle", "Saw up", "Saw down", "Square",
-                                                    "Steps, a new value each cycle", "Drift, glides between random values" };
     for (int s = 0; s < numShapes; ++s)
-        menu.addItem (s + 1, what[(size_t) s], true, s == current);
+        menu.addItem (s + 1, shapeNames[s], true, s == current);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (view), [safe = juce::Component::SafePointer<LfoPane> (this)] (int picked)
     {
         if (safe != nullptr && picked > 0)
@@ -175,29 +240,49 @@ void LfoPane::showShapes()
 
 void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
 {
+    const auto wasOn = isOn();
     patch = shown;
-    const auto mover = isLevel() ? Mover::Level : lfoMover (index);
-    live = sources[(size_t) mover];
-    if (isLevel())
-        view.history[view.written++ % view.history.size()] = live;
+    live = sources[(size_t) mover()];
+    if (isEnvelope())
+        view.history[view.written++ % view.history.size()] = processor.display().shownLoudness();
     else
         cycles = processor.display().shownLfoCycles (index);
 
-    const auto count = (int) std::count (patch.mover.begin(), patch.mover.end(), mover);
-    if (count != users)
+    std::vector<Target> now;
+    for (int b = 0; b < numBlocks; ++b)
     {
-        users = count;
+        const auto& info = blockInfo[(size_t) b];
+        for (int k = info.firstKnob; k < info.firstKnob + info.knobCount; ++k)
+            if (patch.mover[(size_t) k] == mover() && patch.amount[(size_t) k] > 0.0f)
+                now.push_back ({ juce::String (info.name) + " " + knobInfo[(size_t) k].name, b });
+    }
+    if (processor.movement (Global::Mix).mover == mover())
+        now.push_back ({ "Mix", -1 });
+    if (processor.movement (Global::MorphTime).mover == mover())
+        now.push_back ({ "Morph time", -1 });
+    if (now != targets || wasOn != isOn())
+    {
+        targets = std::move (now);
+        bar.repaint();
         repaint();
     }
 
-    const auto values = isLevel() ? std::vector<float> { patch.level.attack, patch.level.release }
-                                  : std::vector<float> { patch.lfo[(size_t) index].rate, patch.lfo[(size_t) index].smooth,
-                                                         patch.lfo[(size_t) index].phase };
+    const auto values = isEnvelope()
+        ? std::vector<float> { patch.envelope.attack, patch.envelope.release, patch.envelope.threshold }
+        : std::vector<float> { patch.lfo[(size_t) index].rate, patch.lfo[(size_t) index].smooth, patch.lfo[(size_t) index].phase };
+    const auto alpha = isOn() ? 1.0f : 0.45f;
     for (size_t d = 0; d < dials.size(); ++d)
+    {
         if (! dials[d]->isMouseButtonDown() && std::abs (dials[d]->getValue() - values[d]) > 1.0e-6)
             dials[d]->setValue (values[d], juce::dontSendNotification);
+        dials[d]->setAlpha (alpha);
+    }
+    view.setAlpha (alpha);
     if (sync != nullptr)
+    {
         sync->setToggleState (patch.lfo[(size_t) index].sync, juce::dontSendNotification);
+        sync->setAlpha (alpha);
+    }
 
     const auto locked = processor.locks().lfo[(size_t) index];
     lock.setToggleState (locked, juce::dontSendNotification);
@@ -209,43 +294,47 @@ void LfoPane::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
     g.fillAll (p.ground);
-    const auto bar = getLocalBounds().removeFromTop (barHeight);
-    g.setColour (p.raised);
-    g.fillRect (bar);
     g.setColour (p.line);
-    g.fillRect (0, barHeight - 1, getWidth(), 1);
     g.fillRect (0, getHeight() - footHeight, getWidth(), 1);
     g.drawRect (getLocalBounds());
 
-    // Filled while it moves at least one knob.
-    const juce::Rectangle<int> marker (10, (barHeight - 8) / 2, 8, 8);
-    g.setColour (users > 0 ? p.text : p.faint);
-    if (users > 0)
-        g.fillRect (marker);
-    else
-        g.drawRect (marker);
-    g.setColour (users > 0 ? p.text : p.dim);
+    // What it moves, one per line.
+    auto list = juce::Rectangle<int> (0, barHeight + 2 * cellHeight, getWidth(), cellHeight).reduced (10, 4);
     g.setFont (labelFont());
-    g.drawText (isLevel() ? juce::String ("LEVEL") : "LFO " + juce::String (index + 1), 26, 0, getWidth() - 30, barHeight, juce::Justification::centredLeft);
-
     g.setColour (p.dim);
-    g.drawText (users == 0 ? juce::String ("UNUSED") : juce::String (users) + (users == 1 ? " KNOB" : " KNOBS"),
-                getLocalBounds().removeFromBottom (footHeight), juce::Justification::centred);
+    g.drawText (targets.empty() ? juce::String ("MOVES NOTHING YET") : "MOVES", list.removeFromTop (16), juce::Justification::centredLeft);
+    const auto shown = (int) targets.size() > listLines ? listLines - 1 : (int) targets.size();
+    for (int i = 0; i < shown; ++i)
+    {
+        const auto& target = targets[(size_t) i];
+        auto line = list.removeFromTop (17);
+        const auto swatch = line.removeFromLeft (12).withSizeKeepingCentre (6, 6);
+        g.setColour (target.block >= 0 ? p.block[(size_t) target.block] : p.text);
+        g.fillRect (swatch);
+        g.setColour (isOn() ? p.text : p.dim);
+        g.drawFittedText (target.name.toUpperCase(), line, juce::Justification::centredLeft, 1, 0.8f);
+    }
+    if (shown < (int) targets.size())
+    {
+        g.setColour (p.dim);
+        g.drawText ("+ " + juce::String ((int) targets.size() - shown) + " MORE", list.removeFromTop (17).withTrimmedLeft (12),
+                    juce::Justification::centredLeft);
+    }
 }
 
 void LfoPane::resized()
 {
+    bar.setBounds (getLocalBounds().reduced (1).removeFromTop (barHeight - 1));
+    if (sync != nullptr)
+        sync->setBounds (getWidth() - 58, 4, 52, barHeight - 8);
     auto foot = getLocalBounds().removeFromBottom (footHeight).reduced (8, 6);
     dice.setBounds (foot.removeFromLeft (28));
     lock.setBounds (foot.removeFromRight (28));
 
     view.setBounds (juce::Rectangle<int> (0, barHeight, getWidth(), cellHeight).reduced (8, 8));
-    const auto cellWidth = getWidth() / 2;
-    const auto cell = [&] (int i) { return juce::Rectangle<int> ((i % 2) * cellWidth, barHeight + (1 + i / 2) * cellHeight, cellWidth, cellHeight).reduced (2, 6); };
+    const auto width = getWidth() / 3;
     for (size_t d = 0; d < dials.size(); ++d)
-        dials[d]->setBounds (cell ((int) d));
-    if (sync != nullptr)
-        sync->setBounds (cell (3).withSizeKeepingCentre (64, 28));
+        dials[d]->setBounds (juce::Rectangle<int> ((int) d * width, barHeight + cellHeight, width, cellHeight).reduced (1, 6));
 }
 
 } // namespace toil

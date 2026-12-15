@@ -1,52 +1,73 @@
 # RT-TOIL to-do
 
-Everything asked for so far, as of 2026-12-15.
+Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
-## Done in this round, to try in Live
+## 1. Modular chain (next)
 
-- [x] **LFO page.** `LFOs` at the top, or `L`. Four LFOs plus Level. Each LFO has a shape
-      (sine, triangle, saw up, saw down, square, random steps, drift), Rate, Smooth and
-      Phase, with Sync to the beat. Level has Attack and Release. Random rolls them too,
-      and each has its own dice and lock. The chip under a knob picks LFO 1–4 or Level.
-- [x] **Cuts Speed was backwards.** Now called Length: left is short, right is long.
-      Databend Block flipped the same way. Old saves load as they sounded.
-- [x] **See the effects in the wave at the top.** It shows what comes out, coloured by the
-      block changing it most. It has a thin lane per block and a tick with the RT number
-      at each new sound. Each block's title square is its colour.
-- [x] **Moving a block was far too sensitive.** It now follows the mouse.
-- [x] **Remove Thin out** from Spectral.
-- [x] **OTT too bass-heavy.** The lowest band gets much less boost.
-- [x] **Pitches only on 0, 3, 5, 7, 12**, and the same above the octave out to ±24. No
-      decimals in the readouts. Covers Cuts Pitch, Grains Pitch, Spectral Shift and the
-      grain spray intervals.
-- [x] **Dark/light chevrons** crawl smoothly on hover instead of flipping.
-- [x] **OTT on/off switch** works when clicked, and updates as soon as Amount hits 0.
-- [x] Found while testing: Databend's codec could replay old audio when switching to it.
+- [ ] Up to 8 modules in a row. Five fit across and the row scrolls past that.
+- [ ] **+** at the end adds any module, the same one as often as you like. **×** removes one.
+      Drag to reorder.
+- [ ] Random builds the chain too: 2 to 5 modules, repeats allowed. A chain lock keeps your
+      modules and rolls only their settings. Each module keeps its own dice and lock.
+- [ ] Only the global controls stay automatable in Live: Mix, Random, Range, Morph, Time,
+      Keep hits, OTT and Output. Module knobs are saved with the project.
+- [ ] **Add LFOs the same way:** **+** adds an LFO or Envelope (up to 8), **×** removes one.
+      Knobs a removed LFO was moving go back to still. Random rolls only the ones there.
 
-## Next: needs a few design answers first
+## 2. New modules
 
-- [ ] **Modular chain.** Add the modules you want, including several of the same kind.
-      To decide: the most modules at once, how Live automates their knobs, how Random
-      picks modules, and the layout.
-- [ ] **Distortion module.** A hard clipper up to trashy, along the lines of AS Damage:
-      - Algorithmic engine: several modes (smooth, JFET-style, power/exponential curves,
-        foldover, quantiser) with Drive, Character, Feedback and Bias.
-      - Waveshaper engine: preset shapes and a user shape built from function parameters.
-      - Guide: `C:\Users\Rob\Downloads\AS_Damage_1_1.pdf`
-- [ ] **Multi-tap delay module**, for tonal stretches, along the lines of AS D-Delay:
-      - Taps, each with its own delay time.
-      - Deviation: ways of spreading the tap times.
-      - Modulation: an LFO and jitter on the tap times.
-      - Diffusion: a feedback delay network, for reverb-like smearing.
-      - Ping-pong.
-      - Ranges from filter and flanger through chorus and resonator to reverb and
-        granular.
-      - Guide: `C:\Users\Rob\Downloads\AS D-Delay User Guide.pdf`
-- [ ] **Slow down.** Drop the tempo, tape-style, for that stretched, dark feel.
+- [ ] **VCA.** Volume knob down to silent, plus a Mute switch. Put an LFO or Envelope on it for
+      gating and tremolo.
+- [ ] **Distortion**, along the lines of AS Damage (`C:\Users\Rob\Downloads\AS_Damage_1_1.pdf`):
+    - Mode: Hard clip, Soft, Fold, JFET, Bright, Ease, Crush, about six waveshaper tables, and
+      User (Period, Depth, Damp, Lin).
+    - Knobs: Drive, Character, Feedback, Bias, Tone (dark to bright), Punch (transients).
+    - A soft clipper and DC filter always on inside it.
+- [ ] **Delay**, along the lines of AS D-Delay (`C:\Users\Rob\Downloads\AS D-Delay User Guide.pdf`),
+      for tonal stretches:
+    - Knobs: Time (ms or synced), Feedback, Taps 1–5, Spread (even or random), Diffusion
+      (reverb-like), Wobble (moved by the LFOs, plus jitter), Tone (band-pass).
+    - Switches: Sync, Ping-pong, Repitch. Repitch on bends pitch when the time changes; off
+      crossfades, which sounds granular.
+- [ ] **Slow**, for the stretched, dark slowed-down feel:
+    - A Tape/Stretch switch: Tape is slower and lower in pitch, Stretch is slower at the same
+      pitch and grainy.
+    - Speed from 1× down to ¼×. It catches up every Length (1 beat to 4 bars) to stay in time.
+    - A Ramp knob for tape-stop dips.
 
-## Still open from before
+## 3. Later
 
-- [ ] Try RT-TOIL in Live and say which sounds are weak (RT numbers, or star them).
+- [ ] **Feedback module:** sends the output back into the chain.
+- [ ] **Patch cables between blocks:** route any block's output to any other, instead of one
+      fixed row.
+
+## 4. Waiting on Rob
+
+- [ ] Try it in Live and say which sounds are weak (RT numbers, or star them).
 - [ ] Check whether dragging takes into Live works, and clips from Live into the window.
-- [ ] Commit the new version on `feat/rt-toil`. Only the old Skitter backup is committed
-      so far.
+
+## Done
+
+- [x] OTT's switch no longer moves its Amount. It's a parameter of its own, "OTT On".
+- [x] Reset button (circular arrow) back to the starting sound. Back undoes it.
+- [x] Dry/Wet on Metal.
+- [x] LFO page: OTT, Range, Morph, Time and Keep hits hidden. Shapes called Sample & hold and
+      Smooth random. Each LFO lists the knobs it moves. Each LFO and the Envelope switch on
+      and off from their title; Random leaves the switch alone.
+- [x] Level became the Envelope, with a Gate: below it the envelope falls to zero.
+- [x] LFOs and the Envelope can move Mix and Morph time.
+
+- [x] LFO page: four LFOs (shape, Rate, Smooth, Phase, Sync) plus Level, rolled by Random,
+      each with its own dice and lock.
+- [x] Cuts Speed became Length (left short, right long). Databend Block flipped to match.
+      Old saves are converted.
+- [x] The top wave shows what comes out, coloured by the block changing it, with a lane per
+      block and a tick at each new sound.
+- [x] Moving a block follows the mouse.
+- [x] Thin out removed.
+- [x] OTT lifts the sub far less.
+- [x] Pitches snap to 0, 3, 5, 7 and 12 semitones, out to ±24, with no decimals.
+- [x] The dark/light chevrons crawl on hover.
+- [x] OTT's title is an on/off switch that updates straight away.
+- [x] Databend's codec no longer replays old audio when switched to.
+- [x] Code on GitHub: https://github.com/SwiftFaze/rt-toil (`feat/rt-toil`).

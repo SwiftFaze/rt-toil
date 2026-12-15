@@ -196,14 +196,14 @@ void Dial::paint (juce::Graphics& g)
     const auto active = isMouseOverOrDragging() && isEnabled() && valueText;
     g.setFont (active ? font (Face::Mono, 11.0f) : labelFont());
     g.setColour (active ? p.text : p.dim);
-    g.drawText (active ? valueText() : label.toUpperCase(), text, juce::Justification::centred, false);
+    g.drawFittedText (active ? valueText() : label.toUpperCase(), text.toNearestInt(), juce::Justification::centred, 1, 0.8f);
 }
 
 //==============================================================================
 
 MoverChip::MoverChip()
 {
-    setTooltip ("What moves this knob. Click to pick, drag up or down for how far. Set the LFOs up on the LFO page.");
+    setTooltip ("What moves this knob. Click to pick, drag up or down for how far. Set the LFOs and envelope up on the LFO page.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -261,11 +261,10 @@ void MoverChip::mouseUp (const juce::MouseEvent&)
         repaint();
         return;
     }
-    constexpr std::array<const char*, numMovers> what { "None", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "Level, follows the loudness" };
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
-    for (int i = 0; i < (int) what.size(); ++i)
-        menu.addItem (i + 1, what[(size_t) i], true, i == (int) mover);
+    for (int i = 0; i < numMovers; ++i)
+        menu.addItem (i + 1, moverNames[i], true, i == (int) mover);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
     {
         if (safe == nullptr || picked == 0)

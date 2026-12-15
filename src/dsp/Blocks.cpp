@@ -751,7 +751,7 @@ Frame Metal::process (Frame in, Context&)
             fmPhase -= twoPi;
     }
     const Frame rung { std::tanh (banks[0].process (x.l)), std::tanh (banks[1].process (x.r)) };
-    return rung * 0.85f + x * 0.15f;
+    return mixFrames (in, rung * 0.85f + x * 0.15f, get (knobs, Knob::MetalWet));
 }
 
 } // namespace toil

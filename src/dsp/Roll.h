@@ -7,7 +7,7 @@ namespace toil
 
 inline constexpr int numRolls = 10000;
 
-inline constexpr int numLfoPanes = numLfos + 1; // the four LFOs, then Level
+inline constexpr int numLfoPanes = numLfos + 1; // the four LFOs, then the envelope
 
 // What Random has to leave alone.
 struct Locks
@@ -27,7 +27,7 @@ Patch makeRoll (int number, const Patch& base, float range, const Locks&);
 // The same for a single block.
 Patch rollBlock (int number, const Patch& base, float range, Block);
 
-// The same for one LFO, or Level when pane is numLfos.
+// The same for one LFO, or the envelope when pane is numLfos.
 Patch rollLfo (int number, const Patch& base, float range, int pane);
 
 // Plays a roll through a private engine to find out whether it's worth hearing.

@@ -44,14 +44,14 @@ inline float lfoShape (LfoShape shape, double cycles, float smooth, uint64_t see
             if (t < 0.5f)
                 return t < edge ? -1.0f + 2.0f * smoothstep (t / edge) : 1.0f;
             return t - 0.5f < edge ? 1.0f - 2.0f * smoothstep ((t - 0.5f) / edge) : -1.0f;
-        case LfoShape::Steps:
+        case LfoShape::SampleHold:
         {
             const auto now = stepValue (seed, step);
             if (t >= edge)
                 return now;
             return mapping::lerp (stepValue (seed, step - 1), now, smoothstep (t / edge));
         }
-        case LfoShape::Drift:
+        case LfoShape::SmoothRandom:
             return mapping::lerp (stepValue (seed, step - 1), stepValue (seed, step), smoothstep (t));
     }
     return 0.0f;
@@ -70,6 +70,8 @@ inline uint64_t lfoSeed (int number, int index) { return hashOf ((uint64_t) numb
 
 inline float lfoValue (const Lfo& lfo, int index, int number, double beat, double seconds)
 {
+    if (! lfo.on)
+        return 0.0f;
     return lfoShape (lfo.shape, lfoCycles (lfo, beat, seconds), lfo.smooth, lfoSeed (number, index));
 }
 

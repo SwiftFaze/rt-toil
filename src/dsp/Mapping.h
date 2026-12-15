@@ -70,7 +70,8 @@ inline constexpr std::array<double, numDivisions> divisionBeats {
 inline constexpr std::array<const char*, numDivisions> divisionNames {
     "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" };
 inline int lfoDivision (float rate) { return std::clamp ((int) (rate * (float) numDivisions), 0, numDivisions - 1); }
-inline float levelAttackSeconds (float attack) { return attack < 0.02f ? 0.0f : expLerp (0.001f, 0.25f, attack); }
-inline float levelReleaseSeconds (float release) { return expLerp (0.02f, 2.0f, release); }
+inline float envelopeAttackSeconds (float attack) { return attack < 0.02f ? 0.0f : expLerp (0.001f, 0.25f, attack); }
+inline float envelopeReleaseSeconds (float release) { return expLerp (0.02f, 2.0f, release); }
+inline float gateDecibels (float threshold) { return 20.0f * std::log10 (std::max (threshold, 1.0e-4f)); }
 
 } // namespace toil::mapping

@@ -310,10 +310,16 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     processor.setLocked (3, true);
     processor.setLfoLocked (numLfos, true);
     auto lfo = processor.shownPatch().lfo[2];
-    lfo.shape = LfoShape::Steps;
+    lfo.shape = LfoShape::SampleHold;
     lfo.rate = 0.37f;
     lfo.sync = ! lfo.sync;
+    lfo.on = false;
     processor.setLfo (2, lfo);
+    auto envelope = processor.shownPatch().envelope;
+    envelope.threshold = 0.42f;
+    envelope.on = false;
+    processor.setEnvelope (envelope);
+    processor.setMovement (Global::Mix, { Mover::Lfo3, 0.6f });
     processor.getStateInformation (saved);
     Processor reopened (scratch);
     reopened.setStateInformation (saved.getData(), (int) saved.getSize());
@@ -322,10 +328,27 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     auto close = a.order == b.order && a.on == b.on && a.mover == b.mover && a.number == b.number;
     for (size_t k = 0; k < (size_t) numKnobs; ++k)
         close = close && std::abs (a.value[k] - b.value[k]) < 1.0e-4f && std::abs (a.amount[k] - b.amount[k]) < 1.0e-4f;
-    close = close && a.lfo == b.lfo && a.level == b.level;
-    check (close && reopened.locks().block[3] && reopened.locks().lfo[numLfos], "a project brings back the order, movers, LFOs and locks too");
+    close = close && a.lfo == b.lfo && a.envelope == b.envelope && ! b.lfo[2].on && ! b.envelope.on;
+    const auto mixMoved = reopened.movement (Global::Mix);
+    close = close && mixMoved.mover == Mover::Lfo3 && std::abs (mixMoved.amount - 0.6f) < 1.0e-5f;
+    check (close && reopened.locks().block[3] && reopened.locks().lfo[numLfos],
+           "a project brings back the order, movers, LFOs, envelope, what moves Mix, and locks too");
     processor.setLocked (3, false);
     processor.setLfoLocked (numLfos, false);
+    processor.setMovement (Global::Mix, {});
+    lfo.on = true;
+    processor.setLfo (2, lfo);
+    envelope.on = true;
+    processor.setEnvelope (envelope);
+
+    // From before the envelope had a gate and the random shapes had their real names.
+    const auto levelEra = juce::parseXML (R"(<Patch number="3" order="0"><Knob id="cut_length" value="0.5" mover="Level" amount="0.4"/>
+        <Lfo index="0" shape="Drift" rate="0.3"/><Lfo index="1" shape="Steps" rate="0.6"/><Level attack="0.2" release="0.5"/></Patch>)");
+    const auto fromLevel = patchFromXml (*levelEra);
+    check (fromLevel.mover[(size_t) Knob::CutLength] == Mover::Envelope && fromLevel.lfo[0].shape == LfoShape::SmoothRandom
+           && fromLevel.lfo[1].shape == LfoShape::SampleHold && std::abs (fromLevel.envelope.attack - 0.2f) < 1.0e-5f
+           && fromLevel.envelope.threshold == 0.0f && fromLevel.envelope.on && fromLevel.lfo[0].on,
+           "sounds saved with Level load with it as the envelope, gate open");
 
     // Saved before Speed became Length and before the LFOs could be set.
     const auto old = juce::parseXML (R"(<Patch number="12" order="0" sync="0" cuts_on="1">
@@ -337,6 +360,25 @@ void checkSaving (Processor& processor, const juce::File& scratch)
            && upgraded.mover[(size_t) Knob::CutLength] == Mover::Lfo1 && upgraded.mover[(size_t) Knob::BendBlock] == Mover::Lfo2,
            "sounds saved by the first version load the same, with Speed turned into Length");
     check (sameSound (patchFromXml (*toXml (b)), b), "a sound survives being saved as a favourite");
+}
+
+void checkSwitchesAndReset (Processor& processor)
+{
+    auto& parameters = processor.parameters();
+    parameters.getParameter (id::ott)->setValueNotifyingHost (0.6f);
+    setSwitch (processor, id::ottOn, false);
+    const auto amount = parameters.getRawParameterValue (id::ott)->load();
+    setSwitch (processor, id::ottOn, true);
+    check (std::abs (amount - 0.6f) < 1.0e-5f && parameters.getRawParameterValue (id::ott)->load() == amount,
+           "switching OTT off and on leaves its Amount where it was");
+
+    processor.roll();
+    const auto before = processor.shownPatch();
+    processor.reset();
+    const auto afterReset = processor.shownPatch();
+    processor.goBack();
+    check (sameSound (afterReset, Patch {}) && sameSound (processor.shownPatch(), before),
+           "Reset goes back to the starting sound, and Back undoes it");
 }
 
 void checkSamplesAndTakes (Processor& processor, const juce::File& scratch)
@@ -495,6 +537,7 @@ int main (int argc, char* argv[])
         checkRolls (processor, dry, output);
         checkAutomation (processor, dry);
         checkSaving (processor, scratch);
+        checkSwitchesAndReset (processor);
 
         const std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
         processor.library.setLightTheme (false);
@@ -502,10 +545,19 @@ int main (int argc, char* argv[])
         processor.roll();
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-dark.png"));
+        auto lastLfo = processor.shownPatch().lfo[numLfos - 1];
+        lastLfo.on = false; // to show what off looks like
+        processor.setLfo (numLfos - 1, lastLfo);
+        auto gated = processor.shownPatch().envelope;
+        gated.threshold = 0.4f;
+        processor.setEnvelope (gated);
+        processor.setMovement (Global::Mix, { Mover::Lfo1, 0.5f });
         dynamic_cast<Editor&> (*editor).panel.showLfoPage (true);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-lfos.png"));
         dynamic_cast<Editor&> (*editor).panel.showLfoPage (false);
+        screenshot (*editor, output.getChildFile ("ui-mix-moved.png"));
+        processor.setMovement (Global::Mix, {});
 
         checkSamplesAndTakes (processor, scratch);
         processor.loadSample (output.getChildFile ("00 Dry.wav"), true);

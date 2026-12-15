@@ -21,6 +21,8 @@ struct Settings
     float keepHits = 0.0f;
     float ott = 0.5f;
     float mix = 1.0f;
+    Mover mixMover = Mover::None; // the LFO or envelope moving Mix, and how far
+    float mixAmount = 0.0f;
     float outputGain = 1.0f;
 };
 
@@ -56,25 +58,27 @@ private:
     Declick declick;
 };
 
-// What moves the knobs: four LFOs, set per sound, and the loudness of the source.
+// What moves the knobs: four LFOs, set per sound, and the envelope of the source.
 class Movers
 {
 public:
-    using Sources = std::array<float, numMovers>; // by Mover. LFOs run -1..1, Level 0..1
+    using Sources = std::array<float, numMovers>; // by Mover. LFOs run -1..1, the envelope 0..1
 
     void prepare (double sampleRate);
     void reset();
-    void listen (Frame source, const LevelFollow&);
+    void listen (Frame source, const Envelope&);
     void setClock (double newBeat, double newSeconds) { beat = newBeat; seconds = newSeconds; }
     Sources values (const Patch&) const;
     double cycles (const Lfo& lfo) const { return lfoCycles (lfo, beat, seconds); }
+    float loudness() const { return std::min (1.0f, follower / loudest); } // before the gate, 0..1
 
 private:
     double sampleRate = 48000.0;
     double beat = 0.0, seconds = 0.0;
-    float envelope = 0.0f, loudest = 0.0f, loudestFall = 0.0f;
+    float follower = 0.0f, gated = 0.0f, loudest = 0.0f, loudestFall = 0.0f;
+    bool open = false;
     float attackCoeff = 1.0f, releaseFall = 0.0f;
-    LevelFollow follows { -1.0f, -1.0f }; // what the coefficients are for
+    Envelope follows { -1.0f, -1.0f }; // what the coefficients are for
 };
 
 // The span a knob covers while its mover runs, for both the engine and the display.
@@ -114,8 +118,12 @@ public:
     // In place. On entry the buffers hold the live input.
     void process (float* left, float* right, int numSamples, const Settings&, const Transport&);
 
+    // Where the LFOs and envelope are now. Audio thread.
+    Movers::Sources sources() const { return movers.values (current); }
+
     // For the display. Safe from any thread.
     Movers::Sources shownMovers() const;
+    float shownLoudness() const { return loudnessShown.load (std::memory_order_relaxed); }
     double shownLfoCycles (int lfo) const { return cyclesShown[(size_t) lfo].load (std::memory_order_relaxed); }
     const Scope& scope() const { return scopeData; }
     float shownProgress() const { return progressShown.load (std::memory_order_relaxed); }
@@ -152,7 +160,7 @@ private:
     Ott ott;
     Limiter limiter;
     HitDetector hits;
-    float keepHits = 0.0f, ottAmount = 0.0f, mix = 1.0f, output = 1.0f;
+    float keepHits = 0.0f, ottAmount = 0.0f, mix = 1.0f, mixTarget = 1.0f, output = 1.0f;
 
     Rng jumpRng;
     double freeBeat = 0.0, freeSeconds = 0.0;
@@ -167,7 +175,7 @@ private:
 
     std::array<std::atomic<float>, numMovers> moversShown {};
     std::array<std::atomic<double>, numLfos> cyclesShown {};
-    std::atomic<float> progressShown { 0.0f };
+    std::atomic<float> progressShown { 0.0f }, loudnessShown { 0.0f };
     std::atomic<bool> morphingShown { false };
 };
 

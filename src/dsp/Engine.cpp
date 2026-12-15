@@ -65,25 +65,31 @@ void Movers::prepare (double newSampleRate)
 
 void Movers::reset()
 {
-    envelope = loudest = 0.0f;
+    follower = gated = loudest = 0.0f;
+    open = false;
     beat = seconds = 0.0;
 }
 
-void Movers::listen (Frame source, const LevelFollow& follow)
+void Movers::listen (Frame source, const Envelope& follow)
 {
-    if (follow != follows)
+    if (follow.attack != follows.attack || follow.release != follows.release)
     {
         follows = follow;
-        const auto attack = mapping::levelAttackSeconds (follow.attack);
+        const auto attack = mapping::envelopeAttackSeconds (follow.attack);
         attackCoeff = attack <= 0.0f ? 1.0f : 1.0f - std::exp (-1.0f / (float) (sampleRate * attack));
-        releaseFall = std::exp (-1.0f / (float) (sampleRate * mapping::levelReleaseSeconds (follow.release)));
+        releaseFall = std::exp (-1.0f / (float) (sampleRate * mapping::envelopeReleaseSeconds (follow.release)));
     }
     const auto level = std::max (std::abs (source.l), std::abs (source.r));
-    if (level > envelope)
-        envelope += (level - envelope) * attackCoeff;
+    if (level > follower)
+        follower += (level - follower) * attackCoeff;
     else
-        envelope = std::max (level, envelope * releaseFall);
-    loudest = std::max ({ envelope, loudest * loudestFall, 0.02f });
+        follower = std::max (level, follower * releaseFall);
+    loudest = std::max ({ follower, loudest * loudestFall, 0.02f });
+
+    // The gate opens at the threshold and shuts a little below it, so it doesn't chatter.
+    const auto now = loudness();
+    open = now >= follow.threshold * (open ? 0.85f : 1.0f);
+    gated = std::max (open ? now : 0.0f, gated * releaseFall);
 }
 
 Movers::Sources Movers::values (const Patch& patch) const
@@ -91,15 +97,15 @@ Movers::Sources Movers::values (const Patch& patch) const
     Sources out {};
     for (int i = 0; i < numLfos; ++i)
         out[(size_t) lfoMover (i)] = lfoValue (patch.lfo[(size_t) i], i, patch.number, beat, seconds);
-    out[(size_t) Mover::Level] = std::min (1.0f, envelope / loudest);
+    out[(size_t) Mover::Envelope] = patch.envelope.on ? gated : 0.0f;
     return out;
 }
 
 KnobSpan knobSpan (float value, Mover mover, float amount)
 {
     const auto reach = amount * 0.5f;
-    const auto low = mover == Mover::Level ? value : value - reach;
-    const auto high = mover == Mover::Level ? value + amount : value + reach;
+    const auto low = mover == Mover::Envelope ? value : value - reach;
+    const auto high = mover == Mover::Envelope ? value + amount : value + reach;
     if (mover == Mover::None)
         return { value, value };
     return { std::clamp (low, 0.0f, 1.0f), std::clamp (high, 0.0f, 1.0f) };
@@ -109,7 +115,7 @@ float movedValue (float value, Mover mover, float amount, const Movers::Sources&
 {
     if (mover == Mover::None)
         return value;
-    const auto depth = mover == Mover::Level ? amount : amount * 0.5f;
+    const auto depth = mover == Mover::Envelope ? amount : amount * 0.5f;
     return std::clamp (value + movers[(size_t) mover] * depth, 0.0f, 1.0f);
 }
 
@@ -287,6 +293,7 @@ void Engine::tick (const Settings& settings, double beat, double seconds)
 
     const auto& movement = sliding && t < 0.5f ? morphFrom : live;
     chains[active].update (movement.order, levels, move (movement, base));
+    mixTarget = movedValue (settings.mix, settings.mixMover, settings.mixAmount, movers.values (live));
 
     if (morphing && ! sliding)
     {
@@ -356,7 +363,7 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         snapGlobals = false;
         switcher.reset();
         restart();
-        mix = settings.mix;
+        mix = mixTarget = settings.mix;
         output = settings.outputGain;
         ottAmount = settings.ott;
         keepHits = settings.keepHits;
@@ -392,7 +399,7 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         const auto source = sampleMode ? samplePlayer.next() : input;
         const auto position = sourceHistory.end();
         sourceHistory.write (source);
-        movers.listen (source, settings.patch.level);
+        movers.listen (source, settings.patch.envelope);
 
         if (tickCounter-- <= 0)
         {
@@ -413,10 +420,10 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         wet = limiter.process (ott.process (wet, ottAmount));
 
         // Both land exactly on their targets, so Mix at zero is the untouched input.
-        mix += (settings.mix - mix) * globalCoeff;
+        mix += (mixTarget - mix) * globalCoeff;
         output += (settings.outputGain - output) * globalCoeff;
-        if (std::abs (settings.mix - mix) < 1.0e-5f)
-            mix = settings.mix;
+        if (std::abs (mixTarget - mix) < 1.0e-5f)
+            mix = mixTarget;
         if (std::abs (settings.outputGain - output) < 1.0e-5f)
             output = settings.outputGain;
 
@@ -444,6 +451,7 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
     for (size_t i = 0; i < cyclesShown.size(); ++i)
         cyclesShown[i].store (movers.cycles (current.lfo[i]), std::memory_order_relaxed);
     progressShown.store (samplePlayer.progress(), std::memory_order_relaxed);
+    loudnessShown.store (movers.loudness(), std::memory_order_relaxed);
     morphingShown.store (morphing, std::memory_order_relaxed);
 }
 

@@ -729,7 +729,7 @@ TEST (moversMove, "a mover keeps its knob inside the span shown on screen")
             for (int i = 0; i < 60000; ++i)
             {
                 for (int j = 0; j < 16; ++j)
-                    movers.listen ({ i % 3000 < 300 ? 0.5f : 0.0f, 0.0f }, patch.level);
+                    movers.listen ({ i % 3000 < 300 ? 0.5f : 0.0f, 0.0f }, patch.envelope);
                 movers.setClock (i * 16 * beatsPerSample, i * 16 / sr);
                 const auto v = movedValue (0.4f, mover, 0.5f, movers.values (patch));
                 low = std::min (low, v);
@@ -755,7 +755,7 @@ TEST (lfoShapes, "every LFO shape stays in range, and Smooth softens its edges")
                 jump = std::max (jump, std::abs (v - last));
                 last = v;
             }
-            const auto soft = (LfoShape) shape != LfoShape::Steps && (LfoShape) shape != LfoShape::Square
+            const auto soft = (LfoShape) shape != LfoShape::SampleHold && (LfoShape) shape != LfoShape::Square
                            && (LfoShape) shape != LfoShape::SawUp && (LfoShape) shape != LfoShape::SawDown;
             if (soft || smooth > 0.2f)
                 CHECK (jump < 0.05f);
@@ -778,7 +778,7 @@ TEST (lfoSync, "a synced LFO repeats with the beat, whatever the tempo")
 TEST (lfoRandom, "random LFO shapes repeat for a sound and differ between sounds")
 {
     Lfo lfo;
-    lfo.shape = LfoShape::Steps;
+    lfo.shape = LfoShape::SampleHold;
     int same = 0;
     for (int i = 0; i < 100; ++i)
     {
@@ -796,18 +796,107 @@ TEST (lfoLocks, "Random leaves locked LFOs alone, and an LFO's dice change only 
         Locks locks {};
         locks.lfo[1] = locks.lfo[numLfos] = true;
         const auto next = makeRoll (n, base, 1.0f, locks);
-        CHECK (next.lfo[1] == base.lfo[1] && next.level == base.level);
+        CHECK (next.lfo[1] == base.lfo[1] && next.envelope == base.envelope);
 
         const auto diced = rollLfo (n, base, 1.0f, 2);
         for (int i = 0; i < numLfos; ++i)
             if (i != 2)
                 CHECK (diced.lfo[(size_t) i] == base.lfo[(size_t) i]);
-        CHECK (diced.value == base.value && diced.on == base.on && diced.level == base.level);
+        CHECK (diced.value == base.value && diced.on == base.on && diced.envelope == base.envelope);
     }
     int changed = 0;
     for (int n = 0; n < 100; ++n)
         changed += makeRoll (n, {}, 1.0f, {}).lfo[0] != makeRoll (n + 1, {}, 1.0f, {}).lfo[0] ? 1 : 0;
     CHECK (changed > 90);
+}
+
+TEST (switchedOff, "a switched-off LFO or envelope leaves its knobs where they are set, and Random keeps the switch")
+{
+    Movers movers;
+    movers.prepare (sr);
+    Patch patch;
+    for (auto& lfo : patch.lfo)
+        lfo.on = false;
+    patch.envelope.on = false;
+    for (int i = 0; i < 4000; ++i)
+    {
+        movers.listen ({ i % 400 < 40 ? 0.8f : 0.0f, 0.0f }, patch.envelope);
+        movers.setClock (i * 37 * beatsPerSample, i * 37 / sr);
+        for (int m = 1; m < numMovers; ++m)
+            CHECK (movedValue (0.3f, (Mover) m, 1.0f, movers.values (patch)) == 0.3f);
+    }
+    for (int n = 0; n < 50; ++n)
+    {
+        const auto next = makeRoll (n, patch, 1.0f, {});
+        CHECK (! next.envelope.on);
+        for (const auto& lfo : next.lfo)
+            CHECK (! lfo.on);
+        CHECK (rollLfo (n, patch, 1.0f, 0).lfo[0].on == false);
+    }
+}
+
+TEST (envelopeGate, "below the gate the envelope stays at zero, above it the envelope follows the loudness")
+{
+    // Loud for a tenth of a second, then quiet but not silent.
+    const auto level = [] (int i) { return i % 9600 < 960 ? 0.8f : 0.2f; };
+    for (const auto threshold : { 0.0f, 0.5f })
+    {
+        Movers movers;
+        movers.prepare (sr);
+        Patch patch;
+        patch.envelope.threshold = threshold;
+        patch.envelope.release = 0.0f; // 20 ms, so it has let go well before the next hit
+        float quietest = 1.0f, loudest = 0.0f;
+        for (int i = 0; i < second * 2; ++i)
+        {
+            movers.listen ({ level (i), 0.0f }, patch.envelope);
+            const auto v = movers.values (patch)[(size_t) Mover::Envelope];
+            if (i > second && i % 9600 > 6000)
+                quietest = std::min (quietest, v);
+            if (i > second && i % 9600 < 960)
+                loudest = std::max (loudest, v);
+        }
+        CHECK (loudest > 0.9f);
+        if (threshold > 0.0f)
+            CHECK (quietest < 0.01f);
+        else
+            CHECK (quietest > 0.15f);
+    }
+}
+
+TEST (metalWet, "Metal at Dry/Wet zero passes the sound through untouched")
+{
+    Metal metal;
+    metal.prepare (sr);
+    KnobValues knobs = Patch().value;
+    knobs[(size_t) Knob::MetalWet] = 0.0f;
+    knobs[(size_t) Knob::MetalFm] = 0.6f;
+    metal.update (knobs);
+    metal.start (1, 0, nullptr);
+    const auto in = noise (second / 4);
+    Context context;
+    float worst = 0.0f;
+    for (int i = 0; i < in.size(); ++i)
+    {
+        const auto out = metal.process ({ in.l[(size_t) i], in.r[(size_t) i] }, context);
+        worst = std::max ({ worst, std::abs (out.l - in.l[(size_t) i]), std::abs (out.r - in.r[(size_t) i]) });
+    }
+    CHECK (worst == 0.0f);
+}
+
+TEST (mixMoves, "an LFO on Mix swings between dry and wet")
+{
+    auto s = only (Block::Cuts, { { Knob::CutSilence, 1.0f }, { Knob::CutStutter, 0.0f } });
+    s.mix = 0.5f;
+    s.mixMover = Mover::Lfo4;
+    s.mixAmount = 1.0f;
+    s.patch.lfo[3] = { LfoShape::Square, 0.0f, true, 0.0f, 0.0f }; // four bars, 8 s: wet for 4 s, then dry
+    const auto in = sine (second * 8, 220.0);
+    const auto out = Rig (s).play (in, 256, 0.0);
+    const auto wet = difference (out.slice (second, second * 3), in.slice (second, second * 3));
+    const auto dry = difference (out.slice (second * 5, second * 7), in.slice (second * 5, second * 7));
+    CHECK (dry < 1.0e-6f);
+    CHECK (wet > 0.1f);
 }
 
 TEST (activity, "the display sees which block is acting, and where a new sound starts")

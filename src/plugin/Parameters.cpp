@@ -48,7 +48,7 @@ juce::String knobText (Knob knob, float v)
         case Knob::MetalRing:    return duration (metalRingSeconds (v));
         case Knob::MetalMaterial: return material (v);
         case Knob::CutStutter: case Knob::CutSilence: case Knob::BendDamage: case Knob::SpecFreeze:
-        case Knob::SpecSmear: case Knob::MetalFm:
+        case Knob::SpecSmear: case Knob::MetalFm: case Knob::MetalWet:
             break;
     }
     return percent (v);
@@ -64,11 +64,16 @@ juce::String lfoRateText (const Lfo& lfo)
 
 juce::String attackText (float v)
 {
-    const auto seconds = mapping::levelAttackSeconds (v);
+    const auto seconds = mapping::envelopeAttackSeconds (v);
     return seconds <= 0.0f ? juce::String ("Instant") : duration (seconds);
 }
 
-juce::String releaseText (float v) { return duration (mapping::levelReleaseSeconds (v)); }
+juce::String releaseText (float v) { return duration (mapping::envelopeReleaseSeconds (v)); }
+
+juce::String thresholdText (float v)
+{
+    return v < 0.005f ? juce::String ("Open") : juce::String (mapping::gateDecibels (v), 1) + " dB";
+}
 
 void upgradeKnobIds (juce::XmlElement& parent, const juce::String& childTag, const juce::String& idAttribute)
 {
@@ -108,6 +113,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                     Attributes().withStringFromValueFunction ([] (float v, int) { return duration (v); })),
                 std::make_unique<Float> (key (id::keepHits), "Keep hits", unit, 0.0f, asPercent),
                 std::make_unique<Float> (key (id::ott), "OTT", unit, 0.4f, asPercent),
+                std::make_unique<Bool> (key (id::ottOn), "OTT On", true),
                 std::make_unique<Float> (key (id::output), "Output", juce::NormalisableRange<float> { -24.0f, 12.0f }, 0.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })),
                 std::make_unique<Bool> (key (id::sync), "Cuts Sync", false));
@@ -156,10 +162,13 @@ std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
         e->setAttribute ("sync", lfo.sync);
         e->setAttribute ("smooth", lfo.smooth);
         e->setAttribute ("phase", lfo.phase);
+        e->setAttribute ("on", lfo.on);
     }
-    auto* level = xml->createNewChildElement ("Level");
-    level->setAttribute ("attack", patch.level.attack);
-    level->setAttribute ("release", patch.level.release);
+    auto* envelope = xml->createNewChildElement ("Envelope");
+    envelope->setAttribute ("attack", patch.envelope.attack);
+    envelope->setAttribute ("release", patch.envelope.release);
+    envelope->setAttribute ("threshold", patch.envelope.threshold);
+    envelope->setAttribute ("on", patch.envelope.on);
     return xml;
 }
 
@@ -171,6 +180,7 @@ Patch patchFromXml (const juce::XmlElement& original)
     {
         if (name == "Wander") return Mover::Lfo1; // before the LFOs could be set
         if (name == "Jump") return Mover::Lfo2;
+        if (name == "Level") return Mover::Envelope; // before it had a gate
         return (Mover) juce::jmax (0, moverNames.indexOf (name));
     };
     const auto unit = [] (const juce::XmlElement& e, const char* name, float fallback)
@@ -198,16 +208,25 @@ Patch patchFromXml (const juce::XmlElement& original)
         if (i < 0 || i >= numLfos)
             continue;
         auto& lfo = patch.lfo[(size_t) i];
-        lfo.shape = (LfoShape) juce::jmax (0, shapeNames.indexOf (e->getStringAttribute ("shape")));
+        const auto shape = e->getStringAttribute ("shape");
+        lfo.shape = shape == "Steps" ? LfoShape::SampleHold : shape == "Drift" ? LfoShape::SmoothRandom // the old names
+                  : (LfoShape) juce::jmax (0, shapeNames.indexOf (shape));
         lfo.rate = unit (*e, "rate", lfo.rate);
         lfo.sync = e->getBoolAttribute ("sync", lfo.sync);
         lfo.smooth = unit (*e, "smooth", lfo.smooth);
         lfo.phase = unit (*e, "phase", lfo.phase);
+        lfo.on = e->getBoolAttribute ("on", true);
     }
-    if (const auto* level = xml.getChildByName ("Level"))
+    const auto* envelope = xml.getChildByName ("Envelope");
+    if (envelope == nullptr)
+        envelope = xml.getChildByName ("Level");
+    if (envelope != nullptr)
     {
-        patch.level.attack = unit (*level, "attack", patch.level.attack);
-        patch.level.release = unit (*level, "release", patch.level.release);
+        auto& to = patch.envelope;
+        to.attack = unit (*envelope, "attack", to.attack);
+        to.release = unit (*envelope, "release", to.release);
+        to.threshold = unit (*envelope, "threshold", 0.0f);
+        to.on = envelope->getBoolAttribute ("on", true);
     }
     return patch;
 }

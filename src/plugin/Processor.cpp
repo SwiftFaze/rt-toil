@@ -70,11 +70,13 @@ Processor::Processor (juce::File libraryFolder)
     mixValue = state.getRawParameterValue (id::mix);
     outputValue = state.getRawParameterValue (id::output);
     ottValue = state.getRawParameterValue (id::ott);
+    ottOnValue = state.getRawParameterValue (id::ottOn);
     keepHitsValue = state.getRawParameterValue (id::keepHits);
     randomValue = state.getRawParameterValue (id::random);
     rangeValue = state.getRawParameterValue (id::range);
     morphValue = state.getRawParameterValue (id::morph);
     morphTimeValue = state.getRawParameterValue (id::morphTime);
+    morphTimeParameter = state.getParameter (id::morphTime);
     syncValue = state.getRawParameterValue (id::sync);
 
     setHidden (Patch {});
@@ -114,8 +116,9 @@ Patch Processor::parameterPatch() const
         lfo.sync = lfos[i].sync.load();
         lfo.smooth = lfos[i].smooth.load();
         lfo.phase = lfos[i].phase.load();
+        lfo.on = lfos[i].on.load();
     }
-    patch.level = { levelAttack.load(), levelRelease.load() };
+    patch.envelope = { envelopeAttack.load(), envelopeRelease.load(), envelopeThreshold.load(), envelopeOn.load() };
     return patch;
 }
 
@@ -157,9 +160,12 @@ void Processor::setHidden (const Patch& patch)
         lfos[i].sync = lfo.sync;
         lfos[i].smooth = lfo.smooth;
         lfos[i].phase = lfo.phase;
+        lfos[i].on = lfo.on;
     }
-    levelAttack = patch.level.attack;
-    levelRelease = patch.level.release;
+    envelopeAttack = patch.envelope.attack;
+    envelopeRelease = patch.envelope.release;
+    envelopeThreshold = patch.envelope.threshold;
+    envelopeOn = patch.envelope.on;
 }
 
 void Processor::apply (const Patch& patch, Apply how)
@@ -263,6 +269,11 @@ void Processor::rollOneLfo (int pane)
     recall (findGoodRoll ([&] (int n) { return rollLfo (n, base, range, pane); }));
 }
 
+void Processor::reset()
+{
+    recall (Patch {});
+}
+
 void Processor::setOrder (const std::array<Block, numBlocks>& newOrder)
 {
     keepRoll();
@@ -287,23 +298,32 @@ void Processor::setLfo (int index, const Lfo& lfo)
     slot.sync = lfo.sync;
     slot.smooth = juce::jlimit (0.0f, 1.0f, lfo.smooth);
     slot.phase = juce::jlimit (0.0f, 1.0f, lfo.phase);
+    slot.on = lfo.on;
     updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
 }
 
-void Processor::setLevelFollow (const LevelFollow& level)
+void Processor::setEnvelope (const Envelope& envelope)
 {
     keepRoll();
-    levelAttack = juce::jlimit (0.0f, 1.0f, level.attack);
-    levelRelease = juce::jlimit (0.0f, 1.0f, level.release);
+    envelopeAttack = juce::jlimit (0.0f, 1.0f, envelope.attack);
+    envelopeRelease = juce::jlimit (0.0f, 1.0f, envelope.release);
+    envelopeThreshold = juce::jlimit (0.0f, 1.0f, envelope.threshold);
+    envelopeOn = envelope.on;
     updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
 }
 
-void Processor::setOttOn (bool on)
+Movement Processor::movement (Global which) const
 {
-    const auto now = ottValue->load();
-    if (! on && now > 0.0f)
-        ottBefore = now;
-    setParameter (id::ott, on ? (ottBefore > 0.01f ? ottBefore : 0.4f) : 0.0f);
+    const auto& m = movements[(size_t) which];
+    return { (Mover) m.mover.load(), m.amount.load() };
+}
+
+void Processor::setMovement (Global which, Movement m)
+{
+    auto& to = movements[(size_t) which];
+    to.mover = (int) m.mover;
+    to.amount = m.mover == Mover::None ? 0.0f : juce::jlimit (0.0f, 1.0f, m.amount);
+    updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
 }
 
 Locks Processor::locks() const
@@ -483,10 +503,24 @@ Settings Processor::readSettings()
     settings.morph = (Morph) juce::roundToInt (morphValue->load());
     settings.morphSeconds = morphTimeValue->load();
     settings.keepHits = keepHitsValue->load();
-    settings.ott = ottValue->load();
+    settings.ott = ottOnValue->load() > 0.5f ? ottValue->load() : 0.0f;
     settings.mix = mixValue->load();
+    const auto mixMovement = movement (Global::Mix);
+    settings.mixMover = mixMovement.mover;
+    settings.mixAmount = mixMovement.amount;
     settings.outputGain = juce::Decibels::decibelsToGain (outputValue->load());
     return settings;
+}
+
+// Morph time as it is right now, moved by its LFO or the envelope if it has one.
+float Processor::morphSeconds() const
+{
+    const auto seconds = morphTimeValue->load();
+    const auto moved = movement (Global::MorphTime);
+    if (moved.mover == Mover::None)
+        return seconds;
+    const auto where = morphTimeParameter->convertTo0to1 (seconds);
+    return morphTimeParameter->convertFrom0to1 (movedValue (where, moved.mover, moved.amount, engine.sources()));
 }
 
 void Processor::takeIncoming()
@@ -512,7 +546,7 @@ void Processor::takeIncoming()
     held = incoming.patch;
     overlayOn = overlayDirty = false;
     if (incoming.how == Apply::WithMorph)
-        engine.roll (held, (Morph) juce::roundToInt (morphValue->load()), morphTimeValue->load());
+        engine.roll (held, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
 }
 
 // Rolls from automation and MIDI. The number comes from the place in the song, to the
@@ -524,7 +558,7 @@ void Processor::rollFromSong (const Transport& transport)
     const auto rolled = (int) (hashOf (slot, transport.playing ? 21 : 22, 0) % (uint64_t) numRolls);
     overlay = makeRoll (rolled, held, rangeValue->load(), locks());
     overlayOn = overlayDirty = true;
-    engine.roll (overlay, (Morph) juce::roundToInt (morphValue->load()), morphTimeValue->load());
+    engine.roll (overlay, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
 }
 
 void Processor::dropOverlay()
@@ -627,6 +661,16 @@ void Processor::getStateInformation (juce::MemoryBlock& destination)
     xml.addChildElement (state.copyState().createXml().release());
     xml.addChildElement (toXml (parameterPatch()).release());
     xml.setAttribute ("locks", lockBits.load());
+    for (const auto [which, name] : { std::pair { Global::Mix, "mix" }, std::pair { Global::MorphTime, "morphTime" } })
+    {
+        const auto m = movement (which);
+        if (m.mover == Mover::None)
+            continue;
+        auto* e = xml.createNewChildElement ("Movement");
+        e->setAttribute ("of", name);
+        e->setAttribute ("mover", moverNames[(int) m.mover]);
+        e->setAttribute ("amount", m.amount);
+    }
     if (shownSample != nullptr)
     {
         xml.setAttribute ("sample", shownSample->file.getFullPathName());
@@ -652,6 +696,15 @@ void Processor::setStateInformation (const void* data, int size)
     }
     writing = false;
     lockBits = xml->getIntAttribute ("locks");
+    for (auto& m : movements)
+        m.mover = (int) Mover::None;
+    for (const auto* e : xml->getChildWithTagNameIterator ("Movement"))
+    {
+        const auto mover = moverNames.indexOf (e->getStringAttribute ("mover"));
+        auto& to = movements[(size_t) (e->getStringAttribute ("of") == "mix" ? Global::Mix : Global::MorphTime)];
+        to.mover = juce::jmax (0, mover);
+        to.amount = juce::jlimit (0.0f, 1.0f, (float) e->getDoubleAttribute ("amount"));
+    }
     dropRequested = true;
     overlayIsShown = false;
 
