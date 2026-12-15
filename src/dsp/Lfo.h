@@ -66,6 +66,7 @@ inline double lfoCycles (const Lfo& lfo, double beat, double seconds)
 }
 
 // Random shapes take their steps from the sound's number, so each sound has its own.
+// index is the source's place in the patch.
 inline uint64_t lfoSeed (int number, int index) { return hashOf ((uint64_t) number, 0x1f0, (uint64_t) index); }
 
 inline float lfoValue (const Lfo& lfo, int index, int number, double beat, double seconds)

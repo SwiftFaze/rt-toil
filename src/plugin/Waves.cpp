@@ -11,7 +11,7 @@ void SourceStrip::setDropping (bool isDropping)
 
 SourceStrip::SourceStrip (Processor& p) : processor (p)
 {
-    setTooltip ("What comes out, coloured by the block changing it most. The lanes show each block, the ticks each new sound.");
+    setTooltip ("What comes out, coloured by the module changing it most. The lanes show each module in the chain, the ticks each new sound.");
 }
 
 void SourceStrip::paint (juce::Graphics& g)
@@ -21,10 +21,10 @@ void SourceStrip::paint (juce::Graphics& g)
     const auto width = (float) area.getWidth();
     g.fillAll (p.sunk);
 
-    constexpr int laneHeight = 3, laneGap = 1, overviewHeight = 12;
+    constexpr int laneHeight = 2, laneGap = 1, overviewHeight = 12;
     const auto* sample = processor.usesSample() ? processor.sample() : nullptr;
     auto waveArea = area.reduced (0, 4);
-    const auto lanes = waveArea.removeFromBottom (numBlocks * (laneHeight + laneGap));
+    const auto lanes = waveArea.removeFromBottom (maxModules * (laneHeight + laneGap));
     if (sample != nullptr)
         waveArea.removeFromTop (overviewHeight);
     const auto centre = (float) waveArea.getCentreY(), reach = (float) waveArea.getHeight() * 0.48f;
@@ -41,13 +41,14 @@ void SourceStrip::paint (juce::Graphics& g)
         if (column.mark >= 0)
             marks.push_back ({ right, column.mark });
 
-        // The colour of the block changing the sound most, stronger the more it does.
+        // The colour of the module changing the sound most, stronger the more it does.
         size_t strongest = 0;
         for (size_t b = 1; b < column.acting.size(); ++b)
-            if (column.acting[b] > column.acting[strongest])
+            if (column.kind[b] >= 0 && column.acting[b] > column.acting[strongest])
                 strongest = b;
-        const auto strength = column.acting[strongest];
-        const auto colour = strength < 0.05f ? p.dim : p.dim.interpolatedWith (p.block[strongest], juce::jmin (1.0f, 0.35f + strength));
+        const auto strength = column.kind[strongest] >= 0 ? column.acting[strongest] : 0.0f;
+        const auto colour = strength < 0.05f ? p.dim
+                          : p.dim.interpolatedWith (p.block[(size_t) column.kind[strongest]], juce::jmin (1.0f, 0.35f + strength));
 
         const auto bar = [&] (float level, juce::Colour c)
         {
@@ -59,9 +60,9 @@ void SourceStrip::paint (juce::Graphics& g)
         bar (column.in * 0.4f, p.sunk.withAlpha (0.6f)); // the input, inside what came out
 
         for (size_t b = 0; b < column.acting.size(); ++b)
-            if (column.acting[b] > 0.04f)
+            if (column.kind[b] >= 0 && column.acting[b] > 0.04f)
             {
-                g.setColour (p.block[b].withAlpha (juce::jmin (1.0f, 0.3f + column.acting[b])));
+                g.setColour (p.block[(size_t) column.kind[b]].withAlpha (juce::jmin (1.0f, 0.3f + column.acting[b])));
                 g.fillRect (left, (float) (lanes.getY() + (int) b * (laneHeight + laneGap)), right - left + 0.4f, (float) laneHeight);
             }
     }

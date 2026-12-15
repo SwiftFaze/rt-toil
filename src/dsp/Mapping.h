@@ -62,6 +62,29 @@ inline float metalNote (float note) { return 24.0f + std::round (note * 60.0f); 
 inline float metalRingSeconds (float ring) { return expLerp (0.03f, 5.0f, ring); }
 inline float metalFmDepth (float fm) { return fm < 0.02f ? 0.0f : fm * fm; }
 
+//== VCA
+inline float vcaGain (float volume) { return volume < 0.005f ? 0.0f : (volume / 0.8f) * (volume / 0.8f); } // 0.8 is unity
+
+//== Distortion
+enum class DistMode { HardClip, Soft, Fold, Jfet, Bright, Ease, Crush, Acid, Sines, Stairs, Ripple };
+inline constexpr int numDistModes = 11;
+inline constexpr std::array<const char*, numDistModes> distModeNames {
+    "Hard clip", "Soft", "Fold", "JFET", "Bright", "Ease", "Crush", "Acid", "Sines", "Stairs", "Ripple" };
+inline DistMode distMode (float mode) { return (DistMode) std::clamp ((int) (mode * (float) numDistModes), 0, numDistModes - 1); }
+inline float distDriveDb (float drive) { return lerp (0.0f, 36.0f, drive); }
+
+//== Delay
+inline float delaySeconds (float time) { return expLerp (0.001f, 2.0f, time); }
+inline constexpr int numDelayDivisions = 10;
+inline int delayTaps (float taps) { return 1 + std::clamp ((int) (taps * 5.0f), 0, 4); }
+inline float delayFeedback (float feedback) { return feedback; }
+
+//== Slow
+inline float slowSpeed (float speed) { return expLerp (1.0f, 0.25f, speed); }
+inline constexpr std::array<double, 5> slowLengthBeats { 1.0, 2.0, 4.0, 8.0, 16.0 };
+inline constexpr std::array<const char*, 5> slowLengthNames { "1 beat", "2 beats", "1 bar", "2 bars", "4 bars" };
+inline int slowLength (float length) { return std::clamp ((int) (length * 5.0f), 0, 4); }
+
 //== LFOs
 inline float lfoHz (float rate) { return expLerp (0.05f, 30.0f, rate); }
 inline constexpr int numDivisions = 12;
@@ -70,6 +93,8 @@ inline constexpr std::array<double, numDivisions> divisionBeats {
 inline constexpr std::array<const char*, numDivisions> divisionNames {
     "4 bars", "2 bars", "1 bar", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" };
 inline int lfoDivision (float rate) { return std::clamp ((int) (rate * (float) numDivisions), 0, numDivisions - 1); }
+// Synced delays run from a bar down to a 1/64, the shorter end of the LFO list.
+inline int delayDivision (float time) { return numDivisions - 1 - std::clamp ((int) (time * (float) numDelayDivisions), 0, numDelayDivisions - 1); }
 inline float envelopeAttackSeconds (float attack) { return attack < 0.02f ? 0.0f : expLerp (0.001f, 0.25f, attack); }
 inline float envelopeReleaseSeconds (float release) { return expLerp (0.02f, 2.0f, release); }
 inline float gateDecibels (float threshold) { return 20.0f * std::log10 (std::max (threshold, 1.0e-4f)); }

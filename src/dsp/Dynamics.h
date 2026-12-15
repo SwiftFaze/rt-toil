@@ -17,8 +17,8 @@ public:
     Frame process (Frame wet, Frame reference);
 
 private:
-    float coeff = 0.001f, gainCoeff = 0.001f;
-    float wetPower = 0.0f, referencePower = 0.0f, gain = 1.0f;
+    float coeff = 0.001f, gainCoeff = 0.001f, loudestFall = 0.999f;
+    float wetPower = 0.0f, referencePower = 0.0f, referenceLoudest = 0.0f, gain = 1.0f;
 };
 
 // Three-band upward and downward compression in the style of OTT.

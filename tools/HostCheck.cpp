@@ -214,7 +214,7 @@ void checkHosted (const juce::File& pluginFile, const juce::AudioBuffer<float>& 
     render (*plugin, dry);
     check (largestDifference (render (*plugin, dry).audio, dry) > 0.1f, "Mix at full is not");
 
-    parameter (*plugin, "Cuts Length")->setValue (0.83f);
+    parameter (*plugin, "Keep hits")->setValue (0.83f);
     render (*plugin, dry);
     juce::MemoryBlock saved;
     plugin->getStateInformation (saved);
@@ -252,24 +252,30 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
     processor.goForward();
     check (! sameSound (before, last) && sameSound (processor.shownPatch(), last), "back and forward step through the rolls");
 
-    processor.setLocked (0, true);
+    processor.setModuleLocked (0, true);
     processor.roll();
     const auto kept = processor.shownPatch();
-    auto same = true;
-    for (size_t k = 0; k < 5; ++k)
-        same = same && std::abs (kept.value[k] - last.value[k]) < 1.0e-5f;
-    check (same, "a locked block survives Random");
-    processor.setLocked (0, false);
+    check (sameModule (kept.module (0), last.module (0)) && sameShape (kept, last), "a locked module survives Random, and so does the chain");
+    processor.setModuleLocked (0, false);
 
-    processor.setLfoLocked (1, true);
-    const auto lfoBefore = processor.shownPatch().lfo;
+    processor.setChainLocked (true);
     processor.roll();
-    const auto rolledLfos = processor.shownPatch();
-    processor.rollOneLfo (3);
+    check (sameShape (processor.shownPatch(), kept) && ! sameSound (processor.shownPatch(), kept),
+           "with the chain locked, Random keeps the modules and changes their settings");
+    processor.setChainLocked (false);
+
+    processor.setSourceLocked (1, true);
+    const auto sourcesBefore = processor.shownPatch();
+    processor.roll();
+    const auto rolledSources = processor.shownPatch();
+    processor.rollOneSource (3);
     const auto diced = processor.shownPatch();
-    check (rolledLfos.lfo[1] == lfoBefore[1] && diced.lfo[3] != rolledLfos.lfo[3] && diced.lfo[0] == rolledLfos.lfo[0]
-           && diced.value == rolledLfos.value, "a locked LFO survives Random, and an LFO's dice change only that LFO");
-    processor.setLfoLocked (1, false);
+    auto onlyThree = diced.source (3) != rolledSources.source (3) && diced.source (0) == rolledSources.source (0) && sameShape (diced, rolledSources);
+    for (int i = 0; i < diced.count; ++i)
+        onlyThree = onlyThree && sameModule (diced.module (i), rolledSources.module (i));
+    check (rolledSources.source (1) == sourcesBefore.source (1) && onlyThree,
+           "a locked LFO survives Random, and an LFO's dice change only that LFO");
+    processor.setSourceLocked (1, false);
 
     processor.library.toggleFavourite (kept);
     check (processor.library.isFavourite (kept) && processor.library.favourites().size() == 1, "a favourite is saved");
@@ -300,66 +306,144 @@ void checkAutomation (Processor& processor, const juce::AudioBuffer<float>& dry)
 
     const auto rolled = processor.shownPatch();
     processor.keepRoll();
-    check (processor.shownPatch().value == rolled.value && ! processor.isShowingAutomatedRoll(), "touching a knob keeps the automated roll");
+    check (sameSound (processor.shownPatch(), rolled) && ! processor.isShowingAutomatedRoll(), "touching a knob keeps the automated roll");
     render (processor, dry);
+}
+
+void checkEditing (Processor& processor, const juce::AudioBuffer<float>& dry)
+{
+    processor.recall (Patch {});
+    processor.addModule (Block::Distortion);
+    processor.addModule (Block::Delay);
+    processor.addModule (Block::Delay);
+    auto p = processor.shownPatch();
+    check (p.count == 4 && p.module (1).type == Block::Distortion && p.module (3).type == Block::Delay,
+           "modules can be added, the same kind twice too");
+    render (processor, dry);
+
+    processor.setModuleLocked (1, true);
+    processor.moveModule (1, 3);
+    p = processor.shownPatch();
+    check (p.module (3).type == Block::Distortion && p.module (1).type == Block::Delay && processor.locks().module[3] && ! processor.locks().module[1],
+           "a module can be moved, and its lock goes with it");
+    processor.removeModule (0);
+    p = processor.shownPatch();
+    check (p.count == 3 && p.module (0).type == Block::Delay && p.module (2).type == Block::Distortion && processor.locks().module[2],
+           "and taken out, the ones after it closing up");
+    processor.setModuleLocked (2, false);
+    for (int i = 0; i < 6; ++i)
+        processor.addModule (Block::Vca);
+    check (processor.shownPatch().count == maxModules && ! processor.addModule (Block::Slow), "the chain stops at eight");
+
+    processor.setKnob (0, Knob::DelayFeedback, 0.9f);
+    processor.setModuleSwitch (0, 1, true);
+    check (processor.addSource (SourceKind::Envelope) && processor.shownPatch().sourceCount == 6, "an envelope can be added");
+    processor.setMover (0, Knob::DelayTime, moverOf (5), 0.5f);
+    processor.setMover (0, Knob::DelayWet, moverOf (2), 0.3f);
+    processor.setMovement (Global::Mix, { moverOf (5), 0.4f });
+    processor.removeSource (2);
+    p = processor.shownPatch();
+    const auto& delay = p.module (0);
+    check (p.sourceCount == 5 && delay.mover[(size_t) Knob::DelayWet] == Mover::None
+           && delay.mover[(size_t) Knob::DelayTime] == moverOf (4) && processor.movement (Global::Mix).mover == moverOf (4)
+           && p.source (4).kind == SourceKind::Envelope,
+           "taking out an LFO stills what it moved, and the ones after it keep their knobs");
+    check (std::abs (delay.value[(size_t) Knob::DelayFeedback] - 0.9f) < 1.0e-6f && delay.switches[1], "knobs and switches are set");
+    const auto played = render (processor, dry).audio;
+    check (isFinite (played), "a full chain of eight plays");
+    processor.setMovement (Global::Mix, {});
 }
 
 void checkSaving (Processor& processor, const juce::File& scratch)
 {
     juce::MemoryBlock saved;
-    processor.setLocked (3, true);
-    processor.setLfoLocked (numLfos, true);
-    auto lfo = processor.shownPatch().lfo[2];
-    lfo.shape = LfoShape::SampleHold;
-    lfo.rate = 0.37f;
-    lfo.sync = ! lfo.sync;
-    lfo.on = false;
-    processor.setLfo (2, lfo);
-    auto envelope = processor.shownPatch().envelope;
-    envelope.threshold = 0.42f;
-    envelope.on = false;
-    processor.setEnvelope (envelope);
-    processor.setMovement (Global::Mix, { Mover::Lfo3, 0.6f });
+    processor.setModuleLocked (3, true);
+    processor.setSourceLocked (4, true);
+    processor.setChainLocked (true);
+    auto lfo = processor.shownPatch().source (2);
+    lfo.lfo.shape = LfoShape::SampleHold;
+    lfo.lfo.rate = 0.37f;
+    lfo.lfo.sync = ! lfo.lfo.sync;
+    lfo.lfo.on = false;
+    processor.setSource (2, lfo);
+    auto envelope = processor.shownPatch().source (4);
+    envelope.envelope.threshold = 0.42f;
+    envelope.envelope.on = false;
+    processor.setSource (4, envelope);
+    processor.setMovement (Global::Mix, { moverOf (2), 0.6f });
     processor.getStateInformation (saved);
     Processor reopened (scratch);
     reopened.setStateInformation (saved.getData(), (int) saved.getSize());
     runMessages (50);
     const auto a = processor.shownPatch(), b = reopened.shownPatch();
-    auto close = a.order == b.order && a.on == b.on && a.mover == b.mover && a.number == b.number;
-    for (size_t k = 0; k < (size_t) numKnobs; ++k)
-        close = close && std::abs (a.value[k] - b.value[k]) < 1.0e-4f && std::abs (a.amount[k] - b.amount[k]) < 1.0e-4f;
-    close = close && a.lfo == b.lfo && a.envelope == b.envelope && ! b.lfo[2].on && ! b.envelope.on;
+    auto close = sameShape (a, b) && a.number == b.number && a.sourceCount == b.sourceCount;
+    for (int i = 0; i < a.count; ++i)
+    {
+        const auto& x = a.module (i);
+        const auto& y = b.module (i);
+        close = close && x.on == y.on && x.switches == y.switches;
+        for (int k = x.firstKnob(); k < x.firstKnob() + x.knobCount(); ++k)
+            close = close && x.mover[(size_t) k] == y.mover[(size_t) k] && std::abs (x.value[(size_t) k] - y.value[(size_t) k]) < 1.0e-4f
+                          && std::abs (x.amount[(size_t) k] - y.amount[(size_t) k]) < 1.0e-4f;
+    }
+    for (int i = 0; i < a.sourceCount; ++i)
+        close = close && a.source (i) == b.source (i);
+    close = close && ! b.source (2).isOn() && ! b.source (4).isOn();
     const auto mixMoved = reopened.movement (Global::Mix);
-    close = close && mixMoved.mover == Mover::Lfo3 && std::abs (mixMoved.amount - 0.6f) < 1.0e-5f;
-    check (close && reopened.locks().block[3] && reopened.locks().lfo[numLfos],
-           "a project brings back the order, movers, LFOs, envelope, what moves Mix, and locks too");
-    processor.setLocked (3, false);
-    processor.setLfoLocked (numLfos, false);
+    close = close && mixMoved.mover == moverOf (2) && std::abs (mixMoved.amount - 0.6f) < 1.0e-5f;
+    const auto locks = reopened.locks();
+    check (close && locks.module[3] && locks.source[4] && locks.chain,
+           "a project brings back the chain, knobs, switches, movers, sources, what moves Mix, and locks too");
+    processor.setModuleLocked (3, false);
+    processor.setSourceLocked (4, false);
+    processor.setChainLocked (false);
     processor.setMovement (Global::Mix, {});
-    lfo.on = true;
-    processor.setLfo (2, lfo);
-    envelope.on = true;
-    processor.setEnvelope (envelope);
+    lfo.lfo.on = true;
+    processor.setSource (2, lfo);
+    envelope.envelope.on = true;
+    processor.setSource (4, envelope);
 
     // From before the envelope had a gate and the random shapes had their real names.
     const auto levelEra = juce::parseXML (R"(<Patch number="3" order="0"><Knob id="cut_length" value="0.5" mover="Level" amount="0.4"/>
         <Lfo index="0" shape="Drift" rate="0.3"/><Lfo index="1" shape="Steps" rate="0.6"/><Level attack="0.2" release="0.5"/></Patch>)");
     const auto fromLevel = patchFromXml (*levelEra);
-    check (fromLevel.mover[(size_t) Knob::CutLength] == Mover::Envelope && fromLevel.lfo[0].shape == LfoShape::SmoothRandom
-           && fromLevel.lfo[1].shape == LfoShape::SampleHold && std::abs (fromLevel.envelope.attack - 0.2f) < 1.0e-5f
-           && fromLevel.envelope.threshold == 0.0f && fromLevel.envelope.on && fromLevel.lfo[0].on,
+    check (fromLevel.module (0).mover[(size_t) Knob::CutLength] == moverOf (4) && fromLevel.source (0).lfo.shape == LfoShape::SmoothRandom
+           && fromLevel.source (1).lfo.shape == LfoShape::SampleHold && std::abs (fromLevel.source (4).envelope.attack - 0.2f) < 1.0e-5f
+           && fromLevel.source (4).envelope.threshold == 0.0f && fromLevel.source (4).isOn() && fromLevel.source (0).isOn(),
            "sounds saved with Level load with it as the envelope, gate open");
 
-    // Saved before Speed became Length and before the LFOs could be set.
-    const auto old = juce::parseXML (R"(<Patch number="12" order="0" sync="0" cuts_on="1">
+    // Saved before Speed became Length and before the LFOs could be set. Order 119 is
+    // the five blocks backwards.
+    const auto old = juce::parseXML (R"(<Patch number="12" order="119" sync="1" cuts_on="1" metal_on="1" grains_on="0">
         <Knob id="cut_speed" value="0.2" mover="Wander" amount="0.5"/>
         <Knob id="bend_block" value="0.9" mover="Jump" amount="0.3"/></Patch>)");
     const auto upgraded = patchFromXml (*old);
-    check (std::abs (upgraded.value[(size_t) Knob::CutLength] - 0.8f) < 1.0e-5f
-           && std::abs (upgraded.value[(size_t) Knob::BendBlock] - 0.1f) < 1.0e-5f
-           && upgraded.mover[(size_t) Knob::CutLength] == Mover::Lfo1 && upgraded.mover[(size_t) Knob::BendBlock] == Mover::Lfo2,
-           "sounds saved by the first version load the same, with Speed turned into Length");
+    const auto& cuts = upgraded.module (4);
+    const auto& bend = upgraded.module (3);
+    check (upgraded.count == 5 && upgraded.module (0).type == Block::Metal && cuts.type == Block::Cuts && bend.type == Block::Databend
+           && upgraded.module (0).on && cuts.on && ! upgraded.module (2).on && cuts.switches[0]
+           && std::abs (cuts.value[(size_t) Knob::CutLength] - 0.8f) < 1.0e-5f
+           && std::abs (bend.value[(size_t) Knob::BendBlock] - 0.1f) < 1.0e-5f
+           && cuts.mover[(size_t) Knob::CutLength] == moverOf (0) && bend.mover[(size_t) Knob::BendBlock] == moverOf (1),
+           "sounds saved before the chain load as the five blocks, in their order, with Speed turned into Length");
     check (sameSound (patchFromXml (*toXml (b)), b), "a sound survives being saved as a favourite");
+
+    // A whole project from before the chain: its block locks follow the blocks.
+    juce::XmlElement project ("RtToilProject");
+    project.setAttribute ("locks", (1 << 4) | (1 << 9)); // Metal, and the envelope
+    project.addChildElement (juce::parseXML (R"(<Patch number="5" order="119" metal_on="1"/>)").release());
+    auto* movement = project.createNewChildElement ("Movement");
+    movement->setAttribute ("of", "mix");
+    movement->setAttribute ("mover", "LFO 2");
+    movement->setAttribute ("amount", 0.5);
+    juce::MemoryBlock oldProject;
+    juce::AudioProcessor::copyXmlToBinary (project, oldProject);
+    Processor older (scratch);
+    older.setStateInformation (oldProject.getData(), (int) oldProject.getSize());
+    runMessages (50);
+    check (older.shownPatch().count == 5 && older.locks().module[0] && older.locks().source[4] && ! older.locks().module[4]
+           && older.movement (Global::Mix).mover == moverOf (1),
+           "a project from before the chain keeps its locks and what moves Mix");
 }
 
 void checkSwitchesAndReset (Processor& processor)
@@ -392,7 +476,7 @@ void checkSamplesAndTakes (Processor& processor, const juce::File& scratch)
     writeWav (toneFile, tone, 44100.0);
 
     Patch off;
-    off.on.fill (false);
+    off.module (0).on = false;
     processor.recall (off);
     processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.0f);
     processor.loadSample (toneFile, true);
@@ -467,7 +551,7 @@ void checkTogether (const juce::File& scratch, const juce::AudioBuffer<float>& l
         switch (random.nextInt (12))
         {
             case 0: case 1: case 2: processor.roll(); break;
-            case 3: processor.rollOneBlock (random.nextInt (numBlocks)); break;
+            case 3: processor.rollOneModule (random.nextInt (processor.shownPatch().count)); break;
             case 4: processor.goBack(); break;
             case 5: processor.goForward(); break;
             case 6: processor.toggleRecording(); break;
@@ -475,7 +559,18 @@ void checkTogether (const juce::File& scratch, const juce::AudioBuffer<float>& l
             case 8: processor.setUsesSample (random.nextBool()); break;
             case 9: processor.playTake (0.0); break;
             case 10: processor.toggleCapture(); break;
-            case 11: processor.setMover (random.nextInt (numKnobs), lfoMover (random.nextInt (numLfos)), 1.0f); break;
+            case 11:
+            {
+                // The chain changes shape under the audio too.
+                const auto pick = random.nextInt (5);
+                const auto count = processor.shownPatch().count;
+                if (pick == 0) processor.addModule ((Block) random.nextInt (numBlockTypes));
+                else if (pick == 1 && count > 1) processor.removeModule (random.nextInt (count));
+                else if (pick == 2 && count > 1) processor.moveModule (random.nextInt (count), random.nextInt (count));
+                else if (pick == 3 && processor.shownPatch().sourceCount > 1) processor.removeSource (random.nextInt (processor.shownPatch().sourceCount));
+                else processor.addSource (random.nextBool() ? SourceKind::Lfo : SourceKind::Envelope);
+                break;
+            }
             default: break;
         }
         processor.seekSample (random.nextFloat());
@@ -536,22 +631,38 @@ int main (int argc, char* argv[])
         Processor processor (scratch);
         checkRolls (processor, dry, output);
         checkAutomation (processor, dry);
+        checkEditing (processor, dry);
         checkSaving (processor, scratch);
         checkSwitchesAndReset (processor);
 
         const std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
         processor.library.setLightTheme (false);
         dynamic_cast<Editor&> (*editor).panel.setLight (false);
+        processor.recall (Patch {}); // the four LFOs and the envelope again
         processor.roll();
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-dark.png"));
-        auto lastLfo = processor.shownPatch().lfo[numLfos - 1];
-        lastLfo.on = false; // to show what off looks like
-        processor.setLfo (numLfos - 1, lastLfo);
-        auto gated = processor.shownPatch().envelope;
-        gated.threshold = 0.4f;
-        processor.setEnvelope (gated);
-        processor.setMovement (Global::Mix, { Mover::Lfo1, 0.5f });
+
+        // Every kind of module, so the rack scrolls.
+        Patch all;
+        all.count = 0;
+        for (const auto type : { Block::Slow, Block::Cuts, Block::Distortion, Block::Delay, Block::Vca, Block::Metal, Block::Grains })
+            all.module (all.count++) = Module (type);
+        all.module (2).mover[(size_t) Knob::DistDrive] = moverOf (0);
+        all.module (2).amount[(size_t) Knob::DistDrive] = 0.5f;
+        all.module (3).switches = { true, true, false };
+        processor.recall (all);
+        render (processor, dry, {}, false);
+        screenshot (*editor, output.getChildFile ("ui-chain.png"));
+        processor.goBack();
+
+        auto lastLfo = processor.shownPatch().source (3);
+        lastLfo.lfo.on = false; // to show what off looks like
+        processor.setSource (3, lastLfo);
+        auto gated = processor.shownPatch().source (4);
+        gated.envelope.threshold = 0.4f;
+        processor.setSource (4, gated);
+        processor.setMovement (Global::Mix, { moverOf (0), 0.5f });
         dynamic_cast<Editor&> (*editor).panel.showLfoPage (true);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-lfos.png"));

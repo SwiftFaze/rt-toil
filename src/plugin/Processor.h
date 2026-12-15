@@ -36,8 +36,8 @@ public:
     //== The sound. Message thread.
     Patch shownPatch() const; // what is playing now, which automation may have rolled
     void roll();
-    void rollOneBlock (int block);
-    void rollOneLfo (int pane); // numLfos for the envelope
+    void rollOneModule (int slot);
+    void rollOneSource (int index);
     void reset(); // back to the starting sound. Back undoes it
     void goBack() { travel (-1); }
     void goForward() { travel (1); }
@@ -46,13 +46,25 @@ public:
     void recall (const Patch&); // adds it to the history
     bool isShowingAutomatedRoll() const { return overlayIsShown.load(); }
     void keepRoll(); // call before changing anything by hand, so an automated roll can be edited
-    void setOrder (const std::array<Block, numBlocks>&);
-    void setMover (int knob, Mover, float amount);
-    void setLfo (int lfo, const Lfo&);
-    void setEnvelope (const Envelope&);
+
+    // Editing the chain. Slots count from the left.
+    void setKnob (int slot, Knob, float value);
+    void setModuleOn (int slot, bool);
+    void setModuleSwitch (int slot, int which, bool);
+    void setMover (int slot, Knob, Mover, float amount);
+    bool addModule (Block); // false when the chain is full
+    void removeModule (int slot);
+    void moveModule (int from, int to);
+
+    // Editing the LFOs and envelopes.
+    void setSource (int index, const Source&);
+    bool addSource (SourceKind);
+    void removeSource (int index); // what it moved goes still
+
     Locks locks() const;
-    void setLocked (int block, bool);
-    void setLfoLocked (int pane, bool);
+    void setModuleLocked (int slot, bool);
+    void setSourceLocked (int index, bool);
+    void setChainLocked (bool);
 
     // Mix and Morph time can be moved too. That belongs to the project, not the sound,
     // so Random leaves it alone.
@@ -107,13 +119,12 @@ public:
 private:
     enum class Apply { WithMorph, Silently };
 
-    Patch parameterPatch() const;
+    Patch editedPatch() const;
+    void edit (const std::function<void (Patch&)>&);
     void apply (const Patch&, Apply);
     void remember (const Patch&);
     void travel (int steps);
     Patch findGoodRoll (const std::function<Patch (int)>& make);
-    void setParameter (const juce::String& name, float value);
-    void setHidden (const Patch&); // what isn't a host parameter
     void sampleReady (std::shared_ptr<LoadedSample>, bool play);
     void timerCallback() override;
 
@@ -128,19 +139,13 @@ private:
 
     juce::AudioProcessorValueTreeState state;
 
-    // The parts of a patch that aren't host parameters.
-    std::atomic<int> number { 0 }, order { 0 };
-    std::array<std::atomic<int>, numKnobs> movers {};
-    std::array<std::atomic<float>, numKnobs> amounts {};
-    struct LfoState
-    {
-        std::atomic<int> shape { 0 };
-        std::atomic<float> rate { 0.5f }, smooth { 0.0f }, phase { 0.0f };
-        std::atomic<bool> sync { false }, on { true };
-    };
-    std::array<LfoState, numLfos> lfos;
-    std::atomic<float> envelopeAttack { 0.0f }, envelopeRelease { 0.0f }, envelopeThreshold { 0.0f };
-    std::atomic<bool> envelopeOn { true };
+    // The sound as last set by hand or by a roll the user kept. The audio thread gets a
+    // copy through incoming.
+    mutable juce::SpinLock editedLock;
+    Patch edited;
+
+    // Bits 0-7 lock modules by slot, 8-15 sources, 16 the chain.
+    static constexpr int sourceLockShift = maxModules, chainLockBit = 1 << (maxModules + maxSources);
     std::atomic<int> lockBits { 0 };
     struct MovementState
     {
@@ -149,8 +154,6 @@ private:
     };
     std::array<MovementState, 2> movements; // by Global
 
-    std::array<std::atomic<float>*, numKnobs> knobValues {};
-    std::array<std::atomic<float>*, numBlocks> blockValues {};
     std::atomic<float>* mixValue = nullptr;
     std::atomic<float>* outputValue = nullptr;
     std::atomic<float>* ottValue = nullptr;
@@ -161,7 +164,6 @@ private:
     std::atomic<float>* morphValue = nullptr;
     std::atomic<float>* morphTimeValue = nullptr;
     juce::RangedAudioParameter* morphTimeParameter = nullptr;
-    std::atomic<float>* syncValue = nullptr;
 
     // A roll changes many parameters. The audio thread gets the whole patch here first,
     // and leaves the parameters alone until they have all arrived.
@@ -173,7 +175,6 @@ private:
     };
     juce::SpinLock incomingLock;
     Incoming incoming;
-    std::atomic<bool> writing { false };
 
     // Audio thread only.
     Engine engine;

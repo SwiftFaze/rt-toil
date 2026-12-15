@@ -12,7 +12,7 @@ namespace toil
 struct Palette
 {
     juce::Colour ground, raised, sunk, line, lineStrong, text, dim, faint, red, cyan, stripe;
-    std::array<juce::Colour, 5> block; // Cuts, Databend, Grains, Spectral, Metal
+    std::array<juce::Colour, 9> block; // by Block: Cuts, Databend, Grains, Spectral, Metal, VCA, Distortion, Delay, Slow
     static Palette dark();
     static Palette light();
 };
@@ -23,7 +23,7 @@ enum class Face { Display, Text, Mono };
 juce::Font font (Face, float height, float spacing = 0.0f);
 inline juce::Font labelFont() { return font (Face::Mono, 11.0f, 0.06f); } // always set in capitals
 
-enum class Icon { Dice, Locked, Unlocked, Back, Forward, Star, StarFilled, List, Play, Stop, Folder, Plus, Reset };
+enum class Icon { Dice, Locked, Unlocked, Back, Forward, Star, StarFilled, List, Play, Stop, Folder, Plus, Reset, Cross };
 void drawIcon (juce::Graphics&, Icon, juce::Rectangle<float>, juce::Colour);
 
 class Look : public juce::LookAndFeel_V4

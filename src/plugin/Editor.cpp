@@ -11,6 +11,7 @@ constexpr int blocksTop = headHeight + stripHeight + 12;
 constexpr int globalsTop = blocksTop + BlockPane::height + 12, globalsHeight = 84;
 constexpr int deckHeight = 92;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
+constexpr int rackWidth = contentWidth - ottWidth - gap, scrollBar = 6;
 
 // Faint print grain, so the flat areas don't look like a screen.
 juce::Image makeGrain()
@@ -26,9 +27,9 @@ juce::Image makeGrain()
 juce::String describe (const Patch& patch)
 {
     juce::StringArray names;
-    for (const auto block : patch.order)
-        if (patch.isOn (block))
-            names.add (blockInfo[(size_t) block].name);
+    for (int i = 0; i < patch.count; ++i)
+        if (patch.module (i).on)
+            names.add (infoOf (patch.module (i).type).name);
     return catalogueNumber (patch.number) + "   " + names.joinIntoString (", ");
 }
 }
@@ -156,7 +157,7 @@ Panel::Panel (Processor& p)
       morph (morphNames, "Morph"),
       record ("Rec", "Record what comes out"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Takes folder"),
-      wave (p), dragTile (wave)
+      wave (p), dragTile (wave), addTile (p), addSourceTile (p)
 {
     setLookAndFeel (&look);
     setWantsKeyboardFocus (true);
@@ -212,16 +213,19 @@ Panel::Panel (Processor& p)
     };
     folder.onClick = [this] { showTakesMenu(); };
 
-    for (int b = 0; b < numBlocks; ++b)
+    for (auto* viewport : { &rack, &lfoRack })
     {
-        auto& pane = *panes.emplace_back (std::make_unique<BlockPane> (p, b));
-        pane.onLift = [this] (BlockPane& lift, int x) { liftBlock (lift, x); };
-        pane.onDrop = [this] { dropBlock(); };
-        addAndMakeVisible (pane);
+        viewport->setScrollBarsShown (false, true);
+        viewport->setScrollBarThickness (scrollBar);
+        viewport->setSingleStepSizes (24, 24);
     }
-    for (int i = 0; i <= numLfos; ++i)
-        addChildComponent (*lfoPanes.emplace_back (std::make_unique<LfoPane> (p, i)));
-    page.setTooltip ("The blocks, or the LFOs that move their knobs (L)");
+    rack.setViewedComponent (&rackHolder, false);
+    lfoRack.setViewedComponent (&lfoHolder, false);
+    rackHolder.addAndMakeVisible (addTile);
+    lfoHolder.addAndMakeVisible (addSourceTile);
+    addAndMakeVisible (rack);
+    addChildComponent (lfoRack);
+    page.setTooltip ("The modules, or the LFOs and envelopes that move their knobs (L)");
     page.onPick = [this] (int picked) { showLfoPage (picked == 1); };
     ottSwitch.onClick = [this] { setSwitch (processor, id::ottOn, ! ottSwitch.on); };
     mixChip.setTitle ("Mix movement");
@@ -261,12 +265,19 @@ void Panel::refresh()
         shown = patch;
         shownIsFavourite = processor.library.isFavourite (shown);
     }
+    rebuildPanes (patch);
     if (lfoPage)
+    {
         for (auto& pane : lfoPanes)
             pane->refresh (patch, movers);
+        addSourceTile.refresh (patch);
+    }
     else
+    {
         for (auto& pane : panes)
-            pane->refresh (patch, movers, processor.isShowingAutomatedRoll());
+            pane->refresh (patch, movers);
+        addTile.refresh (patch);
+    }
     const auto ottOn = processor.parameters().getRawParameterValue (id::ottOn)->load() > 0.5f;
     if (ottOn != ottSwitch.on)
     {
@@ -274,13 +285,9 @@ void Panel::refresh()
         ottSwitch.repaint();
     }
     ott.dial.setAlpha (ottOn ? 1.0f : 0.45f);
-    showMovement (mix, mixChip, Global::Mix, movers);
-    showMovement (morphTime, morphTimeChip, Global::MorphTime, movers);
-    if (lifted == nullptr && order != patch.order)
-    {
-        order = patch.order;
-        layOutBlocks();
-    }
+    const auto names = moverChoices (patch);
+    showMovement (mix, mixChip, Global::Mix, movers, names);
+    showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
 
     back.setEnabled (processor.canGoBack());
     forward.setEnabled (processor.canGoForward());
@@ -309,13 +316,52 @@ void Panel::refresh()
     repaint (contentLeft, height - deckHeight, 200, deckHeight); // the clock
 }
 
-void Panel::showMovement (GlobalDial& global, MoverChip& chip, Global which, const Movers::Sources& movers)
+void Panel::showMovement (GlobalDial& global, MoverChip& chip, Global which, const Movers::Sources& movers,
+                          const juce::StringArray& names)
 {
     const auto m = processor.movement (which);
     const auto where = (float) global.dial.valueToProportionOfLength (global.dial.getValue());
-    global.dial.setMotion (knobSpan (where, m.mover, m.amount), movedValue (where, m.mover, m.amount, movers),
-                           m.mover != Mover::None && m.amount > 0.0f);
+    global.dial.setMotion (knobSpan (where, m.mover, m.amount, movers.unipolar[(size_t) m.mover]),
+                           movedValue (where, m.mover, m.amount, movers), m.mover != Mover::None && m.amount > 0.0f);
+    chip.setNames (names);
     chip.set (m.mover, m.amount);
+}
+
+// New panes whenever a module or source is added, taken out or moved to where another
+// kind was. Never while one is being dragged.
+void Panel::rebuildPanes (const Patch& patch)
+{
+    if (lifted != nullptr)
+        return;
+    std::vector<int> chain, sources;
+    for (int i = 0; i < patch.count; ++i)
+        chain.push_back ((int) patch.module (i).type);
+    for (int i = 0; i < patch.sourceCount; ++i)
+        sources.push_back ((int) patch.source (i).kind);
+
+    if (chain != chainShape)
+    {
+        chainShape = chain;
+        panes.clear();
+        screenOrder.clear();
+        for (int i = 0; i < patch.count; ++i)
+        {
+            auto& pane = *panes.emplace_back (std::make_unique<BlockPane> (processor, i, patch.module (i).type));
+            pane.onLift = [this] (BlockPane& lift, int x) { liftBlock (lift, x); };
+            pane.onDrop = [this] { dropBlock(); };
+            rackHolder.addAndMakeVisible (pane);
+            screenOrder.push_back ((size_t) i);
+        }
+        layOutBlocks();
+    }
+    if (sources != sourceShape)
+    {
+        sourceShape = sources;
+        lfoPanes.clear();
+        for (int i = 0; i < patch.sourceCount; ++i)
+            lfoHolder.addAndMakeVisible (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
+        layOutBlocks();
+    }
 }
 
 //==============================================================================
@@ -368,26 +414,34 @@ void Panel::paint (juce::Graphics& g)
 
 void Panel::layOutBlocks()
 {
-    constexpr auto paneWidth = (contentWidth - ottWidth - numBlocks * gap) / numBlocks;
-    for (size_t slot = 0; slot < order.size(); ++slot)
+    int x = 0;
+    for (const auto i : screenOrder)
     {
-        auto& pane = *panes[(size_t) order[slot]];
+        auto& pane = *panes[i];
+        const auto w = BlockPane::widthFor (pane.type());
         if (&pane != lifted)
-            pane.setBounds (contentLeft + (int) slot * (paneWidth + gap), blocksTop, paneWidth, BlockPane::height);
+            pane.setBounds (x, 0, w, BlockPane::height);
+        x += w + gap;
     }
-    static_assert (numLfos + 1 == numBlocks, "the LFO page uses the same slots as the blocks");
-    for (size_t slot = 0; slot < lfoPanes.size(); ++slot)
-        lfoPanes[slot]->setBounds (contentLeft + (int) slot * (paneWidth + gap), blocksTop, paneWidth, BlockPane::height);
+    addTile.setBounds (x, 0, AddTile::width, BlockPane::height);
+    rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), BlockPane::height);
+
+    x = 0;
+    for (auto& pane : lfoPanes)
+    {
+        pane->setBounds (x, 0, LfoPane::width, BlockPane::height);
+        x += LfoPane::width + gap;
+    }
+    addSourceTile.setBounds (x, 0, AddSourceTile::width, BlockPane::height);
+    lfoHolder.setSize (juce::jmax (lfoRack.getWidth(), x + AddSourceTile::width), BlockPane::height);
 }
 
 void Panel::showLfoPage (bool show)
 {
     lfoPage = show;
     page.setSelected (show ? 1 : 0);
-    for (auto& pane : panes)
-        pane->setVisible (! show);
-    for (auto& pane : lfoPanes)
-        pane->setVisible (show);
+    rack.setVisible (! show);
+    lfoRack.setVisible (show);
     // The LFO page has no use for the controls that only matter to Random and morphing.
     for (auto* c : std::initializer_list<juce::Component*> { &ottSwitch, &ott.dial, &range.dial, &morph, &morphTime.dial,
                                                              &morphTimeChip, &keepHits.dial })
@@ -400,24 +454,46 @@ void Panel::liftBlock (BlockPane& pane, int x)
 {
     lifted = &pane;
     pane.toFront (false);
-    pane.setTopLeftPosition (juce::jlimit (contentLeft, contentLeft + contentWidth - pane.getWidth(), x), blocksTop);
+    const auto w = pane.getWidth();
+    pane.setTopLeftPosition (juce::jlimit (0, rackHolder.getWidth() - w, x), 0);
 
-    // The others make room as it passes over them.
-    const auto slot = (size_t) juce::jlimit (0, numBlocks - 1, (pane.getBounds().getCentreX() - contentLeft) / (pane.getWidth() + gap));
-    const auto from = std::find (order.begin(), order.end(), (Block) pane.block());
-    const auto to = order.begin() + (std::ptrdiff_t) slot;
-    if (from < to)
-        std::rotate (from, from + 1, to + 1);
-    else if (to < from)
-        std::rotate (to, from, from + 1);
+    // The others make room as it passes over them: it goes before the first whose middle
+    // it hasn't reached.
+    const auto centre = pane.getBounds().getCentreX();
+    std::vector<size_t> others;
+    for (const auto i : screenOrder)
+        if (panes[i].get() != &pane)
+            others.push_back (i);
+    size_t at = 0;
+    int left = 0;
+    for (; at < others.size(); ++at)
+    {
+        const auto ow = BlockPane::widthFor (panes[others[at]]->type());
+        if (centre < left + ow / 2)
+            break;
+        left += ow + gap;
+    }
+    others.insert (others.begin() + (std::ptrdiff_t) at, (size_t) pane.slot());
+    screenOrder = others;
     layOutBlocks();
+
+    // Near either end, the rack scrolls along.
+    const auto inView = rack.getLocalPoint (&rackHolder, pane.getBounds().getCentre());
+    rack.autoScroll (inView.x < w / 2 ? 0 : inView.x > rack.getWidth() - w / 2 ? rack.getWidth() : inView.x, inView.y, 20, 12);
 }
 
 void Panel::dropBlock()
 {
+    if (lifted == nullptr)
+        return;
+    const auto from = lifted->slot();
+    const auto to = (int) (std::find (screenOrder.begin(), screenOrder.end(), (size_t) from) - screenOrder.begin());
     lifted = nullptr;
-    processor.setOrder (order);
+    for (size_t i = 0; i < screenOrder.size(); ++i)
+        screenOrder[i] = i; // panes stay with their slots, and the slots change places
     layOutBlocks();
+    processor.moveModule (from, to);
+    chainShape.clear(); // rebuilt with the new order on the next refresh
     repaint();
 }
 
@@ -441,6 +517,8 @@ void Panel::resized()
     load.setBounds (x + 308, buttonTop, 76, buttonSize);
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
+    rack.setBounds (contentLeft, blocksTop, rackWidth, BlockPane::height + scrollBar + 2);
+    lfoRack.setBounds (contentLeft, blocksTop, contentWidth, BlockPane::height + scrollBar + 2);
     layOutBlocks();
     ottSwitch.setBounds (contentLeft + contentWidth - ottWidth + 1, blocksTop + 1, ottWidth - 2, BlockPane::barHeight - 1);
     ott.dial.setBounds (contentLeft + contentWidth - ottWidth + 2, blocksTop + BlockPane::barHeight + 4, ottWidth - 4, 84);

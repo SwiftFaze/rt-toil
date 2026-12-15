@@ -7,28 +7,30 @@ namespace toil
 
 inline constexpr int numRolls = 10000;
 
-inline constexpr int numLfoPanes = numLfos + 1; // the four LFOs, then the envelope
-
 // What Random has to leave alone.
 struct Locks
 {
-    std::array<bool, numBlocks> block {};
-    std::array<bool, numLfoPanes> lfo {};
+    std::array<bool, maxModules> module {}; // by slot
+    bool chain = false; // keeps the modules as they are, and only rolls their settings
+    std::array<bool, maxSources> source {};
 };
 
 // Makes the sound with the given catalogue number. Each number starts from one of a
-// set of hand-tuned recipes and varies it, so rolls sound designed and not just random.
+// set of hand-tuned recipes, builds a chain of two to five modules from it and varies
+// it, so rolls sound designed and not just random. The sources (LFOs and envelopes)
+// stay the ones base has; only their settings are rolled.
 //
 // range 1 gives the numbered sound itself. Lower values move base only part of the way
-// towards it, which makes variations on base. Locked blocks and LFOs come through
-// untouched. Never allocates, so the audio thread can roll too.
+// towards it, which makes variations on base. Locked modules and sources come through
+// untouched, and a locked module keeps the chain as it is. Never allocates, so the
+// audio thread can roll too.
 Patch makeRoll (int number, const Patch& base, float range, const Locks&);
 
-// The same for a single block.
-Patch rollBlock (int number, const Patch& base, float range, Block);
+// The same for a single module, which keeps its kind.
+Patch rollModule (int number, const Patch& base, float range, int slot);
 
-// The same for one LFO, or the envelope when pane is numLfos.
-Patch rollLfo (int number, const Patch& base, float range, int pane);
+// The same for one source.
+Patch rollSource (int number, const Patch& base, float range, int index);
 
 // Plays a roll through a private engine to find out whether it's worth hearing.
 class RollTester

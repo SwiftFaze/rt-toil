@@ -11,10 +11,41 @@ void setSwitch (Processor& processor, const juce::String& name, bool on)
     parameter->endChangeGesture();
 }
 
+juce::StringArray moverChoices (const Patch& patch)
+{
+    juce::StringArray names { "None" };
+    for (int i = 0; i < patch.sourceCount; ++i)
+        names.add (sourceName (patch, i));
+    return names;
+}
+
+namespace
+{
+// What each switch does, for its tooltip.
+juce::String switchTip (Block type, int which)
+{
+    switch (type)
+    {
+        case Block::Cuts:  return "Keep the cuts on the beat";
+        case Block::Vca:   return "Silence it";
+        case Block::Delay:
+            return which == 0 ? "Time in notes, on the beat"
+                 : which == 1 ? "Echoes bounce from side to side"
+                              : "Changing the time bends the pitch, like tape, instead of crossfading";
+        case Block::Slow:  return "Keep the pitch while slowing down. Off slows like tape, pitch and all.";
+        case Block::Databend: case Block::Grains: case Block::Spectral: case Block::Metal: case Block::Distortion:
+            break;
+    }
+    return {};
+}
+}
+
+//==============================================================================
+
 BlockPane::Bar::Bar (BlockPane& p) : pane (p)
 {
-    setTitle (juce::String (blockInfo[(size_t) p.index].name) + " on or off");
-    setTooltip ("Click to switch on or off, drag to change the order");
+    setTitle (juce::String (infoOf (p.kind).name) + " on or off");
+    setTooltip ("Click to switch on or off, drag to move it along the chain");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -26,14 +57,14 @@ void BlockPane::Bar::paint (juce::Graphics& g)
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
 
     const juce::Rectangle<int> marker (10, (getHeight() - 8) / 2, 8, 8);
-    g.setColour (pane.on ? p.block[(size_t) pane.index] : p.faint);
+    g.setColour (pane.on ? p.block[(size_t) pane.kind] : p.faint);
     if (pane.on)
         g.fillRect (marker);
     else
         g.drawRect (marker);
     g.setColour (pane.on || isMouseOver() ? p.text : p.dim);
     g.setFont (labelFont());
-    g.drawText (juce::String (blockInfo[(size_t) pane.index].name).toUpperCase(), 26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
+    g.drawText (pane.name.toUpperCase(), 26, 0, getWidth() - 30 - 24, getHeight(), juce::Justification::centredLeft);
 }
 
 void BlockPane::Bar::mouseDown (const juce::MouseEvent& e)
@@ -56,9 +87,7 @@ void BlockPane::Bar::mouseUp (const juce::MouseEvent&)
 {
     if (! lifted)
     {
-        const auto wanted = ! pane.on;
-        pane.processor.keepRoll();
-        setSwitch (pane.processor, blockParam (pane.index), wanted);
+        pane.processor.setModuleOn (pane.index, ! pane.on);
         return;
     }
     lifted = false;
@@ -66,78 +95,101 @@ void BlockPane::Bar::mouseUp (const juce::MouseEvent&)
         pane.onDrop();
 }
 
-BlockPane::BlockPane (Processor& p, int block)
-    : processor (p), index (block), bar (*this),
-      dice (Icon::Dice, juce::String ("Random for ") + blockInfo[(size_t) block].name + " only"),
-      lock (Icon::Unlocked, "Lock, so Random leaves this block alone")
+//==============================================================================
+
+int BlockPane::widthFor (Block type)
+{
+    const auto cellsNeeded = infoOf (type).knobCount + (switchCount (type) > 0 ? 1 : 0);
+    return cellsNeeded > 6 ? wide : narrow;
+}
+
+int BlockPane::columns() const { return widthFor (kind) == wide ? 3 : 2; }
+
+BlockPane::BlockPane (Processor& p, int slot, Block type)
+    : processor (p), index (slot), kind (type), name (infoOf (type).name), bar (*this),
+      remove (Icon::Cross, "Take this module out"),
+      dice (Icon::Dice, juce::String ("Random for this ") + infoOf (type).name + " only"),
+      lock (Icon::Unlocked, "Lock, so Random leaves this module alone")
 {
     addAndMakeVisible (bar);
-    const auto& info = blockInfo[(size_t) block];
+    remove.onClick = [this] { processor.removeModule (index); };
+    addAndMakeVisible (remove);
+
+    const auto& info = infoOf (type);
     for (int k = info.firstKnob; k < info.firstKnob + info.knobCount; ++k)
     {
         const auto& knob = knobInfo[(size_t) k];
         Cell cell;
+        cell.knob = (Knob) k;
         cell.dial = std::make_unique<Dial> (knob.name);
         auto& dial = *cell.dial;
-        cell.attachment = std::make_unique<juce::SliderParameterAttachment> (*p.parameters().getParameter (knobParam (k)), dial);
+        dial.setRange (0.0, 1.0);
+        dial.setValue (knob.initial, juce::dontSendNotification);
         dial.bipolar = knob.bipolar;
         dial.setDoubleClickReturnValue (true, knob.initial);
         dial.onTouch = [this] { processor.keepRoll(); };
+        dial.onValueChange = [this, &dial, k] { processor.setKnob (index, (Knob) k, (float) dial.getValue()); };
         dial.valueText = [&dial, k] { return knobText ((Knob) k, (float) dial.getValue()); };
         addAndMakeVisible (dial);
 
         cell.chip = std::make_unique<MoverChip>();
         cell.chip->setTitle (juce::String (knob.name) + " movement");
-        cell.chip->onChange = [this, k] (Mover mover, float amount) { processor.setMover (k, mover, amount); };
+        cell.chip->onChange = [this, k] (Mover mover, float amount) { processor.setMover (index, (Knob) k, mover, amount); };
         addAndMakeVisible (*cell.chip);
         cells.push_back (std::move (cell));
     }
 
-    if ((Block) block == Block::Cuts)
+    for (int s = 0; s < switchCount (type); ++s)
     {
-        sync = std::make_unique<OutlineButton> ("Sync", "Keep the cuts on the beat");
-        sync->onClick = [this]
-        {
-            const auto wanted = ! sync->getToggleState();
-            processor.keepRoll();
-            setSwitch (processor, id::sync, wanted);
-        };
-        addAndMakeVisible (*sync);
+        auto& button = *switches.emplace_back (std::make_unique<OutlineButton> (info.switches[(size_t) s], switchTip (type, s)));
+        button.onClick = [this, s, &button] { processor.setModuleSwitch (index, s, ! button.getToggleState()); };
+        addAndMakeVisible (button);
     }
 
-    dice.onClick = [this] { processor.rollOneBlock (index); };
+    dice.onClick = [this] { processor.rollOneModule (index); };
     addAndMakeVisible (dice);
-    lock.onClick = [this] { processor.setLocked (index, ! processor.locks().block[(size_t) index]); };
+    lock.onClick = [this] { processor.setModuleLocked (index, ! processor.locks().module[(size_t) index]); };
     addAndMakeVisible (lock);
 }
 
-void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers, bool automated)
+void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
 {
-    if (on != patch.on[(size_t) index])
+    if (index >= patch.count)
+        return;
+    const auto& m = patch.module (index);
+    const auto newName = moduleName (patch, index);
+    if (on != m.on || name != newName)
     {
-        on = ! on;
+        on = m.on;
+        name = newName;
+        bar.repaint();
         repaint();
     }
+    const auto names = moverChoices (patch);
     const auto alpha = on ? 1.0f : 0.45f;
-    for (size_t i = 0; i < cells.size(); ++i)
+    for (auto& cell : cells)
     {
-        const auto k = (size_t) blockInfo[(size_t) index].firstKnob + i;
-        const auto value = patch.value[k], amount = patch.amount[k];
-        const auto mover = patch.mover[k];
-        auto& dial = *cells[i].dial;
-        if (automated && ! dial.isMouseButtonDown())
+        const auto k = (size_t) cell.knob;
+        const auto value = m.value[k], amount = m.amount[k];
+        const auto mover = m.mover[k];
+        auto& dial = *cell.dial;
+        if (! dial.isMouseButtonDown() && std::abs (dial.getValue() - value) > 1.0e-6)
             dial.setValue (value, juce::dontSendNotification);
-        dial.setMotion (knobSpan (value, mover, amount), on ? movedValue (value, mover, amount, movers) : value,
-                        mover != Mover::None && amount > 0.0f);
+        dial.setMotion (knobSpan (value, mover, amount, movers.unipolar[(size_t) mover]),
+                        on ? movedValue (value, mover, amount, movers) : value, mover != Mover::None && amount > 0.0f);
         dial.setAlpha (alpha);
-        cells[i].chip->set (mover, amount);
-        cells[i].chip->setAlpha (alpha);
+        cell.chip->setNames (names);
+        cell.chip->set (mover, amount);
+        cell.chip->setAlpha (alpha);
     }
-    const auto locked = processor.locks().block[(size_t) index];
+    for (size_t s = 0; s < switches.size(); ++s)
+    {
+        switches[s]->setToggleState (m.switches[s], juce::dontSendNotification);
+        switches[s]->setAlpha (alpha);
+    }
+    const auto locked = processor.locks().module[(size_t) index];
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    if (sync != nullptr)
-        sync->setToggleState (patch.sync, juce::dontSendNotification);
 }
 
 void BlockPane::paint (juce::Graphics& g)
@@ -160,20 +212,89 @@ void BlockPane::paintOverChildren (juce::Graphics& g)
 void BlockPane::resized()
 {
     auto area = getLocalBounds().reduced (1);
-    bar.setBounds (area.removeFromTop (barHeight - 1));
+    auto top = area.removeFromTop (barHeight - 1);
+    remove.setBounds (top.removeFromRight (barHeight - 1).reduced (6));
+    bar.setBounds (top);
     auto foot = getLocalBounds().removeFromBottom (footHeight).reduced (8, 6);
     dice.setBounds (foot.removeFromLeft (28));
     lock.setBounds (foot.removeFromRight (28));
 
-    const auto cellWidth = getWidth() / 2;
+    const auto across = columns();
+    const auto cellWidth = getWidth() / across;
+    const auto cellAt = [&] (int i)
+    {
+        return juce::Rectangle<int> ((i % across) * cellWidth, barHeight + (i / across) * cellHeight, cellWidth, cellHeight);
+    };
     for (size_t i = 0; i < cells.size(); ++i)
     {
-        auto cell = juce::Rectangle<int> ((int) (i % 2) * cellWidth, barHeight + (int) (i / 2) * cellHeight, cellWidth, cellHeight).reduced (2, 4);
+        auto cell = cellAt ((int) i).reduced (2, 4);
         cells[i].chip->setBounds (cell.removeFromBottom (17));
         cells[i].dial->setBounds (cell);
     }
-    if (sync != nullptr)
-        sync->setBounds (juce::Rectangle<int> (cellWidth, barHeight + 2 * cellHeight, cellWidth, cellHeight - 17).withSizeKeepingCentre (64, 28));
+
+    // The switches share the cell after the knobs, stacked.
+    if (! switches.empty())
+    {
+        const auto cell = cellAt ((int) cells.size()).reduced (columns() == 3 ? 3 : 10, 6);
+        const auto each = juce::jmin (28, (cell.getHeight() - 4 * ((int) switches.size() - 1)) / (int) switches.size());
+        auto y = cell.getCentreY() - ((int) switches.size() * (each + 4) - 4) / 2;
+        for (auto& button : switches)
+        {
+            button->setBounds (cell.getX(), y, cell.getWidth(), each);
+            y += each + 4;
+        }
+    }
+}
+
+//==============================================================================
+
+AddTile::AddTile (Processor& p)
+    : processor (p),
+      add (Icon::Plus, "Add a module to the end of the chain"),
+      lock (Icon::Unlocked, "Lock the chain, so Random keeps these modules and only changes their settings")
+{
+    add.onClick = [this, safe = juce::Component::SafePointer<AddTile> (this)]
+    {
+        juce::PopupMenu menu;
+        menu.setLookAndFeel (&getLookAndFeel());
+        for (int t = 0; t < numBlockTypes; ++t)
+            menu.addItem (t + 1, blockInfo[(size_t) t].name, ! full);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
+        {
+            if (safe != nullptr && picked > 0)
+                safe->processor.addModule ((Block) (picked - 1));
+        });
+    };
+    addAndMakeVisible (add);
+    lock.onClick = [this] { processor.setChainLocked (! processor.locks().chain); };
+    addAndMakeVisible (lock);
+}
+
+void AddTile::refresh (const Patch& patch)
+{
+    full = patch.count >= maxModules;
+    add.setEnabled (! full);
+    add.setTooltip (full ? "The chain is full: eight modules" : "Add a module to the end of the chain");
+    const auto locked = processor.locks().chain;
+    lock.setToggleState (locked, juce::dontSendNotification);
+    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+}
+
+void AddTile::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.setColour (p.line);
+    g.drawRect (getLocalBounds());
+    g.fillRect (0, getHeight() - BlockPane::footHeight, getWidth(), 1);
+    g.setColour (p.dim);
+    g.setFont (labelFont());
+    g.drawText (full ? "FULL" : "ADD", getLocalBounds().withTrimmedTop (BlockPane::barHeight + 44).withHeight (16), juce::Justification::centred);
+}
+
+void AddTile::resized()
+{
+    add.setBounds (getLocalBounds().withTrimmedTop (BlockPane::barHeight).withHeight (44).withSizeKeepingCentre (36, 36));
+    lock.setBounds (getLocalBounds().removeFromBottom (BlockPane::footHeight).withSizeKeepingCentre (28, 24));
 }
 
 } // namespace toil

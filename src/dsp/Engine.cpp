@@ -65,49 +65,78 @@ void Movers::prepare (double newSampleRate)
 
 void Movers::reset()
 {
-    follower = gated = loudest = 0.0f;
-    open = false;
+    for (auto& f : followers)
+    {
+        f.level = f.gated = f.loudest = 0.0f;
+        f.open = false;
+    }
     beat = seconds = 0.0;
 }
 
-void Movers::listen (Frame source, const Envelope& follow)
+void Movers::listen (Frame source, const Patch& patch)
 {
-    if (follow.attack != follows.attack || follow.release != follows.release)
-    {
-        follows = follow;
-        const auto attack = mapping::envelopeAttackSeconds (follow.attack);
-        attackCoeff = attack <= 0.0f ? 1.0f : 1.0f - std::exp (-1.0f / (float) (sampleRate * attack));
-        releaseFall = std::exp (-1.0f / (float) (sampleRate * mapping::envelopeReleaseSeconds (follow.release)));
-    }
     const auto level = std::max (std::abs (source.l), std::abs (source.r));
-    if (level > follower)
-        follower += (level - follower) * attackCoeff;
-    else
-        follower = std::max (level, follower * releaseFall);
-    loudest = std::max ({ follower, loudest * loudestFall, 0.02f });
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        const auto& s = patch.source (i);
+        if (s.kind != SourceKind::Envelope)
+            continue;
+        auto& f = followers[(size_t) i];
+        const auto& env = s.envelope;
+        if (env.attack != f.attack || env.release != f.release)
+        {
+            f.attack = env.attack;
+            f.release = env.release;
+            const auto attack = mapping::envelopeAttackSeconds (env.attack);
+            f.attackCoeff = attack <= 0.0f ? 1.0f : 1.0f - std::exp (-1.0f / (float) (sampleRate * attack));
+            f.releaseFall = std::exp (-1.0f / (float) (sampleRate * mapping::envelopeReleaseSeconds (env.release)));
+        }
+        if (level > f.level)
+            f.level += (level - f.level) * f.attackCoeff;
+        else
+            f.level = std::max (level, f.level * f.releaseFall);
+        f.loudest = std::max ({ f.level, f.loudest * loudestFall, 0.02f });
 
-    // The gate opens at the threshold and shuts a little below it, so it doesn't chatter.
-    const auto now = loudness();
-    open = now >= follow.threshold * (open ? 0.85f : 1.0f);
-    gated = std::max (open ? now : 0.0f, gated * releaseFall);
+        // The gate opens at the threshold and shuts a little below it, so it doesn't chatter.
+        const auto now = std::min (1.0f, f.level / f.loudest);
+        f.open = now >= env.threshold * (f.open ? 0.85f : 1.0f);
+        f.gated = std::max (f.open ? now : 0.0f, f.gated * f.releaseFall);
+    }
+}
+
+float Movers::loudness (int source) const
+{
+    const auto& f = followers[(size_t) source];
+    return f.loudest > 0.0f ? std::min (1.0f, f.level / f.loudest) : 0.0f;
 }
 
 Movers::Sources Movers::values (const Patch& patch) const
 {
     Sources out {};
-    for (int i = 0; i < numLfos; ++i)
-        out[(size_t) lfoMover (i)] = lfoValue (patch.lfo[(size_t) i], i, patch.number, beat, seconds);
-    out[(size_t) Mover::Envelope] = patch.envelope.on ? gated : 0.0f;
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        const auto& s = patch.source (i);
+        const auto m = (size_t) moverOf (i);
+        if (s.kind == SourceKind::Lfo)
+        {
+            out.value[m] = lfoValue (s.lfo, i, patch.number, beat, seconds);
+        }
+        else
+        {
+            out.value[m] = s.envelope.on ? followers[(size_t) i].gated : 0.0f;
+            out.unipolar[m] = true;
+        }
+    }
     return out;
 }
 
-KnobSpan knobSpan (float value, Mover mover, float amount)
+KnobSpan knobSpan (float value, Mover mover, float amount, bool unipolar)
 {
-    const auto reach = amount * 0.5f;
-    const auto low = mover == Mover::Envelope ? value : value - reach;
-    const auto high = mover == Mover::Envelope ? value + amount : value + reach;
     if (mover == Mover::None)
         return { value, value };
+    const auto reach = amount * 0.5f;
+    const auto low = unipolar ? value : value - reach;
+    const auto high = unipolar ? value + amount : value + reach;
     return { std::clamp (low, 0.0f, 1.0f), std::clamp (high, 0.0f, 1.0f) };
 }
 
@@ -115,8 +144,9 @@ float movedValue (float value, Mover mover, float amount, const Movers::Sources&
 {
     if (mover == Mover::None)
         return value;
-    const auto depth = mover == Mover::Envelope ? amount : amount * 0.5f;
-    return std::clamp (value + movers[(size_t) mover] * depth, 0.0f, 1.0f);
+    const auto m = (size_t) mover;
+    const auto depth = movers.unipolar[m] ? amount : amount * 0.5f;
+    return std::clamp (value + movers.value[m] * depth, 0.0f, 1.0f);
 }
 
 //==============================================================================
@@ -170,13 +200,14 @@ Frame SpectralMelt::process (Frame from, Frame to, float progress)
 
 //==============================================================================
 
-void Engine::prepare (double newSampleRate)
+void Engine::prepare (double newSampleRate, double newMemorySeconds)
 {
     sampleRate = newSampleRate;
-    sourceHistory.prepare (sampleRate, 10.0);
+    memorySeconds = newMemorySeconds;
+    sourceHistory.prepare (sampleRate, memorySeconds);
     samplePlayer.prepare (sampleRate);
     for (auto& c : chains)
-        c.prepare (sampleRate);
+        c.prepare (sampleRate, memorySeconds);
     movers.prepare (sampleRate);
     scopeData.prepare (sampleRate);
     switcher.prepare (sampleRate, 0.004);
@@ -216,9 +247,12 @@ void Engine::roll (const Patch& next, Morph type, float seconds)
         type = Morph::Cut;
     if (type == Morph::Melt && samples < melt.latency() * 2)
         type = Morph::Fade; // too short for the transforms to say anything
+    if (type == Morph::Slide && ! (sameShape (current, next) && chains[active].fits (current)))
+        type = Morph::Fade; // knobs can only glide between the same modules
 
     morphFrom = current;
-    morphFrom.value = base;
+    for (int i = 0; i < morphFrom.count; ++i)
+        morphFrom.module (i).value = base[(size_t) i];
     morph = type;
     morphElapsed = 0;
     morphLength = std::max<int64_t> (1, samples);
@@ -257,50 +291,73 @@ void Engine::restart()
     jumpRng = Rng (3);
 }
 
+void Engine::move (const Patch& patch, const ModuleKnobs& from, ModuleKnobs& to)
+{
+    const auto sources = movers.values (patch);
+    for (int i = 0; i < patch.count; ++i)
+    {
+        const auto& m = patch.module (i);
+        auto& out = to[(size_t) i];
+        for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
+            out[(size_t) k] = movedValue (from[(size_t) i][(size_t) k], m.mover[(size_t) k], m.amount[(size_t) k], sources);
+    }
+}
+
 void Engine::tick (const Settings& settings, double beat, double seconds)
 {
     movers.setClock (beat, seconds);
     const auto& live = settings.patch;
+
+    // Modules added, taken out or moved: start the chain again, behind a quick crossfade.
+    if (! chains[active].fits (live))
+    {
+        morphing = false;
+        switcher.arm();
+        chains[active].start (live, hashOf ((uint64_t) live.number, 5, 0), sourceHistory.end(), &sourceHistory);
+        snapKnobs = true;
+    }
+
     const auto t = morphing ? (float) morphElapsed / (float) morphLength : 1.0f;
     const auto sliding = morphing && morph == Morph::Slide;
 
-    const auto move = [this] (const Patch& patch, const KnobValues& from)
+    ModuleLevels levels {};
+    for (int i = 0; i < live.count; ++i)
     {
-        const auto sources = movers.values (patch);
-        KnobValues out;
-        for (size_t i = 0; i < out.size(); ++i)
-            out[i] = movedValue (from[i], patch.mover[i], patch.amount[i], sources);
-        return out;
-    };
-
-    BlockLevels levels;
-    for (size_t b = 0; b < levels.size(); ++b)
-    {
-        levels[b] = live.on[b] ? 1.0f : 0.0f;
+        const auto& m = live.module (i);
+        auto& l = levels[(size_t) i];
+        l = m.on ? 1.0f : 0.0f;
         if (sliding)
-            levels[b] = mapping::lerp (morphFrom.on[b] ? 1.0f : 0.0f, levels[b], t);
-    }
-    for (size_t i = 0; i < base.size(); ++i)
-    {
-        if (sliding)
-            base[i] = mapping::lerp (morphFrom.value[i], live.value[i], t);
-        else if (snapKnobs)
-            base[i] = live.value[i];
-        else
-            base[i] += (live.value[i] - base[i]) * 0.08f;
+            l = mapping::lerp (morphFrom.module (i).on ? 1.0f : 0.0f, l, t);
+        auto& b = base[(size_t) i];
+        for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
+        {
+            const auto target = m.value[(size_t) k];
+            if (sliding)
+                b[(size_t) k] = mapping::lerp (morphFrom.module (i).value[(size_t) k], target, t);
+            else if (snapKnobs)
+                b[(size_t) k] = target;
+            else
+                b[(size_t) k] += (target - b[(size_t) k]) * 0.08f;
+        }
     }
     snapKnobs = false;
 
     const auto& movement = sliding && t < 0.5f ? morphFrom : live;
-    chains[active].update (movement.order, levels, move (movement, base));
+    move (movement, base, moved);
+    chains[active].update (live, levels, moved);
     mixTarget = movedValue (settings.mix, settings.mixMover, settings.mixAmount, movers.values (live));
 
     if (morphing && ! sliding)
     {
-        BlockLevels old;
-        for (size_t b = 0; b < old.size(); ++b)
-            old[b] = morphFrom.on[b] ? 1.0f : 0.0f;
-        chains[1 - active].update (morphFrom.order, old, move (morphFrom, morphFrom.value));
+        ModuleLevels old {};
+        ModuleKnobs from {};
+        for (int i = 0; i < morphFrom.count; ++i)
+        {
+            old[(size_t) i] = morphFrom.module (i).on ? 1.0f : 0.0f;
+            from[(size_t) i] = morphFrom.module (i).value;
+        }
+        move (morphFrom, from, moved);
+        chains[1 - active].update (morphFrom, old, moved);
     }
 }
 
@@ -356,7 +413,6 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
 
     Context context;
     context.beatsPerSample = beatsPerSample;
-    context.sync = settings.patch.sync;
 
     if (snapGlobals)
     {
@@ -399,7 +455,7 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         const auto source = sampleMode ? samplePlayer.next() : input;
         const auto position = sourceHistory.end();
         sourceHistory.write (source);
-        movers.listen (source, settings.patch.envelope);
+        movers.listen (source, settings.patch);
 
         if (tickCounter-- <= 0)
         {
@@ -433,11 +489,18 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
 
         if (scopeData.add (source, out))
         {
+            const auto& chain = chains[active];
             auto acting = chains[active].takeActivity();
-            const auto other = chains[1 - active].takeActivity();
+            chains[1 - active].takeActivity();
+            ModuleKinds kinds;
+            kinds.fill (-1);
             for (size_t b = 0; b < acting.size(); ++b)
-                acting[b] = (morphing ? std::max (acting[b], other[b]) : acting[b]) * mix;
-            scopeData.finish (acting, pendingMark);
+            {
+                acting[b] *= mix;
+                if ((int) b < chain.size())
+                    kinds[b] = (int8_t) chain.types()[b];
+            }
+            scopeData.finish (acting, kinds, pendingMark);
             pendingMark = -1;
         }
     }
@@ -447,19 +510,27 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
 
     const auto sources = movers.values (current);
     for (size_t m = 0; m < moversShown.size(); ++m)
-        moversShown[m].store (sources[m], std::memory_order_relaxed);
+    {
+        moversShown[m].store (sources.value[m], std::memory_order_relaxed);
+        unipolarShown[m].store (sources.unipolar[m], std::memory_order_relaxed);
+    }
     for (size_t i = 0; i < cyclesShown.size(); ++i)
-        cyclesShown[i].store (movers.cycles (current.lfo[i]), std::memory_order_relaxed);
+    {
+        cyclesShown[i].store (movers.cycles (current.sources[i].lfo), std::memory_order_relaxed);
+        loudnessShown[i].store (movers.loudness ((int) i), std::memory_order_relaxed);
+    }
     progressShown.store (samplePlayer.progress(), std::memory_order_relaxed);
-    loudnessShown.store (movers.loudness(), std::memory_order_relaxed);
     morphingShown.store (morphing, std::memory_order_relaxed);
 }
 
 Movers::Sources Engine::shownMovers() const
 {
     Movers::Sources out {};
-    for (size_t m = 0; m < out.size(); ++m)
-        out[m] = moversShown[m].load (std::memory_order_relaxed);
+    for (size_t m = 0; m < out.value.size(); ++m)
+    {
+        out.value[m] = moversShown[m].load (std::memory_order_relaxed);
+        out.unipolar[m] = unipolarShown[m].load (std::memory_order_relaxed);
+    }
     return out;
 }
 

@@ -72,7 +72,8 @@ private:
     };
 
     void timerCallback() override { refresh(); }
-    void showMovement (GlobalDial&, MoverChip&, Global, const Movers::Sources&);
+    void showMovement (GlobalDial&, MoverChip&, Global, const Movers::Sources&, const juce::StringArray& names);
+    void rebuildPanes (const Patch&);
     void layOutBlocks();
     void liftBlock (BlockPane&, int x);
     void dropBlock();
@@ -97,10 +98,17 @@ private:
 
     Segments page;
     bool lfoPage = false;
-    std::vector<std::unique_ptr<BlockPane>> panes; // in block order, not screen order
+    // The chain, scrolling sideways past five modules. Panes are by slot. While one is
+    // being dragged, screenOrder says where each is shown.
+    juce::Viewport rack, lfoRack;
+    juce::Component rackHolder, lfoHolder;
+    std::vector<std::unique_ptr<BlockPane>> panes;
     std::vector<std::unique_ptr<LfoPane>> lfoPanes;
+    std::vector<int> chainShape, sourceShape; // the kinds the panes were built for
+    std::vector<size_t> screenOrder;
+    AddTile addTile;
+    AddSourceTile addSourceTile;
     OttSwitch ottSwitch;
-    std::array<Block, numBlocks> order {};
     BlockPane* lifted = nullptr;
 
     GlobalDial range, morphTime, keepHits, mix, output, ott;

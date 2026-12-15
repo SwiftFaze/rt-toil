@@ -22,7 +22,40 @@ juce::String material (float v)
 }
 }
 
-juce::String blockParam (int block) { return juce::String (blockInfo[(size_t) block].id) + "_on"; }
+juce::String sourceName (const Patch& patch, int index)
+{
+    const auto kind = patch.source (index).kind;
+    int nth = 0, all = 0;
+    for (int i = 0; i < patch.sourceCount; ++i)
+        if (patch.source (i).kind == kind)
+        {
+            ++all;
+            nth += i <= index ? 1 : 0;
+        }
+    if (kind == SourceKind::Lfo)
+        return "LFO " + juce::String (nth);
+    return all > 1 ? "Env " + juce::String (nth) : juce::String ("Env");
+}
+
+juce::String moverName (const Patch& patch, Mover mover)
+{
+    const auto source = sourceOf (mover);
+    return source < 0 || source >= patch.sourceCount ? juce::String ("None") : sourceName (patch, source);
+}
+
+juce::String moduleName (const Patch& patch, int slot)
+{
+    const auto type = patch.module (slot).type;
+    int nth = 0, all = 0;
+    for (int i = 0; i < patch.count; ++i)
+        if (patch.module (i).type == type)
+        {
+            ++all;
+            nth += i <= slot ? 1 : 0;
+        }
+    const juce::String name (infoOf (type).name);
+    return all > 1 ? name + " " + juce::String (nth) : name;
+}
 
 juce::String catalogueNumber (int number) { return "RT " + juce::String (number).paddedLeft ('0', 4); }
 
@@ -47,8 +80,26 @@ juce::String knobText (Knob knob, float v)
         case Knob::MetalNote:    return juce::MidiMessage::getMidiNoteName ((int) metalNote (v), true, true, 3);
         case Knob::MetalRing:    return duration (metalRingSeconds (v));
         case Knob::MetalMaterial: return material (v);
+        case Knob::VcaVolume:
+        {
+            const auto gain = vcaGain (v);
+            return gain < 1.0e-4f ? juce::String ("-inf dB") : juce::String (juce::Decibels::gainToDecibels (gain), 1) + " dB";
+        }
+        case Knob::DistMode:     return distModeNames[(size_t) distMode (v)];
+        case Knob::DistDrive:    return "+" + juce::String (distDriveDb (v), 1) + " dB";
+        case Knob::DistFeedback: case Knob::DistBias: case Knob::DistTone: case Knob::DelayTone:
+        {
+            const auto b = juce::roundToInt (bipolar (v) * 100.0f);
+            return (b > 0 ? "+" : "") + juce::String (b) + " %";
+        }
+        case Knob::DelayTime:    return duration (delaySeconds (v)) + " / " + divisionNames[(size_t) delayDivision (v)];
+        case Knob::DelayTaps:    return juce::String (delayTaps (v)) + (delayTaps (v) == 1 ? " tap" : " taps");
+        case Knob::SlowSpeed:    return "x " + juce::String (slowSpeed (v), 2);
+        case Knob::SlowLength:   return slowLengthNames[(size_t) slowLength (v)];
         case Knob::CutStutter: case Knob::CutSilence: case Knob::BendDamage: case Knob::SpecFreeze:
-        case Knob::SpecSmear: case Knob::MetalFm: case Knob::MetalWet:
+        case Knob::SpecSmear: case Knob::MetalFm: case Knob::MetalWet: case Knob::DistCharacter: case Knob::DistPunch:
+        case Knob::DistWet: case Knob::DelayFeedback: case Knob::DelaySpread: case Knob::DelayDiffusion:
+        case Knob::DelayWobble: case Knob::DelayWet: case Knob::SlowRamp: case Knob::SlowWet:
             break;
     }
     return percent (v);
@@ -99,8 +150,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                                        .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue() / 100.0f; });
     const auto key = [] (const juce::String& name) { return juce::ParameterID { name, 1 }; };
 
-    // Mix first, since it's the one to automate. The whole list stays under 64, the most
-    // Live shows without being asked.
+    // Mix first, since it's the one to automate.
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<Float> (key (id::mix), "Mix", unit, 1.0f, asPercent),
                 std::make_unique<Bool> (key (id::random), "Random", false),
@@ -115,60 +165,159 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
                 std::make_unique<Float> (key (id::ott), "OTT", unit, 0.4f, asPercent),
                 std::make_unique<Bool> (key (id::ottOn), "OTT On", true),
                 std::make_unique<Float> (key (id::output), "Output", juce::NormalisableRange<float> { -24.0f, 12.0f }, 0.0f,
-                    Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })),
-                std::make_unique<Bool> (key (id::sync), "Cuts Sync", false));
+                    Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })));
 
-    for (int b = 0; b < numBlocks; ++b)
-    {
-        const auto& block = blockInfo[(size_t) b];
-        layout.add (std::make_unique<Bool> (key (blockParam (b)), juce::String (block.name) + " On", Patch().on[(size_t) b]));
-        for (int k = block.firstKnob; k < block.firstKnob + block.knobCount; ++k)
-        {
-            const auto& info = knobInfo[(size_t) k];
-            layout.add (std::make_unique<Float> (key (info.id), juce::String (block.name) + " " + info.name, unit, info.initial,
-                Attributes().withStringFromValueFunction ([k] (float v, int) { return knobText ((Knob) k, v); })
-                            .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue() / 100.0f; })));
-        }
-    }
+    // The modules' knobs aren't host parameters: there can be any number of modules, in
+    // any order. They are saved with the project.
     return layout;
+}
+
+namespace
+{
+const juce::StringArray sourceKinds { "lfo", "envelope" };
+
+// The five blocks as they were before the chain: always all there, in one of 120 orders.
+std::array<Block, 5> legacyOrder (int index)
+{
+    std::array<Block, 5> order { Block::Cuts, Block::Databend, Block::Grains, Block::Spectral, Block::Metal };
+    int radix = 24;
+    for (int i = 0; i < 4; ++i)
+    {
+        const int pick = index / radix;
+        index %= radix;
+        std::rotate (order.begin() + i, order.begin() + i + pick, order.begin() + i + pick + 1);
+        radix /= 4 - i;
+    }
+    return order;
+}
+
+float unitAttribute (const juce::XmlElement& e, const char* name, float fallback)
+{
+    return juce::jlimit (0.0f, 1.0f, (float) e.getDoubleAttribute (name, fallback));
+}
+
+void readLfo (const juce::XmlElement& e, Lfo& lfo)
+{
+    const auto shape = e.getStringAttribute ("shape");
+    lfo.shape = shape == "Steps" ? LfoShape::SampleHold : shape == "Drift" ? LfoShape::SmoothRandom // the old names
+              : (LfoShape) juce::jmax (0, shapeNames.indexOf (shape));
+    lfo.rate = unitAttribute (e, "rate", lfo.rate);
+    lfo.sync = e.getBoolAttribute ("sync", lfo.sync);
+    lfo.smooth = unitAttribute (e, "smooth", lfo.smooth);
+    lfo.phase = unitAttribute (e, "phase", lfo.phase);
+    lfo.on = e.getBoolAttribute ("on", true);
+}
+
+void readEnvelope (const juce::XmlElement& e, Envelope& to)
+{
+    to.attack = unitAttribute (e, "attack", to.attack);
+    to.release = unitAttribute (e, "release", to.release);
+    to.threshold = unitAttribute (e, "threshold", 0.0f);
+    to.on = e.getBoolAttribute ("on", true);
+}
+
+Mover moverAttribute (const juce::XmlElement& e, int sourceCount)
+{
+    const auto m = e.getIntAttribute ("mover", 0);
+    return m >= 1 && m <= sourceCount ? (Mover) m : Mover::None;
+}
+
+// Patches from before the chain: five blocks, four LFOs and an envelope, movers by name.
+Patch legacyPatch (const juce::XmlElement& xml)
+{
+    const auto moverFrom = [] (const juce::String& name)
+    {
+        if (name == "Wander") return moverOf (0); // before the LFOs could be set
+        if (name == "Jump") return moverOf (1);
+        if (name == "Level" || name == "Envelope") return moverOf (4);
+        for (int i = 0; i < 4; ++i)
+            if (name == "LFO " + juce::String (i + 1))
+                return moverOf (i);
+        return Mover::None;
+    };
+
+    Patch patch;
+    patch.number = juce::jlimit (0, 9999, xml.getIntAttribute ("number"));
+    const auto order = legacyOrder (juce::jlimit (0, 119, xml.getIntAttribute ("order")));
+    patch.count = 5;
+    for (int i = 0; i < 5; ++i)
+    {
+        auto& m = patch.module (i);
+        m = Module (order[(size_t) i]);
+        m.on = xml.getBoolAttribute (juce::String (infoOf (m.type).id) + "_on", m.type == Block::Cuts);
+        if (m.type == Block::Cuts)
+            m.switches[0] = xml.getBoolAttribute ("sync");
+        for (const auto* knob : xml.getChildWithTagNameIterator ("Knob"))
+            for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
+                if (knob->getStringAttribute ("id") == knobInfo[(size_t) k].id)
+                {
+                    m.value[(size_t) k] = unitAttribute (*knob, "value", m.value[(size_t) k]);
+                    m.mover[(size_t) k] = moverFrom (knob->getStringAttribute ("mover"));
+                    m.amount[(size_t) k] = unitAttribute (*knob, "amount", 0.0f);
+                }
+    }
+    for (const auto* e : xml.getChildWithTagNameIterator ("Lfo"))
+    {
+        const auto i = e->getIntAttribute ("index", -1);
+        if (i >= 0 && i < 4)
+            readLfo (*e, patch.sources[(size_t) i].lfo);
+    }
+    const auto* envelope = xml.getChildByName ("Envelope");
+    if (envelope == nullptr)
+        envelope = xml.getChildByName ("Level");
+    if (envelope != nullptr)
+        readEnvelope (*envelope, patch.sources[4].envelope);
+    return patch;
+}
 }
 
 std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
 {
     auto xml = std::make_unique<juce::XmlElement> ("Patch");
     xml->setAttribute ("number", patch.number);
-    xml->setAttribute ("order", indexFromOrder (patch.order));
-    xml->setAttribute ("sync", patch.sync);
-    for (int b = 0; b < numBlocks; ++b)
-        xml->setAttribute (blockParam (b), patch.on[(size_t) b]);
-    for (size_t k = 0; k < (size_t) numKnobs; ++k)
+    xml->setAttribute ("format", 2);
+    for (int i = 0; i < patch.count; ++i)
     {
-        auto* knob = xml->createNewChildElement ("Knob");
-        knob->setAttribute ("id", knobInfo[k].id);
-        knob->setAttribute ("value", patch.value[k]);
-        if (patch.mover[k] != Mover::None)
+        const auto& m = patch.module (i);
+        auto* e = xml->createNewChildElement ("Module");
+        e->setAttribute ("type", infoOf (m.type).id);
+        e->setAttribute ("on", m.on);
+        for (int s = 0; s < switchCount (m.type); ++s)
+            e->setAttribute ("switch" + juce::String (s), m.switches[(size_t) s]);
+        for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
         {
-            knob->setAttribute ("mover", moverNames[(int) patch.mover[k]]);
-            knob->setAttribute ("amount", patch.amount[k]);
+            auto* knob = e->createNewChildElement ("Knob");
+            knob->setAttribute ("id", knobInfo[(size_t) k].id);
+            knob->setAttribute ("value", m.value[(size_t) k]);
+            if (m.mover[(size_t) k] != Mover::None)
+            {
+                knob->setAttribute ("mover", (int) m.mover[(size_t) k]);
+                knob->setAttribute ("amount", m.amount[(size_t) k]);
+            }
         }
     }
-    for (size_t i = 0; i < patch.lfo.size(); ++i)
+    for (int i = 0; i < patch.sourceCount; ++i)
     {
-        const auto& lfo = patch.lfo[i];
-        auto* e = xml->createNewChildElement ("Lfo");
-        e->setAttribute ("index", (int) i);
-        e->setAttribute ("shape", shapeNames[(int) lfo.shape]);
-        e->setAttribute ("rate", lfo.rate);
-        e->setAttribute ("sync", lfo.sync);
-        e->setAttribute ("smooth", lfo.smooth);
-        e->setAttribute ("phase", lfo.phase);
-        e->setAttribute ("on", lfo.on);
+        const auto& source = patch.source (i);
+        auto* e = xml->createNewChildElement ("Source");
+        e->setAttribute ("kind", sourceKinds[(int) source.kind]);
+        if (source.kind == SourceKind::Lfo)
+        {
+            e->setAttribute ("shape", shapeNames[(int) source.lfo.shape]);
+            e->setAttribute ("rate", source.lfo.rate);
+            e->setAttribute ("sync", source.lfo.sync);
+            e->setAttribute ("smooth", source.lfo.smooth);
+            e->setAttribute ("phase", source.lfo.phase);
+            e->setAttribute ("on", source.lfo.on);
+        }
+        else
+        {
+            e->setAttribute ("attack", source.envelope.attack);
+            e->setAttribute ("release", source.envelope.release);
+            e->setAttribute ("threshold", source.envelope.threshold);
+            e->setAttribute ("on", source.envelope.on);
+        }
     }
-    auto* envelope = xml->createNewChildElement ("Envelope");
-    envelope->setAttribute ("attack", patch.envelope.attack);
-    envelope->setAttribute ("release", patch.envelope.release);
-    envelope->setAttribute ("threshold", patch.envelope.threshold);
-    envelope->setAttribute ("on", patch.envelope.on);
     return xml;
 }
 
@@ -176,57 +325,50 @@ Patch patchFromXml (const juce::XmlElement& original)
 {
     juce::XmlElement xml (original);
     upgradeKnobIds (xml, "Knob", "id");
-    const auto moverFrom = [] (const juce::String& name)
-    {
-        if (name == "Wander") return Mover::Lfo1; // before the LFOs could be set
-        if (name == "Jump") return Mover::Lfo2;
-        if (name == "Level") return Mover::Envelope; // before it had a gate
-        return (Mover) juce::jmax (0, moverNames.indexOf (name));
-    };
-    const auto unit = [] (const juce::XmlElement& e, const char* name, float fallback)
-    {
-        return juce::jlimit (0.0f, 1.0f, (float) e.getDoubleAttribute (name, fallback));
-    };
+    if (xml.getIntAttribute ("format", 1) < 2)
+        return legacyPatch (xml);
 
     Patch patch;
     patch.number = juce::jlimit (0, 9999, xml.getIntAttribute ("number"));
-    patch.order = orderFromIndex (juce::jlimit (0, numOrders - 1, xml.getIntAttribute ("order")));
-    patch.sync = xml.getBoolAttribute ("sync");
-    for (int b = 0; b < numBlocks; ++b)
-        patch.on[(size_t) b] = xml.getBoolAttribute (blockParam (b), patch.on[(size_t) b]);
-    for (const auto* knob : xml.getChildWithTagNameIterator ("Knob"))
-        for (size_t k = 0; k < (size_t) numKnobs; ++k)
-            if (knob->getStringAttribute ("id") == knobInfo[k].id)
-            {
-                patch.value[k] = juce::jlimit (0.0f, 1.0f, (float) knob->getDoubleAttribute ("value", patch.value[k]));
-                patch.mover[k] = moverFrom (knob->getStringAttribute ("mover"));
-                patch.amount[k] = juce::jlimit (0.0f, 1.0f, (float) knob->getDoubleAttribute ("amount"));
-            }
-    for (const auto* e : xml.getChildWithTagNameIterator ("Lfo"))
+
+    // Sources first, so movers can be checked against them.
+    patch.sourceCount = 0;
+    for (const auto* e : xml.getChildWithTagNameIterator ("Source"))
     {
-        const auto i = e->getIntAttribute ("index", -1);
-        if (i < 0 || i >= numLfos)
-            continue;
-        auto& lfo = patch.lfo[(size_t) i];
-        const auto shape = e->getStringAttribute ("shape");
-        lfo.shape = shape == "Steps" ? LfoShape::SampleHold : shape == "Drift" ? LfoShape::SmoothRandom // the old names
-                  : (LfoShape) juce::jmax (0, shapeNames.indexOf (shape));
-        lfo.rate = unit (*e, "rate", lfo.rate);
-        lfo.sync = e->getBoolAttribute ("sync", lfo.sync);
-        lfo.smooth = unit (*e, "smooth", lfo.smooth);
-        lfo.phase = unit (*e, "phase", lfo.phase);
-        lfo.on = e->getBoolAttribute ("on", true);
+        if (patch.sourceCount >= maxSources)
+            break;
+        auto& source = patch.sources[(size_t) patch.sourceCount++];
+        source = {};
+        source.kind = e->getStringAttribute ("kind") == "envelope" ? SourceKind::Envelope : SourceKind::Lfo;
+        if (source.kind == SourceKind::Lfo)
+            readLfo (*e, source.lfo);
+        else
+            readEnvelope (*e, source.envelope);
     }
-    const auto* envelope = xml.getChildByName ("Envelope");
-    if (envelope == nullptr)
-        envelope = xml.getChildByName ("Level");
-    if (envelope != nullptr)
+
+    patch.count = 0;
+    for (const auto* e : xml.getChildWithTagNameIterator ("Module"))
     {
-        auto& to = patch.envelope;
-        to.attack = unit (*envelope, "attack", to.attack);
-        to.release = unit (*envelope, "release", to.release);
-        to.threshold = unit (*envelope, "threshold", 0.0f);
-        to.on = envelope->getBoolAttribute ("on", true);
+        const auto typeId = e->getStringAttribute ("type");
+        int type = -1;
+        for (int t = 0; t < numBlockTypes; ++t)
+            if (typeId == blockInfo[(size_t) t].id)
+                type = t;
+        if (type < 0 || patch.count >= maxModules)
+            continue;
+        auto& m = patch.module (patch.count++);
+        m = Module ((Block) type);
+        m.on = e->getBoolAttribute ("on", true);
+        for (int s = 0; s < switchCount (m.type); ++s)
+            m.switches[(size_t) s] = e->getBoolAttribute ("switch" + juce::String (s));
+        for (const auto* knob : e->getChildWithTagNameIterator ("Knob"))
+            for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
+                if (knob->getStringAttribute ("id") == knobInfo[(size_t) k].id)
+                {
+                    m.value[(size_t) k] = unitAttribute (*knob, "value", m.value[(size_t) k]);
+                    m.mover[(size_t) k] = moverAttribute (*knob, patch.sourceCount);
+                    m.amount[(size_t) k] = m.mover[(size_t) k] == Mover::None ? 0.0f : unitAttribute (*knob, "amount", 0.0f);
+                }
     }
     return patch;
 }

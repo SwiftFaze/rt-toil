@@ -20,12 +20,13 @@ void Leveller::prepare (double sampleRate)
 {
     coeff = coefficient (sampleRate, 0.35);
     gainCoeff = coefficient (sampleRate, 0.05);
+    loudestFall = std::exp (-1.0f / (float) (sampleRate * 2.0));
     reset();
 }
 
 void Leveller::reset()
 {
-    wetPower = referencePower = 0.0f;
+    wetPower = referencePower = referenceLoudest = 0.0f;
     gain = 1.0f;
 }
 
@@ -34,8 +35,11 @@ Frame Leveller::process (Frame wet, Frame reference)
     wetPower += (power (wet) - wetPower) * coeff;
     referencePower += (power (reference) - referencePower) * coeff;
 
-    // With next to nothing to measure, hold still rather than boost noise.
-    if (wetPower > 1.0e-7f && referencePower > 1.0e-7f)
+    referenceLoudest = std::max (referencePower, referenceLoudest * loudestFall);
+
+    // With next to nothing to measure, hold still rather than boost noise. In a gap or
+    // after a hit, hold too, so echoes and slowed-down tails ring on past the input.
+    if (wetPower > 1.0e-7f && referencePower > 1.0e-7f && referencePower > 0.1f * referenceLoudest)
     {
         const auto wanted = std::clamp (std::sqrt (referencePower / wetPower), 0.1f, 4.0f);
         gain += (wanted - gain) * gainCoeff;

@@ -58,32 +58,43 @@ private:
     Declick declick;
 };
 
-// What moves the knobs: four LFOs, set per sound, and the envelope of the source.
+// What moves the knobs: the patch's LFOs and envelopes.
 class Movers
 {
 public:
-    using Sources = std::array<float, numMovers>; // by Mover. LFOs run -1..1, the envelope 0..1
+    // By Mover. LFOs run -1..1, envelopes 0..1.
+    struct Sources
+    {
+        std::array<float, numMovers> value {};
+        std::array<bool, numMovers> unipolar {};
+    };
 
     void prepare (double sampleRate);
     void reset();
-    void listen (Frame source, const Envelope&);
+    void listen (Frame source, const Patch&);
     void setClock (double newBeat, double newSeconds) { beat = newBeat; seconds = newSeconds; }
     Sources values (const Patch&) const;
     double cycles (const Lfo& lfo) const { return lfoCycles (lfo, beat, seconds); }
-    float loudness() const { return std::min (1.0f, follower / loudest); } // before the gate, 0..1
+    float loudness (int source) const; // before the gate, 0..1
 
 private:
+    struct Follower
+    {
+        float level = 0.0f, gated = 0.0f, loudest = 0.0f;
+        bool open = false;
+        float attackCoeff = 1.0f, releaseFall = 0.0f;
+        float attack = -1.0f, release = -1.0f; // what the coefficients are for
+    };
+
     double sampleRate = 48000.0;
     double beat = 0.0, seconds = 0.0;
-    float follower = 0.0f, gated = 0.0f, loudest = 0.0f, loudestFall = 0.0f;
-    bool open = false;
-    float attackCoeff = 1.0f, releaseFall = 0.0f;
-    Envelope follows { -1.0f, -1.0f }; // what the coefficients are for
+    float loudestFall = 0.0f;
+    std::array<Follower, maxSources> followers {};
 };
 
 // The span a knob covers while its mover runs, for both the engine and the display.
 struct KnobSpan { float low, high; };
-KnobSpan knobSpan (float value, Mover, float amount);
+KnobSpan knobSpan (float value, Mover, float amount, bool unipolar);
 float movedValue (float value, Mover, float amount, const Movers::Sources&);
 
 // Blends two sounds by spectrum, so one turns into the other.
@@ -106,7 +117,8 @@ class Engine
 public:
     static constexpr int samplesPerTick = 16;
 
-    void prepare (double sampleRate);
+    // memorySeconds is how far back modules can reach. Shorter saves memory.
+    void prepare (double sampleRate, double memorySeconds = 10.0);
     void reset();
 
     void setSampleMode (bool useSample) { sampleMode = useSample; }
@@ -118,19 +130,20 @@ public:
     // In place. On entry the buffers hold the live input.
     void process (float* left, float* right, int numSamples, const Settings&, const Transport&);
 
-    // Where the LFOs and envelope are now. Audio thread.
+    // Where the LFOs and envelopes are now. Audio thread.
     Movers::Sources sources() const { return movers.values (current); }
 
     // For the display. Safe from any thread.
     Movers::Sources shownMovers() const;
-    float shownLoudness() const { return loudnessShown.load (std::memory_order_relaxed); }
-    double shownLfoCycles (int lfo) const { return cyclesShown[(size_t) lfo].load (std::memory_order_relaxed); }
+    float shownLoudness (int source) const { return loudnessShown[(size_t) source].load (std::memory_order_relaxed); }
+    double shownLfoCycles (int source) const { return cyclesShown[(size_t) source].load (std::memory_order_relaxed); }
     const Scope& scope() const { return scopeData; }
     float shownProgress() const { return progressShown.load (std::memory_order_relaxed); }
     bool isMorphing() const { return morphingShown.load (std::memory_order_relaxed); }
 
 private:
     void restart();
+    void move (const Patch&, const ModuleKnobs& from, ModuleKnobs& to);
     void tick (const Settings&, double beat, double seconds);
     Frame runMorph (Frame source, int64_t position, Frame current, Context&);
     void endMorph() { morphing = false; }
@@ -144,8 +157,10 @@ private:
     Movers movers;
 
     Patch current;           // what played last, which is where a roll starts from
-    KnobValues base {};      // current knob positions, smoothed
+    ModuleKnobs base {};     // current knob positions, smoothed
     bool snapKnobs = true;
+    ModuleKnobs moved {};
+    double memorySeconds = 10.0;
 
     bool morphing = false;
     Morph morph = Morph::Cut;
@@ -174,8 +189,10 @@ private:
     int pendingMark = -1;
 
     std::array<std::atomic<float>, numMovers> moversShown {};
-    std::array<std::atomic<double>, numLfos> cyclesShown {};
-    std::atomic<float> progressShown { 0.0f }, loudnessShown { 0.0f };
+    std::array<std::atomic<bool>, numMovers> unipolarShown {};
+    std::array<std::atomic<double>, maxSources> cyclesShown {};
+    std::array<std::atomic<float>, maxSources> loudnessShown {};
+    std::atomic<float> progressShown { 0.0f };
     std::atomic<bool> morphingShown { false };
 };
 

@@ -10,7 +10,8 @@ Palette Palette::dark()
     using C = juce::Colour;
     return { C (0xff0c0c12), C (0xff14141c), C (0xff08080c), C (0xff2a2a36), C (0xff454556), C (0xfff0ece4),
              C (0xffa3a2b3), C (0xff85849a), C (0xffff3b2f), C (0xff2fd2c4), C (0xff0c0c12),
-             { C (0xffff5a3c), C (0xffffc23d), C (0xff7ddc5a), C (0xff4aa8ff), C (0xffc48bff) } };
+             { C (0xffff5a3c), C (0xffffc23d), C (0xff7ddc5a), C (0xff4aa8ff), C (0xffc48bff),
+               C (0xffb0b0b8), C (0xffff4f9a), C (0xff3fd6c6), C (0xffc08a5a) } };
 }
 
 Palette Palette::light()
@@ -18,7 +19,8 @@ Palette Palette::light()
     using C = juce::Colour;
     return { C (0xffebe8e0), C (0xfff5f3ee), C (0xffdedad0), C (0xffcdc8bc), C (0xffa39d90), C (0xff0c0c12),
              C (0xff4c4b5a), C (0xff5e5c6a), C (0xffef3326), C (0xff0a6f67), C (0xffebe8e0),
-             { C (0xffd9361c), C (0xffb07800), C (0xff2f8a1e), C (0xff1f62c4), C (0xff7d42c9) } };
+             { C (0xffd9361c), C (0xffb07800), C (0xff2f8a1e), C (0xff1f62c4), C (0xff7d42c9),
+               C (0xff6b6b73), C (0xffd1246f), C (0xff0f8f82), C (0xff8a5a2e) } };
 }
 
 juce::Font font (Face face, float height, float spacing)
@@ -94,6 +96,16 @@ void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> area, juce::
             g.fillRect (box (0.45f, 0.1f, 0.1f, 0.8f));
             g.fillRect (box (0.1f, 0.45f, 0.8f, 0.1f));
             break;
+        case Icon::Cross:
+        {
+            juce::Path cross;
+            cross.startNewSubPath (at (0.2f, 0.2f));
+            cross.lineTo (at (0.8f, 0.8f));
+            cross.startNewSubPath (at (0.8f, 0.2f));
+            cross.lineTo (at (0.2f, 0.8f));
+            g.strokePath (cross, juce::PathStrokeType (line));
+            break;
+        }
         case Icon::Reset:
         {
             // An arrow most of the way round a circle, back to the start.
@@ -118,6 +130,8 @@ void Look::setPalette (const Palette& p)
     setColour (juce::PopupMenu::headerTextColourId, p.dim);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, p.text);
     setColour (juce::PopupMenu::highlightedTextColourId, p.ground);
+    setColour (juce::ScrollBar::thumbColourId, p.lineStrong);
+    setColour (juce::ScrollBar::trackColourId, p.line.withAlpha (0.0f));
 }
 
 void Look::drawPopupMenuBackground (juce::Graphics& g, int width, int height)

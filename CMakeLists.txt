@@ -14,6 +14,7 @@ add_library(toil_dsp STATIC
     src/dsp/Chain.cpp
     src/dsp/Dynamics.cpp
     src/dsp/Engine.cpp
+    src/dsp/Modules.cpp
     src/dsp/Roll.cpp)
 target_include_directories(toil_dsp PUBLIC src)
 if(MSVC)

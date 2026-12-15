@@ -10,7 +10,7 @@ constexpr int listLines = 4;
 
 LfoPane::Bar::Bar (LfoPane& p) : pane (p)
 {
-    setTitle (p.isEnvelope() ? juce::String ("Envelope on or off") : "LFO " + juce::String (p.index + 1) + " on or off");
+    setTitle ((p.isEnvelope() ? juce::String ("Envelope ") : juce::String ("LFO ")) + juce::String (p.index + 1) + " on or off");
     setTooltip ("Click to switch on or off. Off leaves its knobs where they are set.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
@@ -31,8 +31,7 @@ void LfoPane::Bar::paint (juce::Graphics& g)
         g.drawRect (marker);
     g.setColour (on || isMouseOver() ? p.text : p.dim);
     g.setFont (labelFont());
-    g.drawText (pane.isEnvelope() ? juce::String ("ENVELOPE") : "LFO " + juce::String (pane.index + 1),
-                26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
+    g.drawText (pane.name.toUpperCase(), 26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
 }
 
 void LfoPane::Bar::mouseUp (const juce::MouseEvent& e)
@@ -73,14 +72,14 @@ void LfoPane::View::paint (juce::Graphics& g)
     if (pane.isEnvelope())
     {
         // Loudness that opens the gate is drawn solid, the rest faint.
-        const auto threshold = pane.patch.envelope.threshold;
-        const auto width = area.getWidth() / (float) history.size();
+        const auto threshold = pane.envelope().threshold;
+        const auto step = area.getWidth() / (float) history.size();
         for (size_t i = 0; i < history.size(); ++i)
         {
             const auto v = history[(written + i) % history.size()];
             const auto h = juce::jmax (1.0f, v * (bottom - top));
             g.setColour (v >= threshold ? p.dim : p.line);
-            g.fillRect ((float) i * width, bottom - h, width + 0.5f, h);
+            g.fillRect ((float) i * step, bottom - h, step + 0.5f, h);
         }
         if (threshold > 0.0f)
         {
@@ -95,7 +94,7 @@ void LfoPane::View::paint (juce::Graphics& g)
     else
     {
         // Two cycles: one and a half gone by, half still to come.
-        const auto& lfo = pane.patch.lfo[(size_t) pane.index];
+        const auto& lfo = pane.lfo();
         const auto seed = lfoSeed (pane.patch.number, pane.index);
         const auto now = area.getX() + area.getWidth() * 0.75f;
         const auto yOf = [&] (float v) { return mid - v * reach; };
@@ -149,12 +148,16 @@ void LfoPane::View::mouseUp (const juce::MouseEvent&)
 
 //==============================================================================
 
-LfoPane::LfoPane (Processor& p, int i)
-    : processor (p), index (i), bar (*this), view (*this),
-      dice (Icon::Dice, i == numLfos ? juce::String ("Random for the envelope only") : "Random for LFO " + juce::String (i + 1) + " only"),
+LfoPane::LfoPane (Processor& p, int i, SourceKind k)
+    : processor (p), index (i), kind (k), bar (*this),
+      remove (Icon::Cross, k == SourceKind::Envelope ? "Take this envelope out" : "Take this LFO out"),
+      view (*this),
+      dice (Icon::Dice, k == SourceKind::Envelope ? juce::String ("Random for this envelope only") : "Random for this LFO only"),
       lock (Icon::Unlocked, "Lock, so Random leaves this alone")
 {
     addAndMakeVisible (bar);
+    remove.onClick = [this] { processor.removeSource (index); };
+    addAndMakeVisible (remove);
     addAndMakeVisible (view);
     if (isEnvelope())
     {
@@ -172,9 +175,9 @@ LfoPane::LfoPane (Processor& p, int i)
         addDial ("Rate", 0.5f, [this] (float v) { changeLfo ([v] (Lfo& l) { l.rate = v; }); })
             .valueText = [this]
         {
-            auto lfo = patch.lfo[(size_t) index];
-            lfo.rate = (float) dials[0]->getValue();
-            return lfoRateText (lfo);
+            auto shown = lfo();
+            shown.rate = (float) dials[0]->getValue();
+            return lfoRateText (shown);
         };
         addDial ("Smooth", 0.0f, [this] (float v) { changeLfo ([v] (Lfo& l) { l.smooth = v; }); })
             .valueText = [this] { return juce::String (juce::roundToInt (dials[1]->getValue() * 100.0)) + " %"; };
@@ -192,15 +195,15 @@ LfoPane::LfoPane (Processor& p, int i)
         addAndMakeVisible (*sync);
     }
 
-    dice.onClick = [this] { processor.rollOneLfo (index); };
+    dice.onClick = [this] { processor.rollOneSource (index); };
     addAndMakeVisible (dice);
-    lock.onClick = [this] { processor.setLfoLocked (index, ! processor.locks().lfo[(size_t) index]); };
+    lock.onClick = [this] { processor.setSourceLocked (index, ! processor.locks().source[(size_t) index]); };
     addAndMakeVisible (lock);
 }
 
-Dial& LfoPane::addDial (const juce::String& name, float initial, std::function<void (float)> changed)
+Dial& LfoPane::addDial (const juce::String& label, float initial, std::function<void (float)> changed)
 {
-    auto& dial = *dials.emplace_back (std::make_unique<Dial> (name));
+    auto& dial = *dials.emplace_back (std::make_unique<Dial> (label));
     dial.setRange (0.0, 1.0);
     dial.setValue (initial, juce::dontSendNotification);
     dial.setDoubleClickReturnValue (true, initial);
@@ -212,23 +215,29 @@ Dial& LfoPane::addDial (const juce::String& name, float initial, std::function<v
 
 void LfoPane::changeLfo (const std::function<void (Lfo&)>& change)
 {
-    auto lfo = processor.shownPatch().lfo[(size_t) index];
-    change (lfo);
-    processor.setLfo (index, lfo);
+    const auto now = processor.shownPatch();
+    if (index >= now.sourceCount)
+        return;
+    auto source = now.source (index);
+    change (source.lfo);
+    processor.setSource (index, source);
 }
 
 void LfoPane::changeEnvelope (const std::function<void (Envelope&)>& change)
 {
-    auto envelope = processor.shownPatch().envelope;
-    change (envelope);
-    processor.setEnvelope (envelope);
+    const auto now = processor.shownPatch();
+    if (index >= now.sourceCount)
+        return;
+    auto source = now.source (index);
+    change (source.envelope);
+    processor.setSource (index, source);
 }
 
 void LfoPane::showShapes()
 {
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
-    const auto current = (int) patch.lfo[(size_t) index].shape;
+    const auto current = (int) lfo().shape;
     for (int s = 0; s < numShapes; ++s)
         menu.addItem (s + 1, shapeNames[s], true, s == current);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (view), [safe = juce::Component::SafePointer<LfoPane> (this)] (int picked)
@@ -240,21 +249,29 @@ void LfoPane::showShapes()
 
 void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
 {
+    if (index >= shown.sourceCount)
+        return;
     const auto wasOn = isOn();
     patch = shown;
-    live = sources[(size_t) mover()];
+    live = sources.value[(size_t) mover()];
     if (isEnvelope())
-        view.history[view.written++ % view.history.size()] = processor.display().shownLoudness();
+        view.history[view.written++ % view.history.size()] = processor.display().shownLoudness (index);
     else
         cycles = processor.display().shownLfoCycles (index);
+    const auto newName = sourceName (patch, index);
+    if (newName != name)
+    {
+        name = newName;
+        bar.repaint();
+    }
 
     std::vector<Target> now;
-    for (int b = 0; b < numBlocks; ++b)
+    for (int slot = 0; slot < patch.count; ++slot)
     {
-        const auto& info = blockInfo[(size_t) b];
-        for (int k = info.firstKnob; k < info.firstKnob + info.knobCount; ++k)
-            if (patch.mover[(size_t) k] == mover() && patch.amount[(size_t) k] > 0.0f)
-                now.push_back ({ juce::String (info.name) + " " + knobInfo[(size_t) k].name, b });
+        const auto& m = patch.module (slot);
+        for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
+            if (m.mover[(size_t) k] == mover() && m.amount[(size_t) k] > 0.0f)
+                now.push_back ({ moduleName (patch, slot) + " " + knobInfo[(size_t) k].name, (int) m.type });
     }
     if (processor.movement (Global::Mix).mover == mover())
         now.push_back ({ "Mix", -1 });
@@ -268,8 +285,8 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
     }
 
     const auto values = isEnvelope()
-        ? std::vector<float> { patch.envelope.attack, patch.envelope.release, patch.envelope.threshold }
-        : std::vector<float> { patch.lfo[(size_t) index].rate, patch.lfo[(size_t) index].smooth, patch.lfo[(size_t) index].phase };
+        ? std::vector<float> { envelope().attack, envelope().release, envelope().threshold }
+        : std::vector<float> { lfo().rate, lfo().smooth, lfo().phase };
     const auto alpha = isOn() ? 1.0f : 0.45f;
     for (size_t d = 0; d < dials.size(); ++d)
     {
@@ -280,11 +297,11 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
     view.setAlpha (alpha);
     if (sync != nullptr)
     {
-        sync->setToggleState (patch.lfo[(size_t) index].sync, juce::dontSendNotification);
+        sync->setToggleState (lfo().sync, juce::dontSendNotification);
         sync->setAlpha (alpha);
     }
 
-    const auto locked = processor.locks().lfo[(size_t) index];
+    const auto locked = processor.locks().source[(size_t) index];
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
     view.repaint();
@@ -324,17 +341,60 @@ void LfoPane::paint (juce::Graphics& g)
 
 void LfoPane::resized()
 {
-    bar.setBounds (getLocalBounds().reduced (1).removeFromTop (barHeight - 1));
+    auto top = getLocalBounds().reduced (1).removeFromTop (barHeight - 1);
+    remove.setBounds (top.removeFromRight (barHeight - 1).reduced (6));
+    bar.setBounds (top);
     if (sync != nullptr)
-        sync->setBounds (getWidth() - 58, 4, 52, barHeight - 8);
+        sync->setBounds (getWidth() - 58 - (barHeight - 1), 4, 52, barHeight - 8);
     auto foot = getLocalBounds().removeFromBottom (footHeight).reduced (8, 6);
     dice.setBounds (foot.removeFromLeft (28));
     lock.setBounds (foot.removeFromRight (28));
 
     view.setBounds (juce::Rectangle<int> (0, barHeight, getWidth(), cellHeight).reduced (8, 8));
-    const auto width = getWidth() / 3;
+    const auto third = getWidth() / 3;
     for (size_t d = 0; d < dials.size(); ++d)
-        dials[d]->setBounds (juce::Rectangle<int> ((int) d * width, barHeight + cellHeight, width, cellHeight).reduced (1, 6));
+        dials[d]->setBounds (juce::Rectangle<int> ((int) d * third, barHeight + cellHeight, third, cellHeight).reduced (1, 6));
+}
+
+//==============================================================================
+
+AddSourceTile::AddSourceTile (Processor& p)
+    : processor (p), add (Icon::Plus, "Add an LFO or an envelope")
+{
+    add.onClick = [this, safe = juce::Component::SafePointer<AddSourceTile> (this)]
+    {
+        juce::PopupMenu menu;
+        menu.setLookAndFeel (&getLookAndFeel());
+        menu.addItem (1, "LFO", ! full);
+        menu.addItem (2, "Envelope", ! full);
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
+        {
+            if (safe != nullptr && picked > 0)
+                safe->processor.addSource (picked == 1 ? SourceKind::Lfo : SourceKind::Envelope);
+        });
+    };
+    addAndMakeVisible (add);
+}
+
+void AddSourceTile::refresh (const Patch& patch)
+{
+    full = patch.sourceCount >= maxSources;
+    add.setEnabled (! full);
+}
+
+void AddSourceTile::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.setColour (p.line);
+    g.drawRect (getLocalBounds());
+    g.setColour (p.dim);
+    g.setFont (labelFont());
+    g.drawText (full ? "FULL" : "ADD", getLocalBounds().withTrimmedTop (LfoPane::barHeight + 44).withHeight (16), juce::Justification::centred);
+}
+
+void AddSourceTile::resized()
+{
+    add.setBounds (getLocalBounds().withTrimmedTop (LfoPane::barHeight).withHeight (44).withSizeKeepingCentre (36, 36));
 }
 
 } // namespace toil

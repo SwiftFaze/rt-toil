@@ -203,7 +203,7 @@ void Dial::paint (juce::Graphics& g)
 
 MoverChip::MoverChip()
 {
-    setTooltip ("What moves this knob. Click to pick, drag up or down for how far. Set the LFOs and envelope up on the LFO page.");
+    setTooltip ("What moves this knob. Click to pick, drag up or down for how far. Set the LFOs and envelopes up on the LFO page.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -213,6 +213,14 @@ void MoverChip::set (Mover newMover, float newAmount)
         return;
     mover = newMover;
     amount = newAmount;
+    repaint();
+}
+
+void MoverChip::setNames (const juce::StringArray& newNames)
+{
+    if (names == newNames)
+        return;
+    names = newNames;
     repaint();
 }
 
@@ -227,7 +235,7 @@ void MoverChip::paint (juce::Graphics& g)
     }
     g.setFont (font (Face::Mono, 11.0f));
     g.setColour (isMouseOver() ? p.text : p.dim);
-    g.drawText (dragged ? juce::String (juce::roundToInt (amount * 100.0f)) + " %" : moverNames[(int) mover],
+    g.drawText (dragged ? juce::String (juce::roundToInt (amount * 100.0f)) + " %" : names[(int) mover],
                 area.withTrimmedBottom (3), juce::Justification::centred);
 
     const auto bar = area.withSizeKeepingCentre (44, area.getHeight()).removeFromBottom (2);
@@ -263,8 +271,8 @@ void MoverChip::mouseUp (const juce::MouseEvent&)
     }
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
-    for (int i = 0; i < numMovers; ++i)
-        menu.addItem (i + 1, moverNames[i], true, i == (int) mover);
+    for (int i = 0; i < names.size(); ++i)
+        menu.addItem (i + 1, names[i], true, i == (int) mover);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
     {
         if (safe == nullptr || picked == 0)

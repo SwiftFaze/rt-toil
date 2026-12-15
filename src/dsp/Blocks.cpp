@@ -21,10 +21,10 @@ Fft::Complex unit (Fft::Complex c)
 //==============================================================================
 // Cuts
 
-void Cuts::prepare (double newSampleRate)
+void Cuts::prepare (double newSampleRate, Memory& memory)
 {
     sampleRate = newSampleRate;
-    history.prepare (sampleRate, historySeconds);
+    history.prepare (memory, sampleRate, historySeconds);
     declick.prepare (sampleRate, 0.002);
 }
 
@@ -63,7 +63,7 @@ double Cuts::eventLength (const Context& context)
         burstLength = samples;
     }
 
-    if (context.sync)
+    if (switches[0]) // Sync
     {
         // Nearest note length, ending on the grid. One in five is a triplet.
         auto beats = std::pow (2.0, std::round (std::log2 (samples * context.beatsPerSample)));
@@ -180,10 +180,10 @@ Frame Cuts::process (Frame in, Context& context)
 //==============================================================================
 // Databend
 
-void Databend::prepare (double newSampleRate)
+void Databend::prepare (double newSampleRate, Memory& memory)
 {
     sampleRate = newSampleRate;
-    history.prepare (sampleRate, 1.5);
+    history.prepare (memory, sampleRate, 1.5);
     declick.prepare (sampleRate, 0.001);
     codec.prepare (orderForSeconds (sampleRate, 0.0107));
     lastLeft.assign ((size_t) codec.bins(), {});
@@ -211,7 +211,7 @@ void Databend::resync (uint64_t seed)
     holdClock = 0.0;
 }
 
-void Databend::update (const KnobValues& v)
+void Databend::update (const KnobValues& v, const Switches&)
 {
     knobs = v;
     const auto wanted = mapping::bendType (get (knobs, Knob::BendType));
@@ -368,10 +368,10 @@ Frame Databend::process (Frame in, Context&)
 //==============================================================================
 // Grains
 
-void Grains::prepare (double newSampleRate)
+void Grains::prepare (double newSampleRate, Memory& memory)
 {
     sampleRate = newSampleRate;
-    history.prepare (sampleRate, historySeconds);
+    history.prepare (memory, sampleRate, historySeconds);
     window.resize (1025);
     for (size_t i = 0; i < window.size(); ++i)
         window[i] = 0.5f - 0.5f * std::cos (twoPi * (float) i / 1024.0f);
@@ -394,7 +394,7 @@ void Grains::resync (uint64_t seed)
     clock = lag = 0.0;
 }
 
-void Grains::update (const KnobValues& v)
+void Grains::update (const KnobValues& v, const Switches&)
 {
     knobs = v;
     grainLength = sampleRate * mapping::grainSeconds (get (v, Knob::GrainSize));
@@ -479,7 +479,7 @@ Frame Grains::process (Frame in, Context& context)
 //==============================================================================
 // Spectral
 
-void Spectral::prepare (double newSampleRate)
+void Spectral::prepare (double newSampleRate, Memory&)
 {
     sampleRate = newSampleRate;
     stft.prepare (orderForSeconds (sampleRate, 0.0427));
@@ -643,10 +643,10 @@ Frame Spectral::process (Frame in, Context&)
 //==============================================================================
 // Metal
 
-void Metal::prepare (double newSampleRate)
+void Metal::prepare (double newSampleRate, Memory& memory)
 {
     sampleRate = newSampleRate;
-    history.prepare (sampleRate, 0.3);
+    history.prepare (memory, sampleRate, 0.3);
 
     // Mode frequencies, relative to the lowest, of three real objects.
     std::vector<float> plate;
@@ -679,7 +679,7 @@ void Metal::start (uint64_t, int64_t position, const History* past)
     tuned.fill (-1.0f);
 }
 
-void Metal::update (const KnobValues& v)
+void Metal::update (const KnobValues& v, const Switches&)
 {
     knobs = v;
     const auto hz = 440.0f * mapping::semitonesToRatio (mapping::metalNote (get (v, Knob::MetalNote)) - 69.0f);

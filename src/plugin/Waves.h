@@ -6,8 +6,8 @@
 namespace toil
 {
 
-// The last six seconds of what comes out, coloured by the block that's changing it,
-// with a lane for each block and a tick where each new sound began. With a sample
+// The last six seconds of what comes out, coloured by the module that's changing it,
+// with a lane for each slot in the chain and a tick where each new sound began. With a sample
 // loaded, the whole sample runs along the top.
 class SourceStrip : public juce::Component,
                     public juce::SettableTooltipClient

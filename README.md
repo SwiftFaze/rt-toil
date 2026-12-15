@@ -13,10 +13,15 @@ the window, or press **Capture** to record what's coming in and use that.
 
 **Random.** The red strip down the left, or the `R` key. Every sound has a catalogue
 number, such as `RT 0427`. Left and right arrows go back and forward, `F` keeps a
-favourite, and the circular arrow resets to the starting sound (Back undoes it). **Range** sets how far it goes: full gives a new sound, low gives variations on
-this one. Each block has its own dice, and a lock that keeps Random away.
+favourite, and the circular arrow resets to the starting sound (Back undoes it). **Range**
+sets how far it goes: full gives a new sound, low gives variations on this one. Random
+builds the chain too, two to five blocks, the same kind more than once now and then. Each
+block has its own dice, and a lock that keeps Random away; a locked block keeps the chain as
+it is. The lock under **+** keeps the chain and rolls only the settings.
 
-**Blocks.** Click a title to switch a block on or off, drag it to change the order.
+**Blocks.** A chain of up to eight, run left to right. **+** at the end adds one, any kind,
+as often as you like, and **×** takes one out. Click a title to switch a block on or off,
+drag it to move it along the chain. Past five, the row scrolls.
 
 | Block | What it does |
 |---|---|
@@ -25,20 +30,25 @@ this one. Each block has its own dice, and a lock that keeps Random away.
 | Grains | Breaks it into a cloud of short snippets |
 | Spectral | Freezes, smears and shifts the spectrum |
 | Metal | Rings it through a string, a drum or a metal plate. Dry/Wet blends it with what went in |
+| VCA | Volume, down to silent, and Mute. Put an LFO or envelope on Volume for gating and tremolo |
+| Distortion | Drive into one of eleven shapes: Hard clip, Soft, Fold, JFET, Bright, Ease, Crush, Acid, Sines, Stairs, Ripple. Character changes the shape, Feedback and Bias make it uneven, Tone tilts it dark or bright, Punch brings the hits up or down. Always ends in a soft clip |
+| Delay | Up to five taps with Spread between them, Feedback, Diffusion for a wash, Wobble for drift, Tone. Sync puts the time in notes, Ping-pong bounces it, Repitch bends the pitch when the time moves instead of crossfading |
+| Slow | Slows down to a quarter speed and catches up every Length (a beat to four bars). Off is tape, lower in pitch; Stretch keeps the pitch. Ramp eases into it like a tape stop |
 | OTT | Squashes the result. Always last. Click its title to switch it off and on; Amount stays where it is |
 
 Every pitch lands on 0, 3, 5, 7 or 12 semitones, or the same above the octave, up to two
 octaves either way.
 
 **Watching it.** The wave at the top shows what comes out, coloured by the block changing it
-most, with a thin lane for each block and a tick with the number wherever a new sound began.
-The coloured square on each block's title is its colour.
+most, with a thin lane for each place in the chain and a tick with the number wherever a new
+sound began. The coloured square on each block's title is its colour.
 
-**Movement.** Click the plus under a knob to have it moved by one of four LFOs, or by the
-Envelope, which follows the loudness. Drag up or down on it for how far. Mix and Morph time
-have one too; Morph time is read as each new sound starts. **LFOs** at the top (or `L`)
-swaps the blocks for the LFOs. Click an LFO's title to switch it off, which leaves its knobs
-where they are set. Pick a shape by clicking it (sine, triangle, saws, square, sample & hold,
+**Movement.** Click the plus under a knob to have it moved by an LFO, or by an envelope,
+which follows the loudness. Drag up or down on it for how far. Mix and Morph time have one
+too; Morph time is read as each new sound starts. **LFOs** at the top (or `L`) swaps the
+blocks for the LFOs and envelopes: four LFOs and an envelope to start with, up to eight with
+**+**, and **×** takes one out, stilling whatever it moved. Click a title to switch it off,
+which leaves its knobs where they are set. Pick a shape by clicking it (sine, triangle, saws, square, sample & hold,
 smooth random), and set Rate, Smooth and Phase. Sync locks the rate to the beat. The
 Envelope has Attack, Release and Gate: below the gate it stays at zero. Each pane lists the
 knobs it moves. Random rolls the LFOs too, unless they're locked, but leaves them switched on
@@ -53,6 +63,10 @@ knobs, Shred flips between the two faster and faster, Melt blends the spectrum.
 play it, scroll to zoom, drag to select a piece. Drag the whole take or the piece onto a
 track. Takes are 24-bit WAVs in `R:\MUSIC\SAMPLES\RT-TOIL`, or `Documents\RT-TOIL` when
 that drive isn't there. The folder button changes it.
+
+**Automating in Live.** Mix, Random, Range, Morph, Morph time, Keep hits, OTT, OTT On and
+Output are parameters. The blocks' knobs aren't, since the chain can be anything; they are
+saved with the project.
 
 **Automating Random.** Draw on the Random parameter, or send the plugin MIDI notes. Those
 rolls depend on the place in the song, so every bounce comes out the same. They play on top

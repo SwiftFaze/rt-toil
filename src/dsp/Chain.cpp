@@ -6,24 +6,42 @@ namespace toil
 {
 
 template <typename Action>
-void Chain::withBlock (Block b, Action&& action)
+void Chain::withModule (size_t slot, Action&& action)
 {
-    switch (b)
+    auto& u = *slots[slot].units;
+    switch (type[slot])
     {
-        case Block::Cuts:     action (cuts); break;
-        case Block::Databend: action (databend); break;
-        case Block::Grains:   action (grains); break;
-        case Block::Spectral: action (spectral); break;
-        case Block::Metal:    action (metal); break;
+        case Block::Cuts:       action (u.cuts); break;
+        case Block::Databend:   action (u.databend); break;
+        case Block::Grains:     action (u.grains); break;
+        case Block::Spectral:   action (u.spectral); break;
+        case Block::Metal:      action (u.metal); break;
+        case Block::Vca:        action (u.vca); break;
+        case Block::Distortion: action (u.distortion); break;
+        case Block::Delay:      action (u.delay); break;
+        case Block::Slow:       action (u.slow); break;
     }
 }
 
-void Chain::prepare (double sampleRate)
+void Chain::prepare (double sampleRate, double memorySeconds)
 {
-    for (int b = 0; b < numBlocks; ++b)
-        withBlock ((Block) b, [&] (auto& block) { block.prepare (sampleRate); });
+    const auto size = Memory::sizeFor (sampleRate, memorySeconds);
+    for (size_t s = 0; s < slots.size(); ++s)
+    {
+        auto& slot = slots[s];
+        if (slot.memory.left.size() != size)
+            slot.memory.allocate (size);
+        if (slot.units == nullptr)
+            slot.units = std::make_unique<Units>();
+        for (int t = 0; t < numBlockTypes; ++t)
+        {
+            type[s] = (Block) t;
+            withModule (s, [&] (auto& m) { m.prepare (sampleRate, slot.memory); });
+        }
+    }
+    type.fill (Block::Cuts);
+    count = 0;
     leveller.prepare (sampleRate);
-    reorder.prepare (sampleRate, 0.006);
     levelCoeff = 1.0f - std::exp (-1.0f / (float) (sampleRate * 0.004));
 }
 
@@ -31,19 +49,23 @@ void Chain::start (const Patch& patch, uint64_t newSeed, int64_t position, const
 {
     seed = newSeed;
     source = newSource;
-    order = patch.order;
-    knobs = patch.value;
+    count = patch.count;
     leveller.reset();
-    reorder.reset();
-    for (size_t b = 0; b < (size_t) numBlocks; ++b)
+    for (size_t s = 0; s < (size_t) count; ++s)
     {
-        wanted[b] = level[b] = patch.on[b] ? 1.0f : 0.0f;
-        awake[b] = patch.on[b];
-        if (awake[b])
-            withBlock ((Block) b, [&] (auto& block)
+        const auto& m = patch.module ((int) s);
+        auto& slot = slots[s];
+        type[s] = m.type;
+        slot.knobs = m.value;
+        slot.switches = m.switches;
+        slot.wanted = slot.level = m.on ? 1.0f : 0.0f;
+        slot.awake = m.on;
+        slot.changed = slot.present = 0.0f;
+        if (slot.awake)
+            withModule (s, [&] (auto& module)
             {
-                block.update (knobs);
-                block.start (hashOf (seed, b, 1), position, source);
+                module.update (slot.knobs, slot.switches);
+                module.start (hashOf (seed, s, 1), position, source);
             });
     }
 }
@@ -51,68 +73,78 @@ void Chain::start (const Patch& patch, uint64_t newSeed, int64_t position, const
 void Chain::resync (uint64_t newSeed)
 {
     seed = newSeed;
-    for (size_t b = 0; b < (size_t) numBlocks; ++b)
-        withBlock ((Block) b, [&] (auto& block) { block.resync (hashOf (seed, b, 2)); });
+    for (size_t s = 0; s < (size_t) count; ++s)
+        withModule (s, [&] (auto& module) { module.resync (hashOf (seed, s, 2)); });
 }
 
-void Chain::update (const std::array<Block, numBlocks>& newOrder, const BlockLevels& levels, const KnobValues& values)
+bool Chain::fits (const Patch& patch) const
 {
-    if (newOrder != order)
+    if (patch.count != count)
+        return false;
+    for (int s = 0; s < count; ++s)
+        if (patch.module (s).type != type[(size_t) s])
+            return false;
+    return true;
+}
+
+void Chain::update (const Patch& shape, const ModuleLevels& levels, const ModuleKnobs& values)
+{
+    for (size_t s = 0; s < (size_t) count; ++s)
     {
-        order = newOrder;
-        reorder.arm();
+        auto& slot = slots[s];
+        slot.wanted = levels[s];
+        slot.knobs = values[s];
+        slot.switches = shape.module ((int) s).switches;
+        if (slot.awake)
+            withModule (s, [&] (auto& module) { module.update (slot.knobs, slot.switches); });
     }
-    wanted = levels;
-    knobs = values;
-    for (size_t b = 0; b < (size_t) numBlocks; ++b)
-        if (awake[b])
-            withBlock ((Block) b, [&] (auto& block) { block.update (knobs); });
 }
 
 Frame Chain::process (Frame in, int64_t position, Context& context)
 {
     auto x = in;
-    for (const auto id : order)
+    for (size_t s = 0; s < (size_t) count; ++s)
     {
-        const auto b = (size_t) id;
-        auto& amount = level[b];
-        amount += (wanted[b] - amount) * levelCoeff;
-        if (std::abs (wanted[b] - amount) < 1.0e-4f)
-            amount = wanted[b];
+        auto& slot = slots[s];
+        auto& amount = slot.level;
+        amount += (slot.wanted - amount) * levelCoeff;
+        if (std::abs (slot.wanted - amount) < 1.0e-4f)
+            amount = slot.wanted;
 
         if (amount == 0.0f)
         {
-            awake[b] = false; // costs nothing while switched off
+            slot.awake = false; // costs nothing while switched off
             continue;
         }
-        withBlock (id, [&] (auto& block)
+        withModule (s, [&] (auto& module)
         {
-            if (! awake[b])
+            if (! slot.awake)
             {
-                awake[b] = true;
-                block.update (knobs);
-                block.start (hashOf (seed, b, 3), position, source);
+                slot.awake = true;
+                module.update (slot.knobs, slot.switches);
+                module.start (hashOf (seed, s, 3), position, source);
             }
             const auto before = x;
-            x = mixFrames (x, block.process (x, context), amount);
+            x = mixFrames (x, module.process (x, context), amount);
             const auto d = x - before;
-            changed[b] += d.l * d.l + d.r * d.r;
-            present[b] += before.l * before.l + before.r * before.r + x.l * x.l + x.r * x.r;
+            slot.changed += d.l * d.l + d.r * d.r;
+            slot.present += before.l * before.l + before.r * before.r + x.l * x.l + x.r * x.r;
         });
     }
-    return leveller.process (reorder.process (x), in);
+    return leveller.process (x, in);
 }
 
-BlockActivity Chain::takeActivity()
+ModuleActivity Chain::takeActivity()
 {
-    BlockActivity out {};
-    for (size_t b = 0; b < out.size(); ++b)
+    ModuleActivity out {};
+    for (size_t s = 0; s < (size_t) count; ++s)
     {
         // Against the average of what went in and what came out, so silencing the
         // sound and replacing it both count fully. Near silence counts as nothing.
-        const auto reference = present[b] * 0.5f;
-        out[b] = reference > 1.0e-6f ? std::min (1.0f, std::sqrt (changed[b] / reference)) : 0.0f;
-        changed[b] = present[b] = 0.0f;
+        auto& slot = slots[s];
+        const auto reference = slot.present * 0.5f;
+        out[s] = reference > 1.0e-6f ? std::min (1.0f, std::sqrt (slot.changed / reference)) : 0.0f;
+        slot.changed = slot.present = 0.0f;
     }
     return out;
 }

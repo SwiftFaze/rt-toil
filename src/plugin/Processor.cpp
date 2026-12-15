@@ -63,10 +63,6 @@ Processor::Processor (juce::File libraryFolder)
       library (libraryFolder),
       state (*this, nullptr, "RtToil", createParameterLayout())
 {
-    for (size_t k = 0; k < knobValues.size(); ++k)
-        knobValues[k] = state.getRawParameterValue (knobParam ((int) k));
-    for (size_t b = 0; b < blockValues.size(); ++b)
-        blockValues[b] = state.getRawParameterValue (blockParam ((int) b));
     mixValue = state.getRawParameterValue (id::mix);
     outputValue = state.getRawParameterValue (id::output);
     ottValue = state.getRawParameterValue (id::ott);
@@ -77,10 +73,8 @@ Processor::Processor (juce::File libraryFolder)
     morphValue = state.getRawParameterValue (id::morph);
     morphTimeValue = state.getRawParameterValue (id::morphTime);
     morphTimeParameter = state.getParameter (id::morphTime);
-    syncValue = state.getRawParameterValue (id::sync);
 
-    setHidden (Patch {});
-    held = parameterPatch();
+    held = edited;
     visited.push_back (held);
     const juce::WeakReference<Processor> first (this); // makes the shared pointer before other threads need it
     formats.registerBasicFormats();
@@ -94,32 +88,10 @@ Processor::~Processor()
 
 //== The sound
 
-Patch Processor::parameterPatch() const
+Patch Processor::editedPatch() const
 {
-    Patch patch;
-    patch.number = number.load();
-    patch.order = orderFromIndex (order.load());
-    patch.sync = syncValue->load() > 0.5f;
-    for (size_t b = 0; b < blockValues.size(); ++b)
-        patch.on[b] = blockValues[b]->load() > 0.5f;
-    for (size_t k = 0; k < knobValues.size(); ++k)
-    {
-        patch.value[k] = knobValues[k]->load();
-        patch.mover[k] = (Mover) movers[k].load();
-        patch.amount[k] = amounts[k].load();
-    }
-    for (size_t i = 0; i < lfos.size(); ++i)
-    {
-        auto& lfo = patch.lfo[i];
-        lfo.shape = (LfoShape) lfos[i].shape.load();
-        lfo.rate = lfos[i].rate.load();
-        lfo.sync = lfos[i].sync.load();
-        lfo.smooth = lfos[i].smooth.load();
-        lfo.phase = lfos[i].phase.load();
-        lfo.on = lfos[i].on.load();
-    }
-    patch.envelope = { envelopeAttack.load(), envelopeRelease.load(), envelopeThreshold.load(), envelopeOn.load() };
-    return patch;
+    const juce::SpinLock::ScopedLockType lock (editedLock);
+    return edited;
 }
 
 Patch Processor::shownPatch() const
@@ -129,61 +101,30 @@ Patch Processor::shownPatch() const
         const juce::SpinLock::ScopedLockType lock (shownLock);
         return overlayShown;
     }
-    return parameterPatch();
-}
-
-void Processor::setParameter (const juce::String& name, float value)
-{
-    auto* parameter = state.getParameter (name);
-    const auto normalised = parameter->convertTo0to1 (value);
-    if (std::abs (parameter->getValue() - normalised) < 1.0e-7f)
-        return;
-    parameter->beginChangeGesture();
-    parameter->setValueNotifyingHost (normalised);
-    parameter->endChangeGesture();
-}
-
-void Processor::setHidden (const Patch& patch)
-{
-    number = patch.number;
-    order = indexFromOrder (patch.order);
-    for (size_t k = 0; k < movers.size(); ++k)
-    {
-        movers[k] = (int) patch.mover[k];
-        amounts[k] = patch.amount[k];
-    }
-    for (size_t i = 0; i < lfos.size(); ++i)
-    {
-        const auto& lfo = patch.lfo[i];
-        lfos[i].shape = (int) lfo.shape;
-        lfos[i].rate = lfo.rate;
-        lfos[i].sync = lfo.sync;
-        lfos[i].smooth = lfo.smooth;
-        lfos[i].phase = lfo.phase;
-        lfos[i].on = lfo.on;
-    }
-    envelopeAttack = patch.envelope.attack;
-    envelopeRelease = patch.envelope.release;
-    envelopeThreshold = patch.envelope.threshold;
-    envelopeOn = patch.envelope.on;
+    return editedPatch();
 }
 
 void Processor::apply (const Patch& patch, Apply how)
 {
     {
-        const juce::SpinLock::ScopedLockType lock (incomingLock);
-        incoming = { patch, how, true };
-        writing = true;
+        const juce::SpinLock::ScopedLockType lock (editedLock);
+        edited = patch;
     }
-    setHidden (patch);
-    setParameter (id::sync, patch.sync ? 1.0f : 0.0f);
-    for (int b = 0; b < numBlocks; ++b)
-        setParameter (blockParam (b), patch.on[(size_t) b] ? 1.0f : 0.0f);
-    for (int k = 0; k < numKnobs; ++k)
-        setParameter (knobParam (k), patch.value[(size_t) k]);
-    writing = false;
+    {
+        const juce::SpinLock::ScopedLockType lock (incomingLock);
+        // A morph still on its way stays a morph, even if an edit follows it at once.
+        const auto morph = how == Apply::WithMorph || (incoming.waiting && incoming.how == Apply::WithMorph);
+        incoming = { patch, morph ? Apply::WithMorph : Apply::Silently, true };
+    }
     overlayIsShown = false;
     updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
+}
+
+void Processor::edit (const std::function<void (Patch&)>& change)
+{
+    auto patch = shownPatch(); // an automated roll, if one is showing, is kept and edited
+    change (patch);
+    apply (patch, Apply::Silently);
 }
 
 void Processor::keepRoll()
@@ -255,18 +196,18 @@ void Processor::roll()
     recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, range, locked); }));
 }
 
-void Processor::rollOneBlock (int block)
+void Processor::rollOneModule (int slot)
 {
     const auto base = shownPatch();
     const auto range = rangeValue->load();
-    recall (findGoodRoll ([&] (int n) { return rollBlock (n, base, range, (Block) block); }));
+    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, range, slot); }));
 }
 
-void Processor::rollOneLfo (int pane)
+void Processor::rollOneSource (int index)
 {
     const auto base = shownPatch();
     const auto range = rangeValue->load();
-    recall (findGoodRoll ([&] (int n) { return rollLfo (n, base, range, pane); }));
+    recall (findGoodRoll ([&] (int n) { return rollSource (n, base, range, index); }));
 }
 
 void Processor::reset()
@@ -274,42 +215,166 @@ void Processor::reset()
     recall (Patch {});
 }
 
-void Processor::setOrder (const std::array<Block, numBlocks>& newOrder)
+void Processor::setKnob (int slot, Knob knob, float value)
 {
-    keepRoll();
-    order = indexFromOrder (newOrder);
-    updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count)
+            p.module (slot).value[(size_t) knob] = juce::jlimit (0.0f, 1.0f, value);
+    });
 }
 
-void Processor::setMover (int knob, Mover mover, float amount)
+void Processor::setModuleOn (int slot, bool on)
 {
-    keepRoll();
-    movers[(size_t) knob] = (int) mover;
-    amounts[(size_t) knob] = juce::jlimit (0.0f, 1.0f, amount);
-    updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count)
+            p.module (slot).on = on;
+    });
 }
 
-void Processor::setLfo (int index, const Lfo& lfo)
+void Processor::setModuleSwitch (int slot, int which, bool on)
 {
-    keepRoll();
-    auto& slot = lfos[(size_t) index];
-    slot.shape = (int) lfo.shape;
-    slot.rate = juce::jlimit (0.0f, 1.0f, lfo.rate);
-    slot.sync = lfo.sync;
-    slot.smooth = juce::jlimit (0.0f, 1.0f, lfo.smooth);
-    slot.phase = juce::jlimit (0.0f, 1.0f, lfo.phase);
-    slot.on = lfo.on;
-    updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count && which < switchCount (p.module (slot).type))
+            p.module (slot).switches[(size_t) which] = on;
+    });
 }
 
-void Processor::setEnvelope (const Envelope& envelope)
+void Processor::setMover (int slot, Knob knob, Mover mover, float amount)
 {
-    keepRoll();
-    envelopeAttack = juce::jlimit (0.0f, 1.0f, envelope.attack);
-    envelopeRelease = juce::jlimit (0.0f, 1.0f, envelope.release);
-    envelopeThreshold = juce::jlimit (0.0f, 1.0f, envelope.threshold);
-    envelopeOn = envelope.on;
-    updateHostDisplay (ChangeDetails {}.withNonParameterStateChanged (true));
+    edit ([&] (Patch& p)
+    {
+        if (slot >= p.count)
+            return;
+        auto& m = p.module (slot);
+        m.mover[(size_t) knob] = mover;
+        m.amount[(size_t) knob] = mover == Mover::None ? 0.0f : juce::jlimit (0.0f, 1.0f, amount);
+    });
+}
+
+// Lock bits for modules follow the modules as they move.
+namespace
+{
+int moveBits (int bits, const std::function<int (int)>& newSlotOf)
+{
+    auto out = bits & ~((1 << maxModules) - 1);
+    for (int s = 0; s < maxModules; ++s)
+        if ((bits >> s & 1) != 0)
+            if (const auto to = newSlotOf (s); to >= 0 && to < maxModules)
+                out |= 1 << to;
+    return out;
+}
+}
+
+bool Processor::addModule (Block type)
+{
+    auto added = false;
+    edit ([&] (Patch& p)
+    {
+        if (p.count >= maxModules)
+            return;
+        p.module (p.count++) = Module (type);
+        added = true;
+    });
+    return added;
+}
+
+void Processor::removeModule (int slot)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot >= p.count)
+            return;
+        for (int i = slot; i + 1 < p.count; ++i)
+            p.module (i) = p.module (i + 1);
+        --p.count;
+    });
+    lockBits = moveBits (lockBits, [slot] (int s) { return s < slot ? s : s == slot ? -1 : s - 1; });
+}
+
+void Processor::moveModule (int from, int to)
+{
+    if (from == to)
+        return;
+    edit ([&] (Patch& p)
+    {
+        if (from >= p.count || to >= p.count)
+            return;
+        const auto moving = p.module (from);
+        if (from < to)
+            for (int i = from; i < to; ++i)
+                p.module (i) = p.module (i + 1);
+        else
+            for (int i = from; i > to; --i)
+                p.module (i) = p.module (i - 1);
+        p.module (to) = moving;
+    });
+    lockBits = moveBits (lockBits, [from, to] (int s)
+    {
+        if (s == from) return to;
+        if (from < to && s > from && s <= to) return s - 1;
+        if (to < from && s >= to && s < from) return s + 1;
+        return s;
+    });
+}
+
+void Processor::setSource (int index, const Source& source)
+{
+    edit ([&] (Patch& p)
+    {
+        if (index >= p.sourceCount)
+            return;
+        auto& to = p.sources[(size_t) index];
+        to = source;
+        auto& lfo = to.lfo;
+        lfo.rate = juce::jlimit (0.0f, 1.0f, lfo.rate);
+        lfo.smooth = juce::jlimit (0.0f, 1.0f, lfo.smooth);
+        lfo.phase = juce::jlimit (0.0f, 1.0f, lfo.phase);
+        auto& env = to.envelope;
+        env.attack = juce::jlimit (0.0f, 1.0f, env.attack);
+        env.release = juce::jlimit (0.0f, 1.0f, env.release);
+        env.threshold = juce::jlimit (0.0f, 1.0f, env.threshold);
+    });
+}
+
+bool Processor::addSource (SourceKind kind)
+{
+    auto added = false;
+    edit ([&] (Patch& p)
+    {
+        if (p.sourceCount >= maxSources)
+            return;
+        auto& source = p.sources[(size_t) p.sourceCount++];
+        source = {};
+        source.kind = kind;
+        added = true;
+    });
+    return added;
+}
+
+void Processor::removeSource (int index)
+{
+    edit ([&] (Patch& p)
+    {
+        if (index < p.sourceCount)
+            toil::removeSource (p, index);
+    });
+    for (auto& m : movements)
+    {
+        const auto now = afterRemoving ((Mover) m.mover.load(), index);
+        if (now == Mover::None)
+            m.amount = 0.0f;
+        m.mover = (int) now;
+    }
+    // Locks on the sources after it move down one.
+    const auto bits = lockBits.load();
+    auto out = bits & ~(((1 << maxSources) - 1) << sourceLockShift);
+    for (int i = 0; i < maxSources; ++i)
+        if (i != index && (bits >> (sourceLockShift + i) & 1) != 0)
+            out |= 1 << (sourceLockShift + (i < index ? i : i - 1));
+    lockBits = out;
 }
 
 Movement Processor::movement (Global which) const
@@ -330,23 +395,22 @@ Locks Processor::locks() const
 {
     Locks result {};
     const auto bits = lockBits.load();
-    for (size_t b = 0; b < result.block.size(); ++b)
-        result.block[b] = (bits >> b & 1) != 0;
-    for (size_t i = 0; i < result.lfo.size(); ++i)
-        result.lfo[i] = (bits >> (numBlocks + i) & 1) != 0;
+    for (size_t s = 0; s < result.module.size(); ++s)
+        result.module[s] = (bits >> s & 1) != 0;
+    for (size_t i = 0; i < result.source.size(); ++i)
+        result.source[i] = (bits >> (sourceLockShift + (int) i) & 1) != 0;
+    result.chain = (bits & chainLockBit) != 0;
     return result;
 }
 
-void Processor::setLfoLocked (int pane, bool locked)
+namespace
 {
-    setLocked (numBlocks + pane, locked);
+int withBit (int bits, int bit, bool on) { return on ? bits | bit : bits & ~bit; }
 }
 
-void Processor::setLocked (int block, bool locked)
-{
-    const auto bit = 1 << block;
-    lockBits = locked ? lockBits.load() | bit : lockBits.load() & ~bit;
-}
+void Processor::setModuleLocked (int slot, bool locked) { lockBits = withBit (lockBits, 1 << slot, locked); }
+void Processor::setSourceLocked (int index, bool locked) { lockBits = withBit (lockBits, 1 << (sourceLockShift + index), locked); }
+void Processor::setChainLocked (bool locked) { lockBits = withBit (lockBits, chainLockBit, locked); }
 
 //== The source
 
@@ -496,8 +560,6 @@ Transport Processor::readTransport() const
 
 Settings Processor::readSettings()
 {
-    if (! writing)
-        held = parameterPatch();
     Settings settings;
     settings.patch = overlayOn ? overlay : held;
     settings.morph = (Morph) juce::roundToInt (morphValue->load());
@@ -544,6 +606,8 @@ void Processor::takeIncoming()
         return;
     incoming.waiting = false;
     held = incoming.patch;
+    if (incoming.how == Apply::Silently && overlayOn)
+        overlayIsShown = false; // the roll was kept, and is now held
     overlayOn = overlayDirty = false;
     if (incoming.how == Apply::WithMorph)
         engine.roll (held, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
@@ -659,7 +723,7 @@ void Processor::getStateInformation (juce::MemoryBlock& destination)
 {
     juce::XmlElement xml ("RtToilProject");
     xml.addChildElement (state.copyState().createXml().release());
-    xml.addChildElement (toXml (parameterPatch()).release());
+    xml.addChildElement (toXml (editedPatch()).release());
     xml.setAttribute ("locks", lockBits.load());
     for (const auto [which, name] : { std::pair { Global::Mix, "mix" }, std::pair { Global::MorphTime, "morphTime" } })
     {
@@ -668,7 +732,7 @@ void Processor::getStateInformation (juce::MemoryBlock& destination)
             continue;
         auto* e = xml.createNewChildElement ("Movement");
         e->setAttribute ("of", name);
-        e->setAttribute ("mover", moverNames[(int) m.mover]);
+        e->setAttribute ("mover", (int) m.mover);
         e->setAttribute ("amount", m.amount);
     }
     if (shownSample != nullptr)
@@ -685,24 +749,48 @@ void Processor::setStateInformation (const void* data, int size)
     if (xml == nullptr || ! xml->hasTagName ("RtToilProject"))
         return;
 
-    writing = true;
-    if (const auto* patch = xml->getChildByName ("Patch"))
-        setHidden (patchFromXml (*patch));
+    Patch patch;
+    const auto* patchXml = xml->getChildByName ("Patch");
+    if (patchXml != nullptr)
+        patch = patchFromXml (*patchXml);
     if (const auto* saved = xml->getChildByName (state.state.getType()))
+        state.replaceState (juce::ValueTree::fromXml (*saved));
+    apply (patch, Apply::Silently);
+
+    // Projects from before the chain kept five block locks, then five source locks.
+    const auto legacy = patchXml != nullptr && patchXml->getIntAttribute ("format", 1) < 2;
+    if (legacy)
     {
-        juce::XmlElement upgraded (*saved);
-        upgradeKnobIds (upgraded, "PARAM", "id");
-        state.replaceState (juce::ValueTree::fromXml (upgraded));
+        const auto old = xml->getIntAttribute ("locks");
+        int bits = 0;
+        for (int s = 0; s < 5; ++s)
+            for (int b = 0; b < 5; ++b)
+                if (patch.module (s).type == (Block) b && (old >> b & 1) != 0) // the five old blocks kept their numbers
+                    bits |= 1 << s;
+        for (int i = 0; i < 5; ++i)
+            if ((old >> (5 + i) & 1) != 0)
+                bits |= 1 << (sourceLockShift + i);
+        lockBits = bits;
     }
-    writing = false;
-    lockBits = xml->getIntAttribute ("locks");
+    else
+    {
+        lockBits = xml->getIntAttribute ("locks");
+    }
     for (auto& m : movements)
+    {
         m.mover = (int) Mover::None;
+        m.amount = 0.0f;
+    }
     for (const auto* e : xml->getChildWithTagNameIterator ("Movement"))
     {
-        const auto mover = moverNames.indexOf (e->getStringAttribute ("mover"));
+        // Older projects named the mover. Those names map onto the first five sources.
+        const auto text = e->getStringAttribute ("mover");
+        const auto oldNames = juce::StringArray { "None", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "Envelope" };
+        const auto mover = text.containsOnly ("0123456789") ? text.getIntValue() : oldNames.indexOf (text);
+        if (mover < 1 || mover > patch.sourceCount)
+            continue;
         auto& to = movements[(size_t) (e->getStringAttribute ("of") == "mix" ? Global::Mix : Global::MorphTime)];
-        to.mover = juce::jmax (0, mover);
+        to.mover = mover;
         to.amount = juce::jlimit (0.0f, 1.0f, (float) e->getDoubleAttribute ("amount"));
     }
     dropRequested = true;
@@ -714,7 +802,7 @@ void Processor::setStateInformation (const void* data, int size)
     {
         if (weak == nullptr)
             return;
-        weak->visited = { weak->parameterPatch() };
+        weak->visited = { weak->editedPatch() };
         weak->cursor = 0;
         if (useSample && file.existsAsFile())
             weak->loadSample (file, false);

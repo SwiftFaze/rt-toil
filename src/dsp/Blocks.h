@@ -1,10 +1,10 @@
 #pragma once
 
-// The five sound blocks. They share one shape:
-//   prepare  allocates, once
+// The modules. They share one shape:
+//   prepare  allocates, once. Long recordings go in the slot's shared memory
 //   start    clears everything for a new sound
 //   resync   reseeds the dice, so a bar sounds the same on every bounce
-//   update   reads the knobs, a few thousand times a second
+//   update   reads the knobs and switches, a few thousand times a second
 //   process  one sample in, one sample out, never allocating
 
 #include "History.h"
@@ -23,7 +23,6 @@ struct Context
 {
     double beat = 0.0;
     double beatsPerSample = 0.0;
-    bool sync = false;
     bool sampleJump = false; // a block sets this to move a loaded sample's playhead elsewhere
 };
 
@@ -57,10 +56,10 @@ private:
 class Cuts
 {
 public:
-    void prepare (double sampleRate);
+    void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t position, const History* past);
     void resync (uint64_t seed);
-    void update (const KnobValues& v) { knobs = v; }
+    void update (const KnobValues& v, const Switches& s) { knobs = v; switches = s; }
     Frame process (Frame in, Context&);
 
 private:
@@ -71,6 +70,7 @@ private:
 
     double sampleRate = 48000.0;
     KnobValues knobs {};
+    Switches switches {};
     Rng rng;
     History history;
     Declick declick;
@@ -86,10 +86,10 @@ private:
 class Databend
 {
 public:
-    void prepare (double sampleRate);
+    void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t position, const History* past);
     void resync (uint64_t seed);
-    void update (const KnobValues&);
+    void update (const KnobValues&, const Switches&);
     Frame process (Frame in, Context&);
 
 private:
@@ -123,10 +123,10 @@ private:
 class Grains
 {
 public:
-    void prepare (double sampleRate);
+    void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t position, const History* past);
     void resync (uint64_t seed);
-    void update (const KnobValues&);
+    void update (const KnobValues&, const Switches&);
     Frame process (Frame in, Context&);
 
 private:
@@ -153,10 +153,10 @@ private:
 class Spectral
 {
 public:
-    void prepare (double sampleRate);
+    void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t position, const History* past);
     void resync (uint64_t seed);
-    void update (const KnobValues& v) { knobs = v; }
+    void update (const KnobValues& v, const Switches& s) { knobs = v; switches = s; }
     Frame process (Frame in, Context&);
 
 private:
@@ -176,6 +176,7 @@ private:
 
     double sampleRate = 48000.0;
     KnobValues knobs {};
+    Switches switches {};
     Rng rng;
     Stft stft;
     std::array<Channel, 2> channels;
@@ -191,10 +192,10 @@ private:
 class Metal
 {
 public:
-    void prepare (double sampleRate);
+    void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t position, const History* past);
     void resync (uint64_t) { fmPhase = 0.0f; }
-    void update (const KnobValues&);
+    void update (const KnobValues&, const Switches&);
     Frame process (Frame in, Context&);
 
 private:

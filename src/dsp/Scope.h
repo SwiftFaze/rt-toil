@@ -1,8 +1,8 @@
 #pragma once
 
 // The last few seconds of sound for the display: what went in, what came out, which
-// blocks were changing it, and where a new sound began. Written by the audio thread,
-// read by the screen.
+// modules were changing it and what kind they were, and where a new sound began.
+// Written by the audio thread, read by the screen.
 
 #include "Patch.h"
 
@@ -14,7 +14,8 @@
 namespace toil
 {
 
-using BlockActivity = std::array<float, numBlocks>; // 0 = untouched, 1 = nothing like what went in
+using ModuleActivity = std::array<float, maxModules>; // by slot. 0 = untouched, 1 = nothing like what went in
+using ModuleKinds = std::array<int8_t, maxModules>;    // the Block in each slot, or -1
 
 class Scope
 {
@@ -24,7 +25,8 @@ public:
     struct Column
     {
         float in = 0.0f, out = 0.0f; // peaks
-        BlockActivity acting {};
+        ModuleActivity acting {};
+        ModuleKinds kind {};
         int mark = -1; // the number of a sound that began here
     };
 
@@ -43,14 +45,17 @@ public:
         return ++counted >= samplesPerColumn;
     }
 
-    void finish (const BlockActivity& acting, int mark)
+    void finish (const ModuleActivity& acting, const ModuleKinds& kinds, int mark)
     {
         const auto i = (size_t) write.load (std::memory_order_relaxed);
         auto& c = columns[i];
         c.in.store (peakIn, std::memory_order_relaxed);
         c.out.store (peakOut, std::memory_order_relaxed);
         for (size_t b = 0; b < acting.size(); ++b)
+        {
             c.acting[b].store (acting[b], std::memory_order_relaxed);
+            c.kind[b].store (kinds[b], std::memory_order_relaxed);
+        }
         c.mark.store (mark, std::memory_order_relaxed);
         write.store ((int) (i + 1) % length, std::memory_order_release);
         counted = 0;
@@ -65,7 +70,10 @@ public:
         out.in = c.in.load (std::memory_order_relaxed);
         out.out = c.out.load (std::memory_order_relaxed);
         for (size_t b = 0; b < out.acting.size(); ++b)
+        {
             out.acting[b] = c.acting[b].load (std::memory_order_relaxed);
+            out.kind[b] = c.kind[b].load (std::memory_order_relaxed);
+        }
         out.mark = c.mark.load (std::memory_order_relaxed);
         return out;
     }
@@ -74,7 +82,8 @@ private:
     struct Stored
     {
         std::atomic<float> in { 0.0f }, out { 0.0f };
-        std::array<std::atomic<float>, numBlocks> acting {};
+        std::array<std::atomic<float>, maxModules> acting {};
+        std::array<std::atomic<int8_t>, maxModules> kind {};
         std::atomic<int> mark { -1 };
     };
     std::array<Stored, length> columns;

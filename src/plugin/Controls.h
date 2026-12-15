@@ -81,6 +81,7 @@ class MoverChip : public juce::Component,
 public:
     MoverChip();
     void set (Mover, float amount);
+    void setNames (const juce::StringArray&); // "None", then each source
     std::function<void (Mover, float)> onChange;
 
     void paint (juce::Graphics&) override;
@@ -91,6 +92,7 @@ public:
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
 
 private:
+    juce::StringArray names { "None" };
     Mover mover = Mover::None;
     float amount = 0.0f, amountAtStart = 0.0f;
     bool dragged = false;
