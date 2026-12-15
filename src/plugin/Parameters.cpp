@@ -1,190 +1,215 @@
 #include "Parameters.h"
 
-#include "../dsp/FxMapping.h"
-
-namespace skitter
+namespace toil
 {
 
 namespace
 {
-constexpr std::array<double, 6> rateBeats { 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-const juce::StringArray rateNames { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
-constexpr int defaultRate = 3;
+juce::String percent (float v) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
+juce::String semitones (float v) { return (v > 0.0f ? "+" : "") + juce::String (juce::roundToInt (v)) + " st"; }
 
-juce::String percent (float v, int = 0) { return juce::String (juce::roundToInt (v * 100.0f)) + " %"; }
-
-juce::String decibels (float db, int = 0)
+juce::String duration (float seconds)
 {
-    return (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB";
+    if (seconds < 0.01f)
+        return juce::String (seconds * 1000.0f, 1) + " ms";
+    return seconds < 1.0f ? juce::String (juce::roundToInt (seconds * 1000.0f)) + " ms"
+                          : juce::String (seconds, 2) + " s";
 }
 
-juce::String milliseconds (double seconds)
+juce::String material (float v)
 {
-    const auto ms = seconds * 1000.0;
-    return juce::String (ms, ms < 10.0 ? 1 : 0) + " ms";
-}
-
-juce::String count (int n, const char* noun)
-{
-    return juce::String (n) + " " + noun + (n == 1 ? "" : "s");
-}
-
-juce::String signedSemitones (double st)
-{
-    const auto rounded = juce::roundToInt (st);
-    return rounded == 0 ? juce::String ("level") : (rounded > 0 ? "+" : "") + juce::String (rounded) + " st";
+    return v < 0.2f ? "String" : v < 0.65f ? "Drum" : "Plate";
 }
 }
 
-juce::String ids::step (int index, StepField field)
+juce::String blockParam (int block) { return juce::String (blockInfo[(size_t) block].id) + "_on"; }
+
+juce::String catalogueNumber (int number) { return "RT " + juce::String (number).paddedLeft ('0', 4); }
+
+juce::String knobText (Knob knob, float v)
 {
-    constexpr std::array<const char*, 4> suffix { "fx", "x", "y", "chance" };
-    return "step" + juce::String (index + 1).paddedLeft ('0', 2) + "_" + suffix[(size_t) field];
+    using namespace mapping;
+    switch (knob)
+    {
+        case Knob::CutLength:    return duration (cutSeconds (v));
+        case Knob::CutJump:      return v < 0.005f ? juce::String ("Off") : duration (cutJumpSeconds (v));
+        case Knob::CutPitch:     return juce::String::fromUTF8 ("\xc2\xb1") + juce::String (juce::roundToInt (cutPitchRange (v))) + " st";
+        case Knob::BendBlock:    return duration (bendBlockSeconds (v));
+        case Knob::BendType:
+            return juce::StringArray { "Bits", "Codec", "Skips", "Tearing" }[(int) bendType (v)];
+        case Knob::BendCrush:    return v < 0.02f ? juce::String ("Off") : juce::String (crushBits (v), 1) + " bit";
+        case Knob::GrainSize:    return duration (grainSeconds (v));
+        case Knob::GrainDensity: return "x " + juce::String (grainOverlap (v), 1);
+        case Knob::GrainSpray:   return duration (grainSpraySeconds (v));
+        case Knob::GrainPitch:   return semitones (grainSemitones (v));
+        case Knob::GrainStretch: return "x " + juce::String (1.0f / grainHeadSpeed (v), 1);
+        case Knob::SpecShift:    return semitones (spectralSemitones (v));
+        case Knob::MetalNote:    return juce::MidiMessage::getMidiNoteName ((int) metalNote (v), true, true, 3);
+        case Knob::MetalRing:    return duration (metalRingSeconds (v));
+        case Knob::MetalMaterial: return material (v);
+        case Knob::CutStutter: case Knob::CutSilence: case Knob::BendDamage: case Knob::SpecFreeze:
+        case Knob::SpecSmear: case Knob::MetalFm:
+            break;
+    }
+    return percent (v);
+}
+
+juce::String lfoRateText (const Lfo& lfo)
+{
+    if (lfo.sync)
+        return mapping::divisionNames[(size_t) mapping::lfoDivision (lfo.rate)];
+    const auto hz = mapping::lfoHz (lfo.rate);
+    return juce::String (hz, hz < 1.0f ? 2 : 1) + " Hz";
+}
+
+juce::String attackText (float v)
+{
+    const auto seconds = mapping::levelAttackSeconds (v);
+    return seconds <= 0.0f ? juce::String ("Instant") : duration (seconds);
+}
+
+juce::String releaseText (float v) { return duration (mapping::levelReleaseSeconds (v)); }
+
+void upgradeKnobIds (juce::XmlElement& parent, const juce::String& childTag, const juce::String& idAttribute)
+{
+    // Speed and Block used to make things shorter to the right.
+    struct Renamed { const char* from; const char* to; };
+    constexpr Renamed flipped[] { { "cut_speed", "cut_length" }, { "bend_block", "bend_block_len" } };
+    for (auto* child : parent.getChildWithTagNameIterator (childTag))
+        for (const auto& r : flipped)
+            if (child->getStringAttribute (idAttribute) == r.from)
+            {
+                child->setAttribute (idAttribute, r.to);
+                child->setAttribute ("value", 1.0 - child->getDoubleAttribute ("value", 0.5));
+            }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
-    using namespace juce;
-    AudioProcessorValueTreeState::ParameterLayout layout;
+    using Float = juce::AudioParameterFloat;
+    using Bool = juce::AudioParameterBool;
+    using Attributes = juce::AudioParameterFloatAttributes;
+    const juce::NormalisableRange<float> unit { 0.0f, 1.0f };
+    const auto asPercent = Attributes().withStringFromValueFunction ([] (float v, int) { return percent (v); })
+                                       .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue() / 100.0f; });
+    const auto key = [] (const juce::String& name) { return juce::ParameterID { name, 1 }; };
 
-    const auto addFloat = [&] (const String& id, const String& name, NormalisableRange<float> range,
-                               float initial, String (*text) (float, int), float textScale)
+    // Mix first, since it's the one to automate. The whole list stays under 64, the most
+    // Live shows without being asked.
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    layout.add (std::make_unique<Float> (key (id::mix), "Mix", unit, 1.0f, asPercent),
+                std::make_unique<Bool> (key (id::random), "Random", false),
+                std::make_unique<Float> (key (id::range), "Range", unit, 1.0f, asPercent),
+                std::make_unique<juce::AudioParameterChoice> (key (id::morph), "Morph", morphNames, 0));
+
+    juce::NormalisableRange<float> seconds { 0.0f, 10.0f };
+    seconds.setSkewForCentre (1.5f);
+    layout.add (std::make_unique<Float> (key (id::morphTime), "Morph time", seconds, 1.0f,
+                    Attributes().withStringFromValueFunction ([] (float v, int) { return duration (v); })),
+                std::make_unique<Float> (key (id::keepHits), "Keep hits", unit, 0.0f, asPercent),
+                std::make_unique<Float> (key (id::ott), "OTT", unit, 0.4f, asPercent),
+                std::make_unique<Float> (key (id::output), "Output", juce::NormalisableRange<float> { -24.0f, 12.0f }, 0.0f,
+                    Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })),
+                std::make_unique<Bool> (key (id::sync), "Cuts Sync", false));
+
+    for (int b = 0; b < numBlocks; ++b)
     {
-        layout.add (std::make_unique<AudioParameterFloat> (
-            ParameterID { id, 1 }, name, range, initial,
-            AudioParameterFloatAttributes()
-                .withStringFromValueFunction (text)
-                .withValueFromStringFunction ([textScale] (const String& s) { return s.getFloatValue() * textScale; })));
-    };
-    const auto addPercent = [&] (const String& id, const String& name, float initial, float max = 1.0f)
-    {
-        addFloat (id, name, { 0.0f, max }, initial, percent, 0.01f);
-    };
-
-    addPercent (ids::mix, "Mix", 1.0f);
-    addPercent (ids::chaos, "Chaos", 0.0f);
-    addPercent (ids::evolve, "Evolve", 0.25f);
-    addPercent (ids::feedback, "Feedback", 0.0f, 0.95f);
-    addPercent (ids::drive, "Drive", 0.0f);
-    addPercent (ids::swing, "Swing", 0.0f);
-    addFloat (ids::smooth, "Smooth", { 0.0f, 20.0f, 0.0f, 0.5f }, 2.0f,
-              [] (float ms, int) { return String (ms, 1) + " ms"; }, 1.0f);
-    addFloat (ids::output, "Output", { -24.0f, 12.0f }, 0.0f, decibels, 1.0f);
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ids::rate, 1 }, "Rate", rateNames, defaultRate));
-    layout.add (std::make_unique<AudioParameterInt> (ParameterID { ids::length, 1 }, "Length", 1, maxSteps, maxSteps));
-    layout.add (std::make_unique<AudioParameterInt> (ParameterID { ids::seed, 1 }, "Seed", 0, maxSeed, 1));
-    addPercent (ids::midiY, "MIDI Y", 0.5f);
-
-    StringArray fxNames;
-    for (const auto& fx : fxInfo)
-        fxNames.add (fx.name);
-
-    for (int i = 0; i < maxSteps; ++i)
-    {
-        using Field = ids::StepField;
-        const auto prefix = "Step " + String (i + 1) + " ";
-        layout.add (std::make_unique<AudioParameterChoice> (
-            ParameterID { ids::step (i, Field::fx), 1 }, prefix + "FX", fxNames, 0));
-        addPercent (ids::step (i, Field::x), prefix + "X", 0.5f);
-        addPercent (ids::step (i, Field::y), prefix + "Y", 0.5f);
-        addPercent (ids::step (i, Field::chance), prefix + "Chance", 1.0f);
+        const auto& block = blockInfo[(size_t) b];
+        layout.add (std::make_unique<Bool> (key (blockParam (b)), juce::String (block.name) + " On", Patch().on[(size_t) b]));
+        for (int k = block.firstKnob; k < block.firstKnob + block.knobCount; ++k)
+        {
+            const auto& info = knobInfo[(size_t) k];
+            layout.add (std::make_unique<Float> (key (info.id), juce::String (block.name) + " " + info.name, unit, info.initial,
+                Attributes().withStringFromValueFunction ([k] (float v, int) { return knobText ((Knob) k, v); })
+                            .withValueFromStringFunction ([] (const juce::String& t) { return t.getFloatValue() / 100.0f; })));
+        }
     }
     return layout;
 }
 
-ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& state)
+std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
 {
-    const auto find = [&] (const juce::String& id)
+    auto xml = std::make_unique<juce::XmlElement> ("Patch");
+    xml->setAttribute ("number", patch.number);
+    xml->setAttribute ("order", indexFromOrder (patch.order));
+    xml->setAttribute ("sync", patch.sync);
+    for (int b = 0; b < numBlocks; ++b)
+        xml->setAttribute (blockParam (b), patch.on[(size_t) b]);
+    for (size_t k = 0; k < (size_t) numKnobs; ++k)
     {
-        auto* value = state.getRawParameterValue (id);
-        jassert (value != nullptr);
-        return value;
+        auto* knob = xml->createNewChildElement ("Knob");
+        knob->setAttribute ("id", knobInfo[k].id);
+        knob->setAttribute ("value", patch.value[k]);
+        if (patch.mover[k] != Mover::None)
+        {
+            knob->setAttribute ("mover", moverNames[(int) patch.mover[k]]);
+            knob->setAttribute ("amount", patch.amount[k]);
+        }
+    }
+    for (size_t i = 0; i < patch.lfo.size(); ++i)
+    {
+        const auto& lfo = patch.lfo[i];
+        auto* e = xml->createNewChildElement ("Lfo");
+        e->setAttribute ("index", (int) i);
+        e->setAttribute ("shape", shapeNames[(int) lfo.shape]);
+        e->setAttribute ("rate", lfo.rate);
+        e->setAttribute ("sync", lfo.sync);
+        e->setAttribute ("smooth", lfo.smooth);
+        e->setAttribute ("phase", lfo.phase);
+    }
+    auto* level = xml->createNewChildElement ("Level");
+    level->setAttribute ("attack", patch.level.attack);
+    level->setAttribute ("release", patch.level.release);
+    return xml;
+}
+
+Patch patchFromXml (const juce::XmlElement& original)
+{
+    juce::XmlElement xml (original);
+    upgradeKnobIds (xml, "Knob", "id");
+    const auto moverFrom = [] (const juce::String& name)
+    {
+        if (name == "Wander") return Mover::Lfo1; // before the LFOs could be set
+        if (name == "Jump") return Mover::Lfo2;
+        return (Mover) juce::jmax (0, moverNames.indexOf (name));
+    };
+    const auto unit = [] (const juce::XmlElement& e, const char* name, float fallback)
+    {
+        return juce::jlimit (0.0f, 1.0f, (float) e.getDoubleAttribute (name, fallback));
     };
 
-    mix = find (ids::mix);
-    output = find (ids::output);
-    rate = find (ids::rate);
-    length = find (ids::length);
-    swing = find (ids::swing);
-    chaos = find (ids::chaos);
-    evolve = find (ids::evolve);
-    seed = find (ids::seed);
-    feedback = find (ids::feedback);
-    drive = find (ids::drive);
-    smooth = find (ids::smooth);
-    midiY = find (ids::midiY);
-
-    using Field = ids::StepField;
-    for (int i = 0; i < maxSteps; ++i)
-        steps[(size_t) i] = { find (ids::step (i, Field::fx)), find (ids::step (i, Field::x)),
-                              find (ids::step (i, Field::y)), find (ids::step (i, Field::chance)) };
-}
-
-EngineParams ParameterReader::read() const
-{
-    const auto get = [] (Value v) { return v->load (std::memory_order_relaxed); };
-
-    EngineParams p;
-    for (size_t i = 0; i < steps.size(); ++i)
-        p.steps[i] = { (Fx) juce::jlimit (0, numFx - 1, (int) get (steps[i].fx)),
-                       get (steps[i].x), get (steps[i].y), get (steps[i].chance) };
-
-    p.length = juce::jlimit (1, maxSteps, (int) get (length));
-    p.stepBeats = rateBeats[(size_t) juce::jlimit (0, (int) rateBeats.size() - 1, (int) get (rate))];
-    p.swing = get (swing);
-    p.chaos = get (chaos);
-    p.evolve = get (evolve);
-    p.smoothMs = get (smooth);
-    p.feedback = get (feedback);
-    p.drive = get (drive);
-    p.mix = get (mix);
-    p.outputGain = juce::Decibels::decibelsToGain (get (output));
-    p.midiY = get (midiY);
-    p.seed = (uint32_t) get (seed);
-    return p;
-}
-
-juce::String describeX (Fx fx, float x)
-{
-    switch (fx)
+    Patch patch;
+    patch.number = juce::jlimit (0, 9999, xml.getIntAttribute ("number"));
+    patch.order = orderFromIndex (juce::jlimit (0, numOrders - 1, xml.getIntAttribute ("order")));
+    patch.sync = xml.getBoolAttribute ("sync");
+    for (int b = 0; b < numBlocks; ++b)
+        patch.on[(size_t) b] = xml.getBoolAttribute (blockParam (b), patch.on[(size_t) b]);
+    for (const auto* knob : xml.getChildWithTagNameIterator ("Knob"))
+        for (size_t k = 0; k < (size_t) numKnobs; ++k)
+            if (knob->getStringAttribute ("id") == knobInfo[k].id)
+            {
+                patch.value[k] = juce::jlimit (0.0f, 1.0f, (float) knob->getDoubleAttribute ("value", patch.value[k]));
+                patch.mover[k] = moverFrom (knob->getStringAttribute ("mover"));
+                patch.amount[k] = juce::jlimit (0.0f, 1.0f, (float) knob->getDoubleAttribute ("amount"));
+            }
+    for (const auto* e : xml.getChildWithTagNameIterator ("Lfo"))
     {
-        case Fx::Stutter:  return count (mapping::stutterSlices (x), "slice");
-        case Fx::Reverse:  return juce::String (mapping::reverseSpeed (x), 2) + "x speed";
-        case Fx::Tape:     return percent (mapping::tapeTime (x)) + " of step";
-        case Fx::Shuffle:  return "up to " + count (mapping::shuffleReach (x), "step") + " back";
-        case Fx::Grains:   return milliseconds (mapping::grainSeconds (x)) + " grains";
-        case Fx::Freeze:   return signedSemitones (12.0 * std::log2 (mapping::freezeRatio (x)));
-        case Fx::Crush:    return "1/" + juce::String (mapping::crushHold (x), 1) + " rate";
-        case Fx::BufferFm: return juce::String (juce::roundToInt (mapping::fmHz (x))) + " Hz";
-        case Fx::Resonate: return juce::MidiMessage::getMidiNoteName (mapping::resonateNote (x), true, true, 3);
-        case Fx::Databend: return percent (mapping::databendOdds (x)) + " of blocks";
-        case Fx::Gate:     return percent (x) + " open";
-        case Fx::None:
-        case Fx::Hold:     break;
+        const auto i = e->getIntAttribute ("index", -1);
+        if (i < 0 || i >= numLfos)
+            continue;
+        auto& lfo = patch.lfo[(size_t) i];
+        lfo.shape = (LfoShape) juce::jmax (0, shapeNames.indexOf (e->getStringAttribute ("shape")));
+        lfo.rate = unit (*e, "rate", lfo.rate);
+        lfo.sync = e->getBoolAttribute ("sync", lfo.sync);
+        lfo.smooth = unit (*e, "smooth", lfo.smooth);
+        lfo.phase = unit (*e, "phase", lfo.phase);
     }
-    return {};
-}
-
-juce::String describeY (Fx fx, float y)
-{
-    switch (fx)
+    if (const auto* level = xml.getChildByName ("Level"))
     {
-        case Fx::Stutter:  return signedSemitones (mapping::stutterRamp (y));
-        case Fx::Reverse:  return count (mapping::reverseChunks (y), "chunk");
-        case Fx::Tape:     return (mapping::tapeStops (y) ? "stop, curve " : "spin up, curve ")
-                                  + juce::String (mapping::tapeCurve (y), 1);
-        case Fx::Shuffle:  return count (mapping::shuffleSlices (y), "slice");
-        case Fx::Grains:   return percent (y);
-        case Fx::Freeze:   return "keeps " + juce::String (mapping::freezeKeep (y) * 100.0f, 1) + " %";
-        case Fx::Crush:    return juce::String (mapping::crushBits (y), 1) + " bits";
-        case Fx::BufferFm: return "+/-" + juce::String (mapping::fmDeviation (y), 2) + "x speed";
-        case Fx::Resonate: return percent (y);
-        case Fx::Databend: return milliseconds (mapping::databendSeconds (y)) + " blocks";
-        case Fx::Gate:     return count (mapping::gatePulses (y), "pulse");
-        case Fx::None:
-        case Fx::Hold:     break;
+        patch.level.attack = unit (*level, "attack", patch.level.attack);
+        patch.level.release = unit (*level, "release", patch.level.release);
     }
-    return {};
+    return patch;
 }
 
-} // namespace skitter
+} // namespace toil

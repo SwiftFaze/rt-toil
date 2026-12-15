@@ -1,0 +1,280 @@
+#include "Controls.h"
+
+namespace toil
+{
+
+OutlineButton::OutlineButton (const juce::String& text, const juce::String& tip) : Button (text)
+{
+    setButtonText (text);
+    setTooltip (tip);
+    setWantsKeyboardFocus (false); // keeps R and the arrows working after a click
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void OutlineButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const auto& p = paletteOf (*this);
+    const auto on = getToggleState();
+    const auto filled = on != (over && ! down);
+    const auto accent = live && on ? p.red : p.text;
+    if (filled)
+        g.fillAll (accent);
+    g.setColour (filled ? accent : p.lineStrong);
+    g.drawRect (getLocalBounds());
+    g.setColour ((filled ? (live && on ? obiInk : p.ground) : p.text).withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f));
+    g.setFont (labelFont());
+    g.drawText (getButtonText().toUpperCase(), getLocalBounds(), juce::Justification::centred);
+}
+
+IconButton::IconButton (Icon i, const juce::String& name) : Button (name), icon (i)
+{
+    setTitle (name);
+    setTooltip (name);
+    setWantsKeyboardFocus (false);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void IconButton::setIcon (Icon newIcon)
+{
+    if (icon == newIcon)
+        return;
+    icon = newIcon;
+    repaint();
+}
+
+void IconButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const auto& p = paletteOf (*this);
+    const auto filled = isEnabled() && getToggleState() != (over && ! down);
+    if (filled)
+        g.fillAll (p.text);
+    g.setColour (filled ? p.text : p.lineStrong);
+    g.drawRect (getLocalBounds());
+    const auto size = (float) juce::jmin (getWidth(), getHeight()) * 0.46f;
+    drawIcon (g, icon, getLocalBounds().toFloat().withSizeKeepingCentre (size, size),
+              (filled ? p.ground : p.text).withMultipliedAlpha (isEnabled() ? 1.0f : 0.3f));
+}
+
+//==============================================================================
+
+Segments::Segments (juce::StringArray n, const juce::String& title) : names (std::move (n))
+{
+    setTitle (title);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void Segments::setSelected (int index)
+{
+    if (selected == index)
+        return;
+    selected = index;
+    repaint();
+}
+
+int Segments::indexAt (juce::Point<int> p) const
+{
+    return juce::jlimit (0, names.size() - 1, p.x * names.size() / juce::jmax (1, getWidth()));
+}
+
+void Segments::mouseDown (const juce::MouseEvent& e)
+{
+    if (onPick)
+        onPick (indexAt (e.getPosition()));
+}
+
+void Segments::mouseMove (const juce::MouseEvent& e)
+{
+    hovered = indexAt (e.getPosition());
+    repaint();
+}
+
+void Segments::mouseExit (const juce::MouseEvent&)
+{
+    hovered = -1;
+    repaint();
+}
+
+void Segments::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.setFont (labelFont());
+    for (int i = 0; i < names.size(); ++i)
+    {
+        const auto left = i * getWidth() / names.size(), right = (i + 1) * getWidth() / names.size();
+        const juce::Rectangle<int> cell (left, 0, right - left, getHeight());
+        if (i == selected || i == hovered)
+        {
+            g.setColour (i == selected ? p.text : p.raised);
+            g.fillRect (cell);
+        }
+        g.setColour (i == selected ? p.ground : p.text);
+        g.drawText (names[i].toUpperCase(), cell, juce::Justification::centred);
+        g.setColour (p.lineStrong);
+        if (i > 0)
+            g.fillRect (left, 0, 1, getHeight());
+    }
+    g.setColour (p.lineStrong);
+    g.drawRect (getLocalBounds());
+}
+
+//==============================================================================
+
+Dial::Dial (const juce::String& text) : label (text)
+{
+    setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
+    setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    setTitle (text);
+    setWantsKeyboardFocus (false);
+    setMouseDragSensitivity (180);
+}
+
+void Dial::setMotion (KnobSpan newSpan, float now, bool isMoving)
+{
+    if (moving == isMoving && std::abs (now - liveValue) < 0.002f
+        && std::abs (newSpan.low - span.low) < 0.002f && std::abs (newSpan.high - span.high) < 0.002f)
+        return;
+    span = newSpan;
+    liveValue = now;
+    moving = isMoving;
+    repaint();
+}
+
+void Dial::mouseDown (const juce::MouseEvent& e)
+{
+    if (onTouch)
+        onTouch();
+    Slider::mouseDown (e);
+}
+
+void Dial::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (onTouch)
+        onTouch();
+    Slider::mouseDoubleClick (e);
+}
+
+void Dial::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (onTouch)
+        onTouch();
+    Slider::mouseWheelMove (e, wheel);
+}
+
+void Dial::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    auto area = getLocalBounds().toFloat();
+    const auto text = area.removeFromBottom (16.0f);
+    const auto centre = area.getCentre();
+    const auto radius = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 6.0f;
+    const auto angle = [] (float v) { return juce::jmap (v, -2.4f, 2.4f); };
+    const auto arc = [&] (float from, float to, float r, float thickness, juce::Colour colour)
+    {
+        juce::Path path;
+        path.addCentredArc (centre.x, centre.y, r, r, 0.0f, angle (juce::jmin (from, to)), angle (juce::jmax (from, to)), true);
+        g.setColour (colour);
+        g.strokePath (path, juce::PathStrokeType (thickness));
+    };
+    const auto hand = [&] (float v, float from, float to, float thickness, juce::Colour colour)
+    {
+        const auto a = angle (v);
+        const juce::Point<float> direction { std::sin (a), -std::cos (a) };
+        g.setColour (colour);
+        g.drawLine ({ centre + direction * from, centre + direction * to }, thickness);
+    };
+
+    const auto value = (float) valueToProportionOfLength (getValue());
+    arc (0.0f, 1.0f, radius, 2.0f, p.lineStrong);
+    arc (bipolar ? 0.5f : 0.0f, value, radius, 3.0f, p.text);
+    hand (value, radius * 0.45f, radius, 3.0f, p.text);
+    if (moving)
+    {
+        arc (span.low, span.high, radius + 4.0f, 1.5f, p.dim);
+        hand (liveValue, radius - 2.0f, radius + 6.0f, 3.0f, p.red);
+    }
+
+    const auto active = isMouseOverOrDragging() && isEnabled() && valueText;
+    g.setFont (active ? font (Face::Mono, 11.0f) : labelFont());
+    g.setColour (active ? p.text : p.dim);
+    g.drawText (active ? valueText() : label.toUpperCase(), text, juce::Justification::centred, false);
+}
+
+//==============================================================================
+
+MoverChip::MoverChip()
+{
+    setTooltip ("What moves this knob. Click to pick, drag up or down for how far. Set the LFOs up on the LFO page.");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void MoverChip::set (Mover newMover, float newAmount)
+{
+    if (mover == newMover && std::abs (amount - newAmount) < 0.001f)
+        return;
+    mover = newMover;
+    amount = newAmount;
+    repaint();
+}
+
+void MoverChip::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    const auto area = getLocalBounds();
+    if (mover == Mover::None)
+    {
+        drawIcon (g, Icon::Plus, area.toFloat().withSizeKeepingCentre (9.0f, 9.0f), isMouseOver() ? p.text : p.lineStrong);
+        return;
+    }
+    g.setFont (font (Face::Mono, 11.0f));
+    g.setColour (isMouseOver() ? p.text : p.dim);
+    g.drawText (dragged ? juce::String (juce::roundToInt (amount * 100.0f)) + " %" : moverNames[(int) mover],
+                area.withTrimmedBottom (3), juce::Justification::centred);
+
+    const auto bar = area.withSizeKeepingCentre (44, area.getHeight()).removeFromBottom (2);
+    g.setColour (p.line);
+    g.fillRect (bar);
+    g.setColour (p.dim);
+    g.fillRect (bar.withWidth (juce::roundToInt ((float) bar.getWidth() * amount)));
+}
+
+void MoverChip::mouseDown (const juce::MouseEvent&)
+{
+    amountAtStart = amount;
+    dragged = false;
+}
+
+void MoverChip::mouseDrag (const juce::MouseEvent& e)
+{
+    if (mover == Mover::None || (! dragged && std::abs (e.getDistanceFromDragStartY()) < 3))
+        return;
+    dragged = true;
+    set (mover, juce::jlimit (0.0f, 1.0f, amountAtStart - (float) e.getDistanceFromDragStartY() / 120.0f));
+    if (onChange)
+        onChange (mover, amount);
+}
+
+void MoverChip::mouseUp (const juce::MouseEvent&)
+{
+    if (dragged)
+    {
+        dragged = false;
+        repaint();
+        return;
+    }
+    constexpr std::array<const char*, numMovers> what { "None", "LFO 1", "LFO 2", "LFO 3", "LFO 4", "Level, follows the loudness" };
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    for (int i = 0; i < (int) what.size(); ++i)
+        menu.addItem (i + 1, what[(size_t) i], true, i == (int) mover);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
+    {
+        if (safe == nullptr || picked == 0)
+            return;
+        const auto next = (Mover) (picked - 1);
+        safe->set (next, next == Mover::None ? 0.0f : safe->amount > 0.0f ? safe->amount : 0.4f);
+        if (safe->onChange)
+            safe->onChange (safe->mover, safe->amount);
+    });
+}
+
+} // namespace toil

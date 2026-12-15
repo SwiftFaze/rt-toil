@@ -1,79 +1,87 @@
-# Skitter
+# RT-TOIL
 
-A glitch effect for hyperglitch, breakcore and found-sound work. VST3 for Windows, plus a standalone app.
+A glitch machine for making samples. Feed it a small idea, keep hitting **Random**, record
+the chaos, and drag the good parts back into Live. It also works on a master: automate
+**Mix**.
 
-Skitter records whatever passes through it and mangles that recording in time with the song. You paint
-effects onto a step grid and shape each step. Chaos, Evolve and Feedback take it further from there.
-
-## Effects
-
-| Effect    | X               | Y                      | What it does |
-|-----------|-----------------|------------------------|--------------|
-| Stutter   | Division        | Pitch ramp             | Loops the start of the step. At high divisions the loop becomes a tone. |
-| Reverse   | Speed           | Chunks                 | Plays what just happened backwards. |
-| Tape      | Time            | Stop / spin up         | Slows to a halt, or spins up from standstill. |
-| Shuffle   | Reach           | Slices                 | Jumps to slices from up to 16 steps ago. More slices also means stranger playback speeds. |
-| Grains    | Density         | Spray                  | Granular cloud. Spray widens position, pitch and pan together. |
-| Freeze    | Shift           | Thin out               | Sustains one spectral frame. Thinning it gives starved-codec tones. |
-| Crush     | Rate            | Bits                   | Sample rate and bit depth reduction. |
-| Buffer FM | Freq            | Depth                  | Wobbles the playback head at audio rate, for metallic and vocal basses. |
-| Resonate  | Note            | Ring                   | Tuned comb filter. Turns drums into plucked metal. |
-| Databend  | Damage          | Block rate             | Flips, shifts and swaps bits of the audio data, with CD-style skips and dropouts. |
-| Gate      | Open            | Pulses                 | Rhythmic silence. |
-| Hold      |                 |                        | Keeps the previous step's effect running instead of restarting it. |
+VST3 audio effect for Windows, built with JUCE.
 
 ## Using it
 
-- **Paint:** click an effect, then click or drag along the top row. Click again or right-click to clear.
-- **Shape:** drag in the X, Y and Chance lanes. Double-click resets a step. The line under the grid shows real values.
-- **Chaos** swaps steps for random effects. **Evolve** decides whether the dice change on each loop.
-- **Seed** makes it repeatable: the same seed at the same song position gives the same result, so a
-  bounce matches what you heard.
-- **Feedback** records the glitched output back into the buffer, so later steps glitch the glitches.
-- **Smooth** at 0 ms leaves every click in.
+**Sound in.** Put it on a track and it works on what Live plays. Or drop a WAV anywhere on
+the window, or press **Capture** to record what's coming in and use that.
 
-### Playing effects from MIDI in Ableton Live
+**Random.** The red strip down the left, or the `R` key. Every sound has a catalogue
+number, such as `RT 0427`. Left and right arrows go back and forward, `F` keeps a
+favourite. **Range** sets how far it goes: full gives a new sound, low gives variations on
+this one. Each block has its own dice, and a lock that keeps Random away.
 
-1. Put Skitter on an audio or instrument track.
-2. Add a MIDI track. Set *MIDI To* to the Skitter track, and the box below it to *Skitter*.
-3. Play C1 (Stutter) up to A#1 (Gate). Notes override the grid while held. Velocity sets X and the
-   MIDI Y knob sets Y.
+**Blocks.** Click a title to switch a block on or off, drag it to change the order.
 
-### Automation in Ableton Live
+| Block | What it does |
+|---|---|
+| Cuts | Stutters, jumps, reverses, pitches and mutes slices. Length sets how long they are. Sync puts them on the beat |
+| Databend | Damages audio as if it were data: bits, codec, skips, tearing |
+| Grains | Breaks it into a cloud of short snippets |
+| Spectral | Freezes, smears and shifts the spectrum |
+| Metal | Rings it through a string, a drum or a metal plate |
+| OTT | Squashes the result. Always last. Click its title to switch it off and on |
 
-Skitter has more than 64 parameters, so Live shows none of them on the device at first. Click *Configure* on the
-device and move a control in Skitter's window to add it.
+Every pitch lands on 0, 3, 5, 7 or 12 semitones, or the same above the octave, up to two
+octaves either way.
+
+**Watching it.** The wave at the top shows what comes out, coloured by the block changing it
+most, with a thin lane for each block and a tick with the number wherever a new sound began.
+The coloured square on each block's title is its colour.
+
+**Movement.** Click the plus under a knob to have it moved by one of four LFOs, or by Level,
+which follows the loudness. Drag up or down on it for how far. **LFOs** at the top (or `L`)
+swaps the blocks for the LFOs: pick a shape by clicking it (sine, triangle, saws, square,
+random steps, drift), and set Rate, Smooth and Phase. Sync locks the rate to the beat.
+Level has Attack and Release. Random rolls the LFOs too, unless they're locked, and each
+has its own dice.
+
+**Morph.** How one sound becomes the next: Cut is instant, Fade overlaps, Slide glides the
+knobs, Shred flips between the two faster and faster, Melt blends the spectrum.
+
+**Keep hits** lets the original attacks through.
+
+**Takes.** **Rec** records what comes out for as long as you like. Click the waveform to
+play it, scroll to zoom, drag to select a piece. Drag the whole take or the piece onto a
+track. Takes are 24-bit WAVs in `R:\MUSIC\SAMPLES\RT-TOIL`, or `Documents\RT-TOIL` when
+that drive isn't there. The folder button changes it.
+
+**Automating Random.** Draw on the Random parameter, or send the plugin MIDI notes. Those
+rolls depend on the place in the song, so every bounce comes out the same. They play on top
+of your own settings until playback starts again. Touch a knob to keep one.
 
 ## Building
 
-Needs Visual Studio 2022 Build Tools with the C++ workload, CMake 3.22 or later, and git. The first configure downloads JUCE.
+Needs Visual Studio 2022 Build Tools with C++, and CMake 3.22 or later. JUCE is downloaded
+on the first run.
 
-```powershell
+```
 cmake -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
-ctest --test-dir build -C Release --output-on-failure
+ctest --test-dir build -C Release
 ```
 
-The plugin is written to `build/Skitter_artefacts/Release/VST3/Skitter.vst3`. Copy that folder into
-your DAW's VST3 folder (the Windows default is `C:\Program Files\Common Files\VST3`), then rescan plugins.
+The plugin ends up in `build/src/plugin/RtToil_artefacts/Release/VST3`. To check it the way
+a DAW would load it, and to get demo audio and screenshots:
 
-To check the built plugin the way a host sees it, and render every preset over a synthesised break:
-
-```powershell
-.\build\skitter_hostcheck_artefacts\Release\skitter_hostcheck.exe .\build\Skitter_artefacts\Release\VST3\Skitter.vst3 renders
+```
+build/src/plugin/toil_hostcheck_artefacts/Release/toil_hostcheck <path to RT-TOIL.vst3> renders
 ```
 
-## Layout
+## Where things are
 
-- `src/dsp`: the engine. Plain C++ with no JUCE. `GlitchEngine` sequences, `GlitchVoice` makes the sound.
-- `src/dsp/FxMapping.h`: what X and Y mean for each effect, shared by the engine and the display.
-- `src/plugin`: parameters, presets and the editor.
-- `tests`: engine tests.
-- `tools/HostCheck.cpp`: the host check above.
+- `src/dsp`: the sound. Plain C++ with no JUCE, so it can be tested on its own.
+  `Roll.cpp` holds the recipes Random starts from.
+- `src/plugin`: parameters, recording, samples and the window.
+- `tests`: engine tests. `tools`: the host check.
 
-## Licence note
+## Licences
 
-Skitter uses JUCE 8, which is available under the AGPLv3 or the commercial
-[JUCE 8 licence](https://juce.com/legal/juce-8-licence/). Music made with Skitter is not affected.
-To distribute the plugin itself, either publish its source under the AGPLv3 or
-use a JUCE licence tier that fits your revenue.
+JUCE is used under the AGPLv3. Sharing the plugin with others means following that licence
+or buying a JUCE one. Archivo and Martian Mono are under the SIL Open Font License, see
+`assets/fonts`.

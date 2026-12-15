@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-namespace skitter
+namespace toil
 {
 
 inline uint64_t mix64 (uint64_t v)
@@ -44,4 +44,4 @@ private:
     uint64_t state;
 };
 
-} // namespace skitter
+} // namespace toil
