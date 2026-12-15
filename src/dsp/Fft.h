@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace skitter
+namespace toil
 {
 
 // In-place radix-2 complex FFT. Unscaled in both directions.
@@ -63,4 +63,4 @@ private:
     std::vector<Complex> twiddles;
 };
 
-} // namespace skitter
+} // namespace toil

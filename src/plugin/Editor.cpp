@@ -1,0 +1,649 @@
+#include "Editor.h"
+
+namespace toil
+{
+
+namespace
+{
+constexpr int obiWidth = 92, chevronHeight = 72, pad = 16;
+constexpr int headHeight = 68, stripHeight = 104, gap = 8, ottWidth = 92;
+constexpr int blocksTop = headHeight + stripHeight + 12;
+constexpr int globalsTop = blocksTop + BlockPane::height + 12, globalsHeight = 84;
+constexpr int deckHeight = 92;
+constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
+constexpr int rackWidth = contentWidth - ottWidth - gap, scrollBar = 6;
+
+// Faint print grain, so the flat areas don't look like a screen.
+juce::Image makeGrain()
+{
+    juce::Image image (juce::Image::ARGB, 128, 128, true);
+    juce::Random random (11);
+    for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x)
+            image.setPixelAt (x, y, (random.nextBool() ? juce::Colours::white : juce::Colours::black).withAlpha (random.nextFloat() * 0.035f));
+    return image;
+}
+
+juce::String describe (const Patch& patch)
+{
+    juce::StringArray names;
+    for (int i = 0; i < patch.count; ++i)
+        if (patch.module (i).on)
+            names.add (infoOf (patch.module (i).type).name);
+    return catalogueNumber (patch.number) + "   " + names.joinIntoString (", ");
+}
+}
+
+//==============================================================================
+
+Obi::Obi() : Button ("Random")
+{
+    setTooltip ("A new sound (R)");
+    setWantsKeyboardFocus (false);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void Obi::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (down ? p.text : p.red);
+    const auto ink = down ? p.ground : obiInk;
+    g.setColour (ink);
+    if (over && ! down)
+        g.drawRect (getLocalBounds().reduced (6), 2);
+
+    const juce::Graphics::ScopedSaveState saved (g);
+    g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi).translated (0.0f, (float) getHeight()));
+    const juce::Rectangle<int> along (0, 0, getHeight(), getWidth());
+    g.setFont (font (Face::Display, 58.0f));
+    g.drawText ("RANDOM", along.withTrimmedLeft (24), juce::Justification::centredLeft, false);
+    g.setFont (labelFont());
+    g.drawText ("PRESS R", along.withTrimmedRight (24), juce::Justification::centredRight, false);
+}
+
+constexpr float chevronTile = 22.0f;
+
+Chevrons::Chevrons() : Button ("Switch between dark and light")
+{
+    setTooltip ("Dark or light");
+    setWantsKeyboardFocus (false);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void Chevrons::mouseEnter (const juce::MouseEvent& e)
+{
+    Button::mouseEnter (e);
+    startTimerHz (60);
+}
+
+// Speeds up while the mouse is over, then coasts to a stop.
+void Chevrons::timerCallback()
+{
+    const auto wanted = isMouseOver() ? 0.9f : 0.0f;
+    speed += (wanted - speed) * 0.12f;
+    offset = std::fmod (offset + speed, chevronTile);
+    repaint();
+    if (! isMouseOver() && speed < 0.01f)
+    {
+        speed = 0.0f;
+        stopTimer();
+    }
+}
+
+void Chevrons::paintButton (juce::Graphics& g, bool, bool)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (p.red);
+    g.setColour (p.stripe);
+    constexpr auto tile = chevronTile;
+    const auto h = (float) getHeight();
+    for (float x = -h - tile + offset; x < (float) getWidth() + tile; x += tile)
+    {
+        juce::Path stripe;
+        stripe.addQuadrilateral (x, h, x + tile * 0.5f, h, x + tile * 0.5f + h, 0.0f, x + h, 0.0f);
+        g.fillPath (stripe);
+    }
+}
+
+OttSwitch::OttSwitch() : Button ("OTT on or off")
+{
+    setTooltip ("Click to switch OTT on or off");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setWantsKeyboardFocus (false);
+}
+
+void OttSwitch::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (p.raised);
+    g.setColour (p.line);
+    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    const juce::Rectangle<int> marker (10, (getHeight() - 8) / 2, 8, 8);
+    g.setColour (on ? p.red : p.faint);
+    if (on)
+        g.fillRect (marker);
+    else
+        g.drawRect (marker);
+    g.setColour (on || over ? p.text : p.dim);
+    g.setFont (labelFont());
+    g.drawText ("OTT", 26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
+}
+
+//==============================================================================
+
+Panel::GlobalDial::GlobalDial (Processor& p, const juce::String& parameter, const juce::String& label)
+    : dial (label), attachment (*p.parameters().getParameter (parameter), dial)
+{
+    auto* param = p.parameters().getParameter (parameter);
+    dial.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+    dial.valueText = [param] { return param->getCurrentValueAsText(); };
+}
+
+Panel::Panel (Processor& p)
+    : processor (p), texture (makeGrain()),
+      back (Icon::Back, "Back to the sound before (Left)"),
+      forward (Icon::Forward, "Forward again (Right)"),
+      star (Icon::Star, "Keep as a favourite (F)"),
+      list (Icon::List, "Your favourites"),
+      reset (Icon::Reset, "Back to the starting sound. Back undoes it."),
+      source ({ "Live", "Sample" }, "Source"),
+      page ({ "Blocks", "LFOs" }, "Page"),
+      playSample (Icon::Play, "Play the sample"),
+      capture ("Capture", "Record what's coming in, then use it as the sample"),
+      load ("Load", "Pick a sample file. You can also drop one anywhere."),
+      strip (p),
+      range (p, id::range, "Range"), morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
+      mix (p, id::mix, "Mix"), output (p, id::output, "Output"), ott (p, id::ott, "Amount"),
+      morph (morphNames, "Morph"),
+      record ("Rec", "Record what comes out"),
+      playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Takes folder"),
+      wave (p), dragTile (wave), addTile (p), addSourceTile (p)
+{
+    setLookAndFeel (&look);
+    setWantsKeyboardFocus (true);
+
+    obi.onClick = [this] { processor.roll(); refresh(); };
+    chevrons.onClick = [this]
+    {
+        const auto light = ! processor.library.lightTheme();
+        processor.library.setLightTheme (light);
+        setLight (light);
+    };
+    back.onClick = [this] { processor.goBack(); };
+    forward.onClick = [this] { processor.goForward(); };
+    star.onClick = [this]
+    {
+        processor.library.toggleFavourite (shown);
+        shownIsFavourite = processor.library.isFavourite (shown);
+    };
+    list.onClick = [this] { showFavourites(); };
+    reset.onClick = [this] { processor.reset(); };
+
+    source.setTooltip ("Work on what Live plays, or on a loaded sample");
+    source.onPick = [this] (int picked)
+    {
+        if (picked == 1 && processor.sample() == nullptr)
+            chooseSample();
+        else
+            processor.setUsesSample (picked == 1);
+    };
+    playSample.onClick = [this] { processor.setSamplePlaying (! processor.isSamplePlaying()); };
+    capture.live = true;
+    capture.onClick = [this] { processor.toggleCapture(); };
+    load.onClick = [this] { chooseSample(); };
+
+    morph.setTooltip ("How one sound turns into the next");
+    morph.onPick = [this] (int picked)
+    {
+        auto* parameter = processor.parameters().getParameter (id::morph);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) picked));
+    };
+    range.dial.setTooltip ("How far Random goes. Full is a new sound, low is a variation on this one.");
+    keepHits.dial.setTooltip ("Lets the attacks of the original through");
+    ott.dial.setTooltip ("Squashes everything after the blocks");
+
+    record.live = true;
+    record.onClick = [this] { processor.toggleRecording(); };
+    playTake.onClick = [this]
+    {
+        if (processor.isTakePlaying())
+            processor.stopTake();
+        else
+            processor.playTake (0.0);
+    };
+    folder.onClick = [this] { showTakesMenu(); };
+
+    for (auto* viewport : { &rack, &lfoRack })
+    {
+        viewport->setScrollBarsShown (false, true);
+        viewport->setScrollBarThickness (scrollBar);
+        viewport->setSingleStepSizes (24, 24);
+    }
+    rack.setViewedComponent (&rackHolder, false);
+    lfoRack.setViewedComponent (&lfoHolder, false);
+    rackHolder.addAndMakeVisible (addTile);
+    lfoHolder.addAndMakeVisible (addSourceTile);
+    addAndMakeVisible (rack);
+    addChildComponent (lfoRack);
+    page.setTooltip ("The modules, or the LFOs and envelopes that move their knobs (L)");
+    page.onPick = [this] (int picked) { showLfoPage (picked == 1); };
+    ottSwitch.onClick = [this] { setSwitch (processor, id::ottOn, ! ottSwitch.on); };
+    mixChip.setTitle ("Mix movement");
+    mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
+    morphTimeChip.setTitle ("Morph time movement");
+    morphTimeChip.setTooltip ("What moves the morph time. It is read as each new sound starts.");
+    morphTimeChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::MorphTime, { m, amount }); };
+    for (auto* c : std::initializer_list<juce::Component*> {
+             &obi, &chevrons, &back, &forward, &star, &list, &reset, &page, &ottSwitch, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
+             &range.dial, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &ott.dial, &morph,
+             &record, &playTake, &folder, &wave, &dragTile })
+        addAndMakeVisible (c);
+
+    setSize (width, height);
+    setLight (processor.library.lightTheme());
+    refresh();
+    startTimerHz (30);
+}
+
+Panel::~Panel() { setLookAndFeel (nullptr); }
+
+void Panel::setLight (bool light)
+{
+    look.setPalette (light ? Palette::light() : Palette::dark());
+    sendLookAndFeelChange();
+    repaint();
+}
+
+void Panel::refresh()
+{
+    const auto patch = processor.shownPatch();
+    const auto movers = processor.display().shownMovers();
+    if (patch.number != shown.number)
+        repaint (contentLeft, 0, 420, headHeight);
+    if (! sameSound (patch, shown) || patch.number != shown.number)
+    {
+        shown = patch;
+        shownIsFavourite = processor.library.isFavourite (shown);
+    }
+    rebuildPanes (patch);
+    if (lfoPage)
+    {
+        for (auto& pane : lfoPanes)
+            pane->refresh (patch, movers);
+        addSourceTile.refresh (patch);
+    }
+    else
+    {
+        for (auto& pane : panes)
+            pane->refresh (patch, movers);
+        addTile.refresh (patch);
+    }
+    const auto ottOn = processor.parameters().getRawParameterValue (id::ottOn)->load() > 0.5f;
+    if (ottOn != ottSwitch.on)
+    {
+        ottSwitch.on = ottOn;
+        ottSwitch.repaint();
+    }
+    ott.dial.setAlpha (ottOn ? 1.0f : 0.45f);
+    const auto names = moverChoices (patch);
+    showMovement (mix, mixChip, Global::Mix, movers, names);
+    showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
+
+    back.setEnabled (processor.canGoBack());
+    forward.setEnabled (processor.canGoForward());
+    star.setIcon (shownIsFavourite ? Icon::StarFilled : Icon::Star);
+
+    source.setSelected (processor.usesSample() ? 1 : 0);
+    playSample.setEnabled (processor.usesSample());
+    playSample.setIcon (processor.isSamplePlaying() ? Icon::Stop : Icon::Play);
+    const auto capturing = processor.capture().isRecording();
+    capture.setToggleState (capturing, juce::dontSendNotification);
+    capture.setButtonText (capturing ? "Stop " + juce::String (processor.capture().seconds(), 1) : "Capture");
+    strip.repaint();
+
+    morph.setSelected (juce::roundToInt (processor.parameters().getRawParameterValue (id::morph)->load()));
+    morphTime.dial.setEnabled (processor.parameters().getRawParameterValue (id::morph)->load() > 0.5f);
+    morphTime.dial.setAlpha (morphTime.dial.isEnabled() ? 1.0f : 0.45f);
+    morphTimeChip.setAlpha (morphTime.dial.getAlpha());
+
+    record.setToggleState (processor.take().isRecording(), juce::dontSendNotification);
+    record.setButtonText (processor.take().isRecording() ? "Stop" : "Rec");
+    playTake.setEnabled (processor.hasTake());
+    playTake.setIcon (processor.isTakePlaying() ? Icon::Stop : Icon::Play);
+    dragTile.setEnabled (processor.hasTake());
+    dragTile.repaint();
+    wave.refresh();
+    repaint (contentLeft, height - deckHeight, 200, deckHeight); // the clock
+}
+
+void Panel::showMovement (GlobalDial& global, MoverChip& chip, Global which, const Movers::Sources& movers,
+                          const juce::StringArray& names)
+{
+    const auto m = processor.movement (which);
+    const auto where = (float) global.dial.valueToProportionOfLength (global.dial.getValue());
+    global.dial.setMotion (knobSpan (where, m.mover, m.amount, movers.unipolar[(size_t) m.mover]),
+                           movedValue (where, m.mover, m.amount, movers), m.mover != Mover::None && m.amount > 0.0f);
+    chip.setNames (names);
+    chip.set (m.mover, m.amount);
+}
+
+// New panes whenever a module or source is added, taken out or moved to where another
+// kind was. Never while one is being dragged.
+void Panel::rebuildPanes (const Patch& patch)
+{
+    if (lifted != nullptr)
+        return;
+    std::vector<int> chain, sources;
+    for (int i = 0; i < patch.count; ++i)
+        chain.push_back ((int) patch.module (i).type);
+    for (int i = 0; i < patch.sourceCount; ++i)
+        sources.push_back ((int) patch.source (i).kind);
+
+    if (chain != chainShape)
+    {
+        chainShape = chain;
+        panes.clear();
+        screenOrder.clear();
+        for (int i = 0; i < patch.count; ++i)
+        {
+            auto& pane = *panes.emplace_back (std::make_unique<BlockPane> (processor, i, patch.module (i).type));
+            pane.onLift = [this] (BlockPane& lift, int x) { liftBlock (lift, x); };
+            pane.onDrop = [this] { dropBlock(); };
+            rackHolder.addAndMakeVisible (pane);
+            screenOrder.push_back ((size_t) i);
+        }
+        layOutBlocks();
+    }
+    if (sources != sourceShape)
+    {
+        sourceShape = sources;
+        lfoPanes.clear();
+        for (int i = 0; i < patch.sourceCount; ++i)
+            lfoHolder.addAndMakeVisible (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
+        layOutBlocks();
+    }
+}
+
+//==============================================================================
+
+void Panel::paint (juce::Graphics& g)
+{
+    const auto& p = look.palette();
+    g.fillAll (p.ground);
+    g.setTiledImageFill (texture, 0, 0, 1.0f);
+    g.fillRect (getLocalBounds());
+
+    // Head
+    g.setColour (p.text);
+    g.setFont (font (Face::Display, 18.0f));
+    g.drawText ("RT-TOIL", contentLeft, 0, 120, headHeight, juce::Justification::centredLeft, false);
+    g.setFont (font (Face::Display, 30.0f));
+    g.drawText (catalogueNumber (shown.number), contentLeft + 124, 0, 190, headHeight, juce::Justification::centredLeft, false);
+    g.setColour (p.lineStrong);
+    for (const auto x : { contentLeft - 1, contentLeft + contentWidth })
+    {
+        g.fillRect (x - 5, 9, 11, 1); // registration crosses
+        g.fillRect (x, 4, 1, 11);
+    }
+
+    // OTT, which always comes last. Its title bar is the switch.
+    if (! lfoPage)
+    {
+        const juce::Rectangle<int> last (contentLeft + contentWidth - ottWidth, blocksTop, ottWidth, BlockPane::height);
+        g.setColour (p.line);
+        g.drawRect (last);
+
+        g.setColour (p.dim);
+        g.setFont (labelFont());
+        g.drawText ("MORPH", morph.getX(), morph.getBottom(), morph.getWidth(), 22, juce::Justification::centred);
+    }
+
+    // Deck
+    const auto& take = processor.take();
+    const juce::Rectangle<int> deck (obiWidth, height - deckHeight, width - obiWidth, deckHeight);
+    g.setColour (p.raised);
+    g.fillRect (deck);
+    g.setColour (take.isRecording() || processor.isTakePlaying() ? p.red : p.lineStrong);
+    g.fillRect (deck.withHeight (1));
+    const auto seconds = take.isRecording() || ! processor.isTakePlaying() ? take.seconds() : processor.takePosition();
+    g.setColour (p.text);
+    g.setFont (font (Face::Display, 22.0f));
+    g.drawText (juce::String::formatted ("%02d:%02d", (int) seconds / 60, (int) seconds % 60),
+                contentLeft + 84, height - deckHeight, 92, deckHeight, juce::Justification::centredLeft, false);
+}
+
+void Panel::layOutBlocks()
+{
+    int x = 0;
+    for (const auto i : screenOrder)
+    {
+        auto& pane = *panes[i];
+        const auto w = BlockPane::widthFor (pane.type());
+        if (&pane != lifted)
+            pane.setBounds (x, 0, w, BlockPane::height);
+        x += w + gap;
+    }
+    addTile.setBounds (x, 0, AddTile::width, BlockPane::height);
+    rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), BlockPane::height);
+
+    x = 0;
+    for (auto& pane : lfoPanes)
+    {
+        pane->setBounds (x, 0, LfoPane::width, BlockPane::height);
+        x += LfoPane::width + gap;
+    }
+    addSourceTile.setBounds (x, 0, AddSourceTile::width, BlockPane::height);
+    lfoHolder.setSize (juce::jmax (lfoRack.getWidth(), x + AddSourceTile::width), BlockPane::height);
+}
+
+void Panel::showLfoPage (bool show)
+{
+    lfoPage = show;
+    page.setSelected (show ? 1 : 0);
+    rack.setVisible (! show);
+    lfoRack.setVisible (show);
+    // The LFO page has no use for the controls that only matter to Random and morphing.
+    for (auto* c : std::initializer_list<juce::Component*> { &ottSwitch, &ott.dial, &range.dial, &morph, &morphTime.dial,
+                                                             &morphTimeChip, &keepHits.dial })
+        c->setVisible (! show);
+    refresh();
+    repaint();
+}
+
+void Panel::liftBlock (BlockPane& pane, int x)
+{
+    lifted = &pane;
+    pane.toFront (false);
+    const auto w = pane.getWidth();
+    pane.setTopLeftPosition (juce::jlimit (0, rackHolder.getWidth() - w, x), 0);
+
+    // The others make room as it passes over them: it goes before the first whose middle
+    // it hasn't reached.
+    const auto centre = pane.getBounds().getCentreX();
+    std::vector<size_t> others;
+    for (const auto i : screenOrder)
+        if (panes[i].get() != &pane)
+            others.push_back (i);
+    size_t at = 0;
+    int left = 0;
+    for (; at < others.size(); ++at)
+    {
+        const auto ow = BlockPane::widthFor (panes[others[at]]->type());
+        if (centre < left + ow / 2)
+            break;
+        left += ow + gap;
+    }
+    others.insert (others.begin() + (std::ptrdiff_t) at, (size_t) pane.slot());
+    screenOrder = others;
+    layOutBlocks();
+
+    // Near either end, the rack scrolls along.
+    const auto inView = rack.getLocalPoint (&rackHolder, pane.getBounds().getCentre());
+    rack.autoScroll (inView.x < w / 2 ? 0 : inView.x > rack.getWidth() - w / 2 ? rack.getWidth() : inView.x, inView.y, 20, 12);
+}
+
+void Panel::dropBlock()
+{
+    if (lifted == nullptr)
+        return;
+    const auto from = lifted->slot();
+    const auto to = (int) (std::find (screenOrder.begin(), screenOrder.end(), (size_t) from) - screenOrder.begin());
+    lifted = nullptr;
+    for (size_t i = 0; i < screenOrder.size(); ++i)
+        screenOrder[i] = i; // panes stay with their slots, and the slots change places
+    layOutBlocks();
+    processor.moveModule (from, to);
+    chainShape.clear(); // rebuilt with the new order on the next refresh
+    repaint();
+}
+
+void Panel::resized()
+{
+    obi.setBounds (0, 0, obiWidth, height - chevronHeight);
+    chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
+
+    constexpr auto buttonSize = 32, buttonTop = (headHeight - buttonSize) / 2;
+    auto x = contentLeft + 326;
+    for (auto* button : { &back, &forward, &star, &list, &reset })
+    {
+        button->setBounds (x, buttonTop, buttonSize, buttonSize);
+        x += buttonSize + 6;
+    }
+    page.setBounds (x + 6, buttonTop, 136, buttonSize);
+    x = contentLeft + contentWidth - 384;
+    source.setBounds (x, buttonTop, 152, buttonSize);
+    playSample.setBounds (x + 160, buttonTop, buttonSize, buttonSize);
+    capture.setBounds (x + 200, buttonTop, 100, buttonSize);
+    load.setBounds (x + 308, buttonTop, 76, buttonSize);
+    strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
+
+    rack.setBounds (contentLeft, blocksTop, rackWidth, BlockPane::height + scrollBar + 2);
+    lfoRack.setBounds (contentLeft, blocksTop, contentWidth, BlockPane::height + scrollBar + 2);
+    layOutBlocks();
+    ottSwitch.setBounds (contentLeft + contentWidth - ottWidth + 1, blocksTop + 1, ottWidth - 2, BlockPane::barHeight - 1);
+    ott.dial.setBounds (contentLeft + contentWidth - ottWidth + 2, blocksTop + BlockPane::barHeight + 4, ottWidth - 4, 84);
+
+    const auto dial = [] (Dial& d, int left) { d.setBounds (left, globalsTop, 92, globalsHeight - 4); };
+    const auto moved = [] (Dial& d, MoverChip& chip, int left)
+    {
+        d.setBounds (left, globalsTop, 92, globalsHeight - 8);
+        chip.setBounds (left, globalsTop + globalsHeight - 8, 92, 17);
+    };
+    dial (range.dial, contentLeft);
+    morph.setBounds (contentLeft + 116, globalsTop + 22, 380, 32);
+    moved (morphTime.dial, morphTimeChip, contentLeft + 508);
+    dial (keepHits.dial, contentLeft + 640);
+    moved (mix.dial, mixChip, contentLeft + contentWidth - 196);
+    dial (output.dial, contentLeft + contentWidth - 92);
+
+    const auto deckTop = height - deckHeight;
+    record.setBounds (contentLeft, deckTop + 28, 72, 36);
+    wave.setBounds (contentLeft + 184, deckTop + 12, contentWidth - 184 - 224, deckHeight - 24);
+    const auto right = contentLeft + contentWidth;
+    playTake.setBounds (right - 212, deckTop + 28, 36, 36);
+    dragTile.setBounds (right - 168, deckTop + 28, 124, 36);
+    folder.setBounds (right - 36, deckTop + 28, 36, 36);
+}
+
+bool Panel::keyPressed (const juce::KeyPress& key)
+{
+    if (key.getModifiers().isCommandDown() || key.getModifiers().isAltDown())
+        return false; // leave the host's shortcuts alone
+    const auto letter = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
+    if (letter == 'r')
+        obi.onClick();
+    else if (letter == 'f')
+        star.onClick();
+    else if (letter == 'l')
+        showLfoPage (! lfoPage);
+    else if (key.isKeyCode (juce::KeyPress::leftKey))
+        processor.goBack();
+    else if (key.isKeyCode (juce::KeyPress::rightKey))
+        processor.goForward();
+    else
+        return false;
+    return true;
+}
+
+//==============================================================================
+
+void Panel::showFavourites()
+{
+    const auto favourites = processor.library.favourites();
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&look);
+    if (favourites.empty())
+        menu.addItem (1, "No favourites yet. Press the star to keep a sound.", false);
+    for (size_t i = 0; i < favourites.size(); ++i)
+        menu.addItem ((int) i + 1, describe (favourites[i]));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (list), [safe = juce::Component::SafePointer<Panel> (this), favourites] (int picked)
+    {
+        if (safe != nullptr && picked > 0 && picked <= (int) favourites.size())
+            safe->processor.recall (favourites[(size_t) picked - 1]);
+    });
+}
+
+void Panel::chooseSample()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Pick a sample", juce::File {}, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c)
+    {
+        if (c.getResult().existsAsFile())
+            processor.loadSample (c.getResult(), true);
+    });
+}
+
+void Panel::showTakesMenu()
+{
+    const auto where = processor.library.takesFolder();
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&look);
+    menu.addSectionHeader (where.getFullPathName());
+    menu.addItem (1, "Open the folder");
+    menu.addItem (2, "Save takes somewhere else...");
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (folder), [safe = juce::Component::SafePointer<Panel> (this), where] (int picked)
+    {
+        if (safe == nullptr)
+            return;
+        if (picked == 1)
+            where.startAsProcess();
+        if (picked != 2)
+            return;
+        safe->chooser = std::make_unique<juce::FileChooser> ("Save takes in", where);
+        safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [safe] (const juce::FileChooser& c)
+        {
+            if (safe != nullptr && c.getResult().isDirectory())
+                safe->processor.library.setTakesFolder (c.getResult());
+        });
+    });
+}
+
+bool Panel::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    return files.size() == 1 && juce::File (files[0]).hasFileExtension ("wav;aif;aiff;flac;mp3;ogg");
+}
+
+void Panel::filesDropped (const juce::StringArray& files, int, int)
+{
+    strip.setDropping (false);
+    processor.loadSample (juce::File (files[0]), true);
+}
+
+//==============================================================================
+
+Editor::Editor (Processor& p) : AudioProcessorEditor (p), panel (p)
+{
+    addAndMakeVisible (panel);
+    panel.sendLookAndFeelChange();
+    setResizable (true, true);
+    setResizeLimits (Panel::width * 2 / 3, Panel::height * 2 / 3, Panel::width * 2, Panel::height * 2);
+    getConstrainer()->setFixedAspectRatio ((double) Panel::width / Panel::height);
+    setSize (Panel::width, Panel::height);
+}
+
+void Editor::resized()
+{
+    panel.setTransform (juce::AffineTransform::scale ((float) getWidth() / (float) Panel::width));
+}
+
+} // namespace toil

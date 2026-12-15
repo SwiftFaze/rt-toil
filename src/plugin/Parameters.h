@@ -1,46 +1,47 @@
 #pragma once
 
-#include "../dsp/GlitchEngine.h"
+#include "dsp/Engine.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
-#include <array>
-#include <atomic>
-
-namespace skitter
+namespace toil
 {
 
-namespace ids
+namespace id
 {
-inline constexpr auto mix = "mix", output = "output", rate = "rate", length = "length",
-                      swing = "swing", chaos = "chaos", evolve = "evolve", seed = "seed",
-                      feedback = "feedback", drive = "drive", smooth = "smooth", midiY = "midiY";
-
-enum class StepField { fx, x, y, chance };
-juce::String step (int index, StepField);
+inline constexpr auto mix = "mix", output = "output", ott = "ott", ottOn = "ott_on", keepHits = "keep_hits";
+inline constexpr auto random = "random", range = "range", morph = "morph", morphTime = "morph_time";
 }
 
-inline constexpr int maxSeed = 9999;
+inline const juce::StringArray morphNames { "Cut", "Fade", "Slide", "Shred", "Melt" };
+inline const juce::StringArray shapeNames { "Sine", "Triangle", "Saw up", "Saw down", "Square", "Sample & hold", "Smooth random" };
+
+// "LFO 2", or "Env" and "Env 2" when there is more than one envelope. Counted within
+// each kind, so adding an envelope doesn't rename the LFOs.
+juce::String sourceName (const Patch&, int index);
+juce::String moverName (const Patch&, Mover); // "None" for Mover::None
+
+// "Delay", or "Delay 2" for the second one in the chain.
+juce::String moduleName (const Patch&, int slot);
+
+// What a knob position means in real units, such as "120 ms" or "+7 st".
+juce::String knobText (Knob, float value);
+juce::String lfoRateText (const Lfo&);
+juce::String attackText (float);
+juce::String releaseText (float);
+juce::String thresholdText (float);
+
+// Moves saved values from knob ids that have been replaced. Patches and projects both
+// go through this.
+void upgradeKnobIds (juce::XmlElement& parent, const juce::String& childTag, const juce::String& idAttribute);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
-// Cached pointers to the live values, so the audio thread never looks anything up.
-class ParameterReader
-{
-public:
-    explicit ParameterReader (juce::AudioProcessorValueTreeState&);
-    EngineParams read() const;
+// "RT 0427"
+juce::String catalogueNumber (int number);
 
-private:
-    using Value = std::atomic<float>*;
-    struct Step { Value fx, x, y, chance; };
+// A patch as XML, for projects and favourites. Reads the older five-block patches too.
+std::unique_ptr<juce::XmlElement> toXml (const Patch&);
+Patch patchFromXml (const juce::XmlElement&);
 
-    std::array<Step, maxSteps> steps;
-    Value mix, output, rate, length, swing, chaos, evolve, seed, feedback, drive, smooth, midiY;
-};
-
-// Human-readable values of a step's X and Y for the given effect.
-juce::String describeX (Fx, float x);
-juce::String describeY (Fx, float y);
-
-} // namespace skitter
+} // namespace toil

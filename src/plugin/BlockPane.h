@@ -1,0 +1,93 @@
+#pragma once
+
+#include "Controls.h"
+#include "Processor.h"
+
+namespace toil
+{
+
+void setSwitch (Processor&, const juce::String& parameter, bool on);
+
+// The names a mover chip offers for a patch: "None", then each source.
+juce::StringArray moverChoices (const Patch&);
+
+// One module in the chain: its switch and name, which is also the handle to move it, a
+// cross to take it out, its knobs and switches, and its own dice and lock.
+class BlockPane : public juce::Component
+{
+public:
+    static constexpr int barHeight = 28, cellHeight = 92, footHeight = 36;
+    static constexpr int height = barHeight + 3 * cellHeight + footHeight;
+    static constexpr int narrow = 170, wide = 255; // two columns of knobs, or three
+
+    BlockPane (Processor&, int slot, Block);
+
+    static int widthFor (Block);
+
+    // automated: the patch comes from an automated roll.
+    void refresh (const Patch&, const Movers::Sources& movers);
+    int slot() const { return index; }
+    Block type() const { return kind; }
+
+    std::function<void (BlockPane&, int x)> onLift;
+    std::function<void()> onDrop;
+
+    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    // The title bar: click to switch the module, drag to move it.
+    struct Bar : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Bar (BlockPane&);
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        BlockPane& pane;
+        bool lifted = false;
+        int grabX = 0; // where on the pane it was picked up
+    };
+
+    struct Cell
+    {
+        Knob knob;
+        std::unique_ptr<Dial> dial;
+        std::unique_ptr<MoverChip> chip;
+    };
+
+    int columns() const;
+
+    Processor& processor;
+    const int index;
+    const Block kind;
+    bool on = true;
+    juce::String name;
+    Bar bar;
+    IconButton remove;
+    std::vector<Cell> cells;
+    std::vector<std::unique_ptr<OutlineButton>> switches;
+    IconButton dice, lock;
+};
+
+// The end of the chain: adds a module, and locks the chain so Random keeps its modules.
+class AddTile : public juce::Component
+{
+public:
+    static constexpr int width = 64;
+
+    explicit AddTile (Processor&);
+    void refresh (const Patch&);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    Processor& processor;
+    IconButton add, lock;
+    bool full = false;
+};
+
+} // namespace toil
