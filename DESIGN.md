@@ -32,6 +32,17 @@ colors:
   block-distortion: "#ff4f9a"
   block-delay: "#3fd6c6"
   block-slow: "#c08a5a"
+  block-feedback: "#c8b4a0"
+  block-roll: "#d7f25a"
+  block-laser: "#f06bff"
+  block-mouth: "#ff9a8a"
+  block-sieve: "#8cc8ff"
+  block-dive: "#7b86ff"
+  block-split: "#f0e6c8"
+  block-code: "#52e3a4"
+  block-rewind: "#ffb070"
+  block-spiral: "#9ef0ff"
+  block-ring: "#ffc8ec"
   paper-block-cuts: "#d9361c"
   paper-block-databend: "#b07800"
   paper-block-grains: "#2f8a1e"
@@ -41,6 +52,17 @@ colors:
   paper-block-distortion: "#d1246f"
   paper-block-delay: "#0f8f82"
   paper-block-slow: "#8a5a2e"
+  paper-block-feedback: "#7a6248"
+  paper-block-roll: "#6a7f00"
+  paper-block-laser: "#a12bb8"
+  paper-block-mouth: "#c0473a"
+  paper-block-sieve: "#2b6fae"
+  paper-block-dive: "#3b45c4"
+  paper-block-split: "#7a6a40"
+  paper-block-code: "#11845a"
+  paper-block-rewind: "#b0561a"
+  paper-block-spiral: "#13788c"
+  paper-block-ring: "#b0407e"
 typography:
   obi:
     fontFamily: "Archivo Expanded ExtraBold"
@@ -112,9 +134,13 @@ components:
     textColor: "{colors.bone}"
     rounded: "{rounded.none}"
     width: "170px"
-    height: "340px"
+    height: "322px"
   block-pane-wide:
     width: "255px"
+  cable-band:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.bone-dim}"
+    height: "18px"
   title-bar:
     backgroundColor: "{colors.ink-raised}"
     textColor: "{colors.bone}"
@@ -158,7 +184,7 @@ Ink and bone, one hot red, and nine block colours that only ever describe sound.
 - **Scan Cyan** (#2fd2c4 dark, #0a6f67 light): a lifted block being dragged, and the wave strip while a sample is dropped on it.
 
 ### Tertiary
-- **Block colours** (see frontmatter): Cuts orange, Databend amber, Grains green, Spectral blue, Metal violet, VCA grey, Distortion pink, Delay teal, Slow umber. Each has a darker paper twin for the light theme.
+- **Block colours** (see frontmatter): one for each of the twenty kinds, from Cuts orange to Ring blush. Each has a darker paper twin for the light theme. Kinds that sit close in hue (Roll lime and Databend amber, Laser orchid and Metal violet) differ in lightness so their markers still tell apart.
 
 ### Neutral
 - **Ink / Paper** (#0c0c12 / #ebe8e0): the ground.
@@ -168,7 +194,7 @@ Ink and bone, one hot red, and nine block colours that only ever describe sound.
 - **Bone / Bone Dim / Bone Faint** (#f0ece4, #a3a2b3, #85849a): text tiers. Faint only for what should recede.
 
 ### Named Rules
-**The Sound Colour Rule.** A block colour appears only where that block is: its title marker, its lane, the wave it is changing, its swatch in an LFO's list. Never on a button, a label or a background.
+**The Sound Colour Rule.** A block colour appears only where that block is: its title marker, its jack, the cables carrying its sound, its lane, the wave it is changing, its swatch in an LFO's list. Never on a button, a label or a background.
 
 **The Red Means Now Rule.** Red is the obi, and anything happening right now: recording, playing, where a moving knob is this instant. A static control is never red.
 
@@ -192,7 +218,7 @@ Ink and bone, one hot red, and nine block colours that only ever describe sound.
 
 ## Layout
 
-The window is a fixed 1180 × 732 canvas, scaled as a whole by the host window between two thirds and double size with its aspect ratio locked. From the left: the obi (92px), a 16px pad, then content 1056px wide. From the top: the head (68px), the wave strip (104px), the rack (340px panes plus a 6px scrollbar), the globals row (84px), and the deck (92px) along the foot.
+The window is a fixed 1180 × 732 canvas, scaled as a whole by the host window between two thirds and double size with its aspect ratio locked. From the left: the obi (92px), a 16px pad, then content 1056px wide. From the top: the head (68px), the wave strip (104px), the rack (an 18px cable band over 322px panes, plus a 6px scrollbar), the globals row (84px), and the deck (92px) along the foot.
 
 Blocks are 170px wide with two knob columns, or 255px with three when a block has more than six cells. Panes sit 8px apart. Five narrow blocks and the **+** tile (64px) fit across; past that the rack scrolls. OTT's column (92px) stays pinned at the right of the rack on the Blocks page. LFO panes are 184px with three dials in a row.
 
@@ -224,8 +250,11 @@ Under each knob: a drawn **+** when nothing moves it, otherwise the source's nam
 ### Block Pane (signature)
 A title bar (28px, raised) with the block colour's square marker, the name, and a **×** at the right; click to switch it, drag to move it. Then the knob grid, the switches stacked in the cell after the knobs, and a 36px foot with the dice at the left and the lock at the right. Switched off, everything but the title drops to 45%.
 
+### Cable Band
+An 18px strip over the rack. Each block has a square jack near the left of its top edge, outlined in its colour. The plain chain is a hairline in the strong line colour from IN through each jack to OUT; a block patched from elsewhere gets a cable arcing over the band in the colour of the sound it carries (bone for the dry input); a Feedback block's return is dashed. While dragging a cable, the line and the jack it would land on turn cyan. Click a jack for a menu headed with the block's name.
+
 ### Add Tile
-An outlined 64px column at the end of the rack: a **+** that opens a menu grouped by what the blocks do (Time, Damage, Texture, Level), "ADD" below it, and the chain lock in the foot.
+An outlined 64px column at the end of the rack: a **+** that opens a menu grouped by what the blocks do (Rhythm, Pitch and time, Damage, Tone, Level and space), each name with a few words on what it does, "ADD" below it, and the chain lock in the foot.
 
 ### LFO Pane
 The same frame as a block. The view draws two cycles of the shape scrolling past a red dot, or for an envelope the loudness going in with its gate line. A "MOVES" list names every knob it moves with that block's swatch.

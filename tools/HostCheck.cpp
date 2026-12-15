@@ -689,6 +689,36 @@ int main (int argc, char* argv[])
         processor.recall (all);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-chain.png"));
+
+        // The newer blocks, patched: Mouth runs beside the chain from the dry input, and
+        // Feedback sends Laser back.
+        auto patched = withSources();
+        patched.count = 0;
+        for (const auto type : { Block::Roll, Block::Feedback, Block::Laser, Block::Mouth, Block::Code })
+            patched.module (patched.count++) = Module (type);
+        patched.module (1).from = fromBlock (2);
+        patched.module (3).input = dryInput;
+        patched.module (2).mover[(size_t) Knob::LaserPitch] = moverOf (1);
+        patched.module (2).amount[(size_t) Knob::LaserPitch] = 0.6f;
+        processor.recall (patched);
+        render (processor, dry, {}, false);
+        screenshot (*editor, output.getChildFile ("ui-cables.png"));
+        auto rest = withSources();
+        rest.count = 0;
+        for (const auto type : { Block::Sieve, Block::Dive, Block::Split, Block::Rewind, Block::Spiral, Block::Ring })
+            rest.module (rest.count++) = Module (type);
+        processor.recall (rest);
+        render (processor, dry, {}, false);
+        screenshot (*editor, output.getChildFile ("ui-new.png"));
+        processor.library.setLightTheme (true);
+        dynamic_cast<Editor&> (*editor).panel.setLight (true);
+        processor.recall (patched);
+        render (processor, dry, {}, false);
+        screenshot (*editor, output.getChildFile ("ui-cables-light.png"));
+        processor.library.setLightTheme (false);
+        dynamic_cast<Editor&> (*editor).panel.setLight (false);
+        processor.goBack();
+        processor.goBack();
         processor.goBack();
 
         auto lastLfo = processor.shownPatch().source (3);

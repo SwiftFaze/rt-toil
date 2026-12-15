@@ -18,7 +18,8 @@ struct Locks
 // Makes the sound with the given catalogue number. Each number starts from one of a
 // set of hand-tuned recipes, builds a chain of two to five modules from it and varies
 // it, so rolls sound designed and not just random. The sources (LFOs and envelopes)
-// stay the ones base has; only their settings are rolled.
+// stay the ones base has; only their settings are rolled. A base with none gets an LFO
+// and an envelope.
 //
 // range 1 gives the numbered sound itself. Lower values move base only part of the way
 // towards it, which makes variations on base. Locked modules and sources come through

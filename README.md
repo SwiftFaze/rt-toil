@@ -20,7 +20,8 @@ block has its own dice, and a lock that keeps Random away; a locked block keeps 
 it is. The lock under **+** keeps the chain and rolls only the settings.
 
 **Blocks.** A new instance starts empty: no blocks and no LFOs, so the sound passes
-through untouched until you add some or press Random. A chain holds up to eight, run left
+through untouched until you add some or press Random. When there are no LFOs yet, Random
+brings an LFO and an envelope with it. A chain holds up to eight, run left
 to right. **+** at the end adds one, any kind,
 as often as you like, and **×** takes one out. Click a title to switch a block on or off,
 drag it to move it along the chain. Past five, the row scrolls.
@@ -36,10 +37,27 @@ drag it to move it along the chain. Past five, the row scrolls.
 | Distortion | Drive into one of eleven shapes: Hard clip, Soft, Fold, JFET, Bright, Ease, Crush, Acid, Sines, Stairs, Ripple. Character changes the shape, Feedback and Bias make it uneven, Tone tilts it dark or bright, Punch brings the hits up or down. Always ends in a soft clip |
 | Delay | Up to five taps with Spread between them, Feedback, Diffusion for a wash, Wobble for drift, Tone. Sync puts the time in notes, Ping-pong bounces it, Repitch bends the pitch when the time moves instead of crossfading |
 | Slow | Slows down to a quarter speed and catches up every Length (a beat to four bars). Off is tape, lower in pitch; Stretch keeps the pitch. Ramp eases into it like a tape stop |
+| Feedback | Sends what comes out of the chain, or any block (pick it on its jack), back in after Time, through Tone and Drive. Sync puts Time in notes |
+| Roll | Now and then a beat becomes a roll: its first slice repeats, faster and faster (Curve right) or slower, climbing or falling by Pitch each hit. Reverse plays the repeats backwards |
+| Laser | A chain of up to 64 allpass stages turns every hit into a chirp; Sweep throws it up on each hit and lets it fall over Time |
+| Mouth | Three formant filters say vowels. Talk changes vowel on the beat, Size makes the mouth bigger or smaller, Glide slides between vowels |
+| Sieve | Keeps only the loudest partials (one to eighty), Flicker drops some at random, Noise scrambles their phase, Hold keeps the same ones for a while |
+| Dive | Every hit (or every beat, with On beat) bends the pitch down or up by Depth over Time, then snaps back |
+| Split | On every step, one of: swap sides, hard left or right, mono, one side flipped, one side late (Haas) |
+| Code | A euclidean rhythm of Hits in Steps gates the sound, with a filter that jumps each step. Invert lets the gaps through instead |
+| Rewind | Now and then the record is grabbed and spun back by Length, at Spin times the speed, then drops back in |
+| Spiral | A frequency shifter in a feedback loop, so the sound climbs or falls forever. Spread shifts the sides apart |
+| Ring | Ring modulation by a note that jumps by up to Jump on the beat, from sine to square |
 | OTT | Squashes the result. Always last. Click its title to switch it off and on; Amount stays where it is |
 
 Every pitch lands on 0, 3, 5, 7 or 12 semitones, or the same above the octave, up to two
 octaves either way.
+
+**Patch cables.** The strip above the blocks has a jack for each one. By default each block
+takes its sound from the one before. Click a jack to have it take the dry input instead, or
+any earlier block, or drag from one jack to a later one. Every block whose sound nothing
+else takes runs on to OUT, where they are mixed, so a chain can split into branches.
+Feedback blocks also say there what they send back, drawn dashed.
 
 **Watching it.** The wave at the top shows what comes out, coloured by the block changing it
 most, with a thin lane for each place in the chain and a tick with the number wherever a new
@@ -47,8 +65,9 @@ sound began. The coloured square on each block's title is its colour.
 
 **Movement.** Click the plus under a knob to have it moved by an LFO, or by an envelope,
 which follows the loudness. **New LFO** and **New envelope** at the foot of that menu make
-one on the spot. Drag up or down on it for how far. Mix and Morph time have one
-too; Morph time is read as each new sound starts. **LFOs** at the top (or `L`) swaps the
+one on the spot. Drag up or down on it for how far. Mix, Morph time, Range, Keep
+hits and OTT have one too, and so does every setting of an LFO or envelope, so one LFO can
+move another's rate. Morph time and Range are read as each new sound starts. **LFOs** at the top (or `L`) swaps the
 blocks for the LFOs and envelopes: up to eight with **+**, and **×** takes one out,
 stilling whatever it moved. Click a title to switch it off,
 which leaves its knobs where they are set. Pick a shape by clicking it (sine, triangle, saws, square, sample & hold,

@@ -721,7 +721,18 @@ TEST (mostRollsWork, "nearly every roll is audible and clearly different from th
     int good = 0;
     constexpr int tried = 400;
     for (int i = 0; i < tried; ++i)
-        good += tester.test (makeRoll (i * 25 + 3, withSources(), 1.0f, {})).good() ? 1 : 0;
+    {
+        const auto roll = makeRoll (i * 25 + 3, withSources(), 1.0f, {});
+        const auto verdict = tester.test (roll);
+        good += verdict.good() ? 1 : 0;
+        if (! verdict.good() && std::getenv ("TOIL_WEAK") != nullptr)
+        {
+            std::printf ("    weak %d (%.1f dB, change %.2f):", i * 25 + 3, verdict.level, verdict.change);
+            for (int m = 0; m < roll.count; ++m)
+                std::printf (" %s%s", infoOf (roll.module (m).type).name, roll.module (m).on ? "" : "(off)");
+            std::printf ("\n");
+        }
+    }
     std::printf ("    %d of %d rolls are worth hearing first time\n", good, tried);
     CHECK (good > tried * 9 / 10);
 }
@@ -1575,6 +1586,22 @@ TEST (feedbackRings, "Feedback keeps a sound going after it stops, and dies away
     s.patch.module (0).value[(size_t) Knob::FbAmount] = 0.0f;
     const auto dry = render (s, in).slice (second / 2, second);
     CHECK (rms (ringing) > 1.0e-3f && rms (dry) < 1.0e-5f);
+}
+
+TEST (rollBringsSources, "Random on a patch with no LFOs brings an LFO and an envelope, and moves knobs with them")
+{
+    const auto roll = makeRoll (77, Patch {}, 1.0f, {});
+    CHECK (roll.sourceCount == 2 && roll.source (0).kind == SourceKind::Lfo && roll.source (1).kind == SourceKind::Envelope);
+    int moving = 0;
+    for (int n = 0; n < 20; ++n)
+    {
+        const auto r = makeRoll (n * 13 + 1, Patch {}, 1.0f, {});
+        for (int i = 0; i < r.count; ++i)
+            for (const auto m : r.module (i).mover)
+                moving += m != Mover::None ? 1 : 0;
+    }
+    CHECK (moving > 10);
+    CHECK (makeRoll (5, withSources(), 1.0f, {}).sourceCount == 5); // the ones you have stay
 }
 
 //== Patch cables

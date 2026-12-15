@@ -323,12 +323,12 @@ juce::Point<float> CableBand::jackPoint (int jack) const
 {
     const auto y = (float) height * 0.5f + 1.0f;
     if (jack == dryJack)
-        return { 22.0f, y };
+        return { 20.0f, y };
     if (jack == outJack)
         return { (float) end - 4.0f, y };
     if (jack < 0 || jack >= (int) spans.size())
         return { 0.0f, y };
-    return { (float) spans[(size_t) jack].getStart() + 14.0f, y };
+    return { (float) spans[(size_t) jack].getStart() + 34.0f, y };
 }
 
 int CableBand::jackAt (juce::Point<int> at) const
@@ -336,7 +336,7 @@ int CableBand::jackAt (juce::Point<int> at) const
     for (int s = 0; s < (int) spans.size() && s < patch.count; ++s)
         if (std::abs ((float) at.x - jackPoint (s).x) < 10.0f)
             return s;
-    if (patch.count > 0 && at.x < 30)
+    if (patch.count > 0 && at.x < 24)
         return dryJack;
     if (patch.count > 0 && std::abs (at.x - end) < 30)
         return outJack;
@@ -410,7 +410,7 @@ void CableBand::paint (juce::Graphics& g)
             }
             else
             {
-                cable (jackPoint (s), jackPoint (outJack), p.block[(size_t) patch.module (s).type].withAlpha (0.7f), false);
+                cable (jackPoint (s), jackPoint (outJack), p.block[(size_t) patch.module (s).type], false);
             }
         }
     // What each Feedback block sends back, dashed.
