@@ -18,6 +18,12 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
 ## Done
 
+- [x] A new instance starts empty: no blocks, no LFOs. Reset empties it too.
+- [x] UI and wording pass: DESIGN.md written; "block" everywhere; menus with headers (the
+      Add menu grouped by Time, Damage, Texture and Level); the takes folder menu shows the
+      folder and offers Open in Explorer and Change folder; tooltips say what a click will do
+      now; empty pages say how to fill them; New LFO and New envelope from under any knob.
+
 - [x] The chain: up to 8 blocks, any kind, repeats allowed, added with **+**, taken out with
       **×**, dragged to reorder, scrolling past five. Random builds chains of 2 to 5, with a
       chain lock. Changing the chain while playing restarts it behind a short crossfade.

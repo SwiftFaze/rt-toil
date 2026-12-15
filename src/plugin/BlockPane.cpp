@@ -19,6 +19,21 @@ juce::StringArray moverChoices (const Patch& patch)
     return names;
 }
 
+Mover addSourceFor (Processor& processor, SourceKind kind)
+{
+    if (! processor.addSource (kind))
+        return Mover::None;
+    return moverOf (processor.shownPatch().sourceCount - 1);
+}
+
+void showLock (IconButton& lock, bool locked, const juce::String& what)
+{
+    lock.setToggleState (locked, juce::dontSendNotification);
+    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+    lock.setTooltip (locked ? "Unlock " + what + ", so Random can change it"
+                            : "Lock " + what + ", so Random leaves it alone");
+}
+
 namespace
 {
 // What each switch does, for its tooltip.
@@ -27,7 +42,7 @@ juce::String switchTip (Block type, int which)
     switch (type)
     {
         case Block::Cuts:  return "Keep the cuts on the beat";
-        case Block::Vca:   return "Silence it";
+        case Block::Vca:   return "Silence this block";
         case Block::Delay:
             return which == 0 ? "Time in notes, on the beat"
                  : which == 1 ? "Echoes bounce from side to side"
@@ -45,7 +60,7 @@ juce::String switchTip (Block type, int which)
 BlockPane::Bar::Bar (BlockPane& p) : pane (p)
 {
     setTitle (juce::String (infoOf (p.kind).name) + " on or off");
-    setTooltip ("Click to switch on or off, drag to move it along the chain");
+    setTooltip ("Click to turn on or off. Drag to move it along the chain.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -107,9 +122,9 @@ int BlockPane::columns() const { return widthFor (kind) == wide ? 3 : 2; }
 
 BlockPane::BlockPane (Processor& p, int slot, Block type)
     : processor (p), index (slot), kind (type), name (infoOf (type).name), bar (*this),
-      remove (Icon::Cross, "Take this module out"),
-      dice (Icon::Dice, juce::String ("Random for this ") + infoOf (type).name + " only"),
-      lock (Icon::Unlocked, "Lock, so Random leaves this module alone")
+      remove (Icon::Cross, "Remove this block"),
+      dice (Icon::Dice, "Randomize this block only"),
+      lock (Icon::Unlocked, "Lock this block, so Random leaves it alone")
 {
     addAndMakeVisible (bar);
     remove.onClick = [this] { processor.removeModule (index); };
@@ -135,6 +150,7 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         cell.chip = std::make_unique<MoverChip>();
         cell.chip->setTitle (juce::String (knob.name) + " movement");
         cell.chip->onChange = [this, k] (Mover mover, float amount) { processor.setMover (index, (Knob) k, mover, amount); };
+        cell.chip->onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
         addAndMakeVisible (*cell.chip);
         cells.push_back (std::move (cell));
     }
@@ -187,9 +203,7 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
         switches[s]->setToggleState (m.switches[s], juce::dontSendNotification);
         switches[s]->setAlpha (alpha);
     }
-    const auto locked = processor.locks().module[(size_t) index];
-    lock.setToggleState (locked, juce::dontSendNotification);
-    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+    showLock (lock, processor.locks().module[(size_t) index], "this block");
 }
 
 void BlockPane::paint (juce::Graphics& g)
@@ -250,15 +264,27 @@ void BlockPane::resized()
 
 AddTile::AddTile (Processor& p)
     : processor (p),
-      add (Icon::Plus, "Add a module to the end of the chain"),
-      lock (Icon::Unlocked, "Lock the chain, so Random keeps these modules and only changes their settings")
+      add (Icon::Plus, "Add a block to the end of the chain"),
+      lock (Icon::Unlocked, "Lock the chain, so Random keeps these blocks and only changes their settings")
 {
     add.onClick = [this, safe = juce::Component::SafePointer<AddTile> (this)]
     {
+        // Grouped by what they do to the sound, so nine names are quick to scan.
+        struct Group { const char* name; std::initializer_list<Block> blocks; };
+        const Group groups[] {
+            { "TIME", { Block::Cuts, Block::Delay, Block::Slow } },
+            { "DAMAGE", { Block::Databend, Block::Distortion } },
+            { "TEXTURE", { Block::Grains, Block::Spectral, Block::Metal } },
+            { "LEVEL", { Block::Vca } },
+        };
         juce::PopupMenu menu;
         menu.setLookAndFeel (&getLookAndFeel());
-        for (int t = 0; t < numBlockTypes; ++t)
-            menu.addItem (t + 1, blockInfo[(size_t) t].name, ! full);
+        for (const auto& group : groups)
+        {
+            menu.addSectionHeader (group.name);
+            for (const auto type : group.blocks)
+                menu.addItem ((int) type + 1, infoOf (type).name, ! full);
+        }
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
         {
             if (safe != nullptr && picked > 0)
@@ -274,10 +300,11 @@ void AddTile::refresh (const Patch& patch)
 {
     full = patch.count >= maxModules;
     add.setEnabled (! full);
-    add.setTooltip (full ? "The chain is full: eight modules" : "Add a module to the end of the chain");
+    add.setTooltip (full ? "The chain is full. Remove a block to add another." : "Add a block to the end of the chain");
     const auto locked = processor.locks().chain;
-    lock.setToggleState (locked, juce::dontSendNotification);
-    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+    showLock (lock, locked, "the chain");
+    if (! locked)
+        lock.setTooltip ("Lock the chain, so Random keeps these blocks and only changes their settings");
 }
 
 void AddTile::paint (juce::Graphics& g)

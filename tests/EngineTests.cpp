@@ -183,10 +183,19 @@ void allOn (Settings& s)
         s.patch.module (i).on = true;
 }
 
+// A patch with the four LFOs and the envelope, as Random needs sources to move anything.
+Patch withSources()
+{
+    Patch patch;
+    patch.sources = defaultSources();
+    patch.sourceCount = 5;
+    return patch;
+}
+
 Settings rolled (int number)
 {
     Settings s;
-    s.patch = makeRoll (number, {}, 1.0f, {});
+    s.patch = makeRoll (number, withSources(), 1.0f, {});
     return s;
 }
 
@@ -243,7 +252,8 @@ TEST (stftWire, "the spectral block with everything at rest only delays the soun
 
 TEST (removing, "taking out a source stops what it moved and renumbers the ones after it")
 {
-    Patch patch;
+    auto patch = withSources();
+    patch.count = 1;
     auto& m = patch.module (0);
     m.mover[(size_t) Knob::CutLength] = moverOf (1);
     m.amount[(size_t) Knob::CutLength] = 0.5f;
@@ -255,6 +265,15 @@ TEST (removing, "taking out a source stops what it moved and renumbers the ones 
     CHECK (m.mover[(size_t) Knob::CutJump] == moverOf (2));
     CHECK (m.mover[(size_t) Knob::CutPitch] == moverOf (0));
     CHECK (patch.source (3).kind == SourceKind::Envelope);
+}
+
+TEST (emptyStart, "a new patch has no modules and no sources, and passes the sound through")
+{
+    CHECK (Patch().count == 0 && Patch().sourceCount == 0);
+    Settings s;
+    s.ott = 0.0f;
+    const auto in = drums (second);
+    CHECK (difference (render (s, in), in) < 1.0e-5f);
 }
 
 TEST (orderMatters, "changing the order changes the sound")
@@ -591,7 +610,7 @@ TEST (noLeftovers, "an engine that has played other things starts over exactly l
 TEST (rollRepeats, "a catalogue number is always the same sound")
 {
     for (int n = 0; n < 200; ++n)
-        CHECK (sameSound (makeRoll (n, {}, 1.0f, {}), makeRoll (n, rolled (n + 1).patch, 1.0f, {})));
+        CHECK (sameSound (makeRoll (n, withSources(), 1.0f, {}), makeRoll (n, rolled (n + 1).patch, 1.0f, {})));
 }
 
 TEST (locks, "a locked module is never touched, and keeps the chain as it is")
@@ -632,7 +651,7 @@ TEST (chains, "Random builds chains of two to five modules, using every kind, so
     int repeats = 0;
     for (int n = 0; n < 2000; ++n)
     {
-        const auto p = makeRoll (n, {}, 1.0f, {});
+        const auto p = makeRoll (n, withSources(), 1.0f, {});
         CHECK (p.count >= 2 && p.count <= 5);
         for (int i = 0; i < p.count; ++i)
         {
@@ -697,7 +716,7 @@ TEST (mostRollsWork, "nearly every roll is audible and clearly different from th
     int good = 0;
     constexpr int tried = 400;
     for (int i = 0; i < tried; ++i)
-        good += tester.test (makeRoll (i * 25 + 3, {}, 1.0f, {})).good() ? 1 : 0;
+        good += tester.test (makeRoll (i * 25 + 3, withSources(), 1.0f, {})).good() ? 1 : 0;
     std::printf ("    %d of %d rolls are worth hearing first time\n", good, tried);
     CHECK (good > tried * 9 / 10);
 }
@@ -935,7 +954,7 @@ TEST (moversMove, "a mover keeps its knob inside the span shown on screen")
     movers.prepare (sr);
     for (int shape = 0; shape < numShapes; ++shape)
     {
-        Patch patch;
+        auto patch = withSources();
         for (auto& source : patch.sources)
             source.lfo.shape = (LfoShape) shape;
         patch.sources[2].lfo.smooth = 0.6f;
@@ -1028,13 +1047,13 @@ TEST (lfoLocks, "Random leaves locked sources alone, and a source's dice change 
     }
     int changed = 0;
     for (int n = 0; n < 100; ++n)
-        changed += makeRoll (n, {}, 1.0f, {}).source (0) != makeRoll (n + 1, {}, 1.0f, {}).source (0) ? 1 : 0;
+        changed += makeRoll (n, withSources(), 1.0f, {}).source (0) != makeRoll (n + 1, withSources(), 1.0f, {}).source (0) ? 1 : 0;
     CHECK (changed > 90);
 }
 
 TEST (manySources, "up to eight sources, LFOs or envelopes, each moving what it's given")
 {
-    Patch patch;
+    auto patch = withSources();
     patch.sourceCount = maxSources;
     for (int i = 0; i < maxSources; ++i)
     {
@@ -1067,7 +1086,7 @@ TEST (switchedOff, "a switched-off LFO or envelope leaves its knobs where they a
 {
     Movers movers;
     movers.prepare (sr);
-    Patch patch;
+    auto patch = withSources();
     for (auto& source : patch.sources)
         source.lfo.on = source.envelope.on = false;
     for (int i = 0; i < 4000; ++i)
@@ -1094,7 +1113,7 @@ TEST (envelopeGate, "below the gate the envelope stays at zero, above it the env
     {
         Movers movers;
         movers.prepare (sr);
-        Patch patch;
+        auto patch = withSources();
         auto& env = patch.sources[4].envelope;
         env.threshold = threshold;
         env.release = 0.0f; // 20 ms, so it has let go well before the next hit
@@ -1142,6 +1161,8 @@ TEST (mixMoves, "an LFO on Mix swings between dry and wet")
 {
     auto s = only (Block::Cuts, { { Knob::CutSilence, 1.0f }, { Knob::CutStutter, 0.0f } });
     s.mix = 0.5f;
+    s.patch.sources = defaultSources();
+    s.patch.sourceCount = 5;
     s.mixMover = moverOf (3);
     s.mixAmount = 1.0f;
     s.patch.sources[3].lfo = { LfoShape::Square, 0.0f, true, 0.0f, 0.0f }; // four bars, 8 s: wet for 4 s, then dry
@@ -1297,7 +1318,7 @@ void printStats()
     constexpr int tried = 2000;
     for (int i = 0; i < tried; ++i)
     {
-        const auto v = tester.test (makeRoll (i * 5, {}, 1.0f, {}));
+        const auto v = tester.test (makeRoll (i * 5, withSources(), 1.0f, {}));
         quiet += v.level <= -20.0f ? 1 : 0;
         similar += v.change <= 0.25f ? 1 : 0;
         good += v.good() ? 1 : 0;
@@ -1319,7 +1340,7 @@ void printStats()
 
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 50; ++i)
-        tester.test (makeRoll (i, {}, 1.0f, {}));
+        tester.test (makeRoll (i, withSources(), 1.0f, {}));
     std::printf ("testing a roll takes %.0f ms\n",
                  std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() * 20.0);
 }

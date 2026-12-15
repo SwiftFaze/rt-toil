@@ -238,6 +238,8 @@ Patch legacyPatch (const juce::XmlElement& xml)
 
     Patch patch;
     patch.number = juce::jlimit (0, 9999, xml.getIntAttribute ("number"));
+    patch.sources = defaultSources();
+    patch.sourceCount = 5;
     const auto order = legacyOrder (juce::jlimit (0, 119, xml.getIntAttribute ("order")));
     patch.count = 5;
     for (int i = 0; i < 5; ++i)

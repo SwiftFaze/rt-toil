@@ -1,5 +1,7 @@
 #include "LfoPane.h"
 
+#include "BlockPane.h"
+
 namespace toil
 {
 
@@ -11,7 +13,7 @@ constexpr int listLines = 4;
 LfoPane::Bar::Bar (LfoPane& p) : pane (p)
 {
     setTitle ((p.isEnvelope() ? juce::String ("Envelope ") : juce::String ("LFO ")) + juce::String (p.index + 1) + " on or off");
-    setTooltip ("Click to switch on or off. Off leaves its knobs where they are set.");
+    setTooltip ("Click to turn on or off. Off leaves its knobs where they are set.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -126,7 +128,13 @@ void LfoPane::View::paint (juce::Graphics& g)
         }
 
         g.setColour (isMouseOver() ? p.text : p.dim);
-        g.drawText (shapeNames[(int) lfo.shape].toUpperCase() + juce::String::fromUTF8 (" \xe2\x96\xbe"), label, juce::Justification::centredLeft);
+        // The shape's name, with a small drawn caret to say it opens a menu.
+        const auto shapeName = shapeNames[(int) lfo.shape].toUpperCase();
+        g.drawText (shapeName, label, juce::Justification::centredLeft);
+        const auto caretX = label.getX() + juce::GlyphArrangement::getStringWidth (labelFont(), shapeName) + 6.0f;
+        juce::Path caret;
+        caret.addTriangle (caretX, label.getCentreY() - 2.0f, caretX + 7.0f, label.getCentreY() - 2.0f, caretX + 3.5f, label.getCentreY() + 2.0f);
+        g.fillPath (caret);
 
         // The rate sits in the bottom corner, so long shape names have the top to themselves.
         const auto rate = lfoRateText (lfo).toUpperCase();
@@ -150,10 +158,11 @@ void LfoPane::View::mouseUp (const juce::MouseEvent&)
 
 LfoPane::LfoPane (Processor& p, int i, SourceKind k)
     : processor (p), index (i), kind (k), bar (*this),
-      remove (Icon::Cross, k == SourceKind::Envelope ? "Take this envelope out" : "Take this LFO out"),
+      remove (Icon::Cross, k == SourceKind::Envelope ? "Remove this envelope. What it moves stays where it is set."
+                                                     : "Remove this LFO. What it moves stays where it is set."),
       view (*this),
-      dice (Icon::Dice, k == SourceKind::Envelope ? juce::String ("Random for this envelope only") : "Random for this LFO only"),
-      lock (Icon::Unlocked, "Lock, so Random leaves this alone")
+      dice (Icon::Dice, k == SourceKind::Envelope ? juce::String ("Randomize this envelope only") : "Randomize this LFO only"),
+      lock (Icon::Unlocked, "Lock this, so Random leaves it alone")
 {
     addAndMakeVisible (bar);
     remove.onClick = [this] { processor.removeSource (index); };
@@ -238,6 +247,7 @@ void LfoPane::showShapes()
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
     const auto current = (int) lfo().shape;
+    menu.addSectionHeader ("SHAPE");
     for (int s = 0; s < numShapes; ++s)
         menu.addItem (s + 1, shapeNames[s], true, s == current);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (view), [safe = juce::Component::SafePointer<LfoPane> (this)] (int picked)
@@ -301,9 +311,7 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
         sync->setAlpha (alpha);
     }
 
-    const auto locked = processor.locks().source[(size_t) index];
-    lock.setToggleState (locked, juce::dontSendNotification);
-    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+    showLock (lock, processor.locks().source[(size_t) index], isEnvelope() ? "this envelope" : "this LFO");
     view.repaint();
 }
 
@@ -320,6 +328,11 @@ void LfoPane::paint (juce::Graphics& g)
     g.setFont (labelFont());
     g.setColour (p.dim);
     g.drawText (targets.empty() ? juce::String ("MOVES NOTHING YET") : "MOVES", list.removeFromTop (16), juce::Justification::centredLeft);
+    if (targets.empty())
+    {
+        g.setFont (font (Face::Text, 13.0f));
+        g.drawFittedText ("Choose it from the + under any knob.", list.removeFromTop (36), juce::Justification::topLeft, 2, 1.0f);
+    }
     const auto shown = (int) targets.size() > listLines ? listLines - 1 : (int) targets.size();
     for (int i = 0; i < shown; ++i)
     {
@@ -365,8 +378,15 @@ AddSourceTile::AddSourceTile (Processor& p)
     {
         juce::PopupMenu menu;
         menu.setLookAndFeel (&getLookAndFeel());
-        menu.addItem (1, "LFO", ! full);
-        menu.addItem (2, "Envelope", ! full);
+        menu.addSectionHeader ("ADD");
+        juce::PopupMenu::Item lfoItem ("LFO");
+        lfoItem.setID (1).setEnabled (! full);
+        lfoItem.shortcutKeyDescription = "a repeating shape";
+        menu.addItem (lfoItem);
+        juce::PopupMenu::Item envelopeItem ("Envelope");
+        envelopeItem.setID (2).setEnabled (! full);
+        envelopeItem.shortcutKeyDescription = "follows the loudness";
+        menu.addItem (envelopeItem);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
         {
             if (safe != nullptr && picked > 0)
@@ -380,6 +400,7 @@ void AddSourceTile::refresh (const Patch& patch)
 {
     full = patch.sourceCount >= maxSources;
     add.setEnabled (! full);
+    add.setTooltip (full ? "Eight is the most. Remove one to add another." : "Add an LFO or an envelope");
 }
 
 void AddSourceTile::paint (juce::Graphics& g)
