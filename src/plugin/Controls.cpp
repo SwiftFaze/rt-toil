@@ -203,7 +203,7 @@ void Dial::paint (juce::Graphics& g)
 
 MoverChip::MoverChip()
 {
-    setTooltip ("What moves this knob. Click to pick, drag up or down for how far. Set the LFOs and envelopes up on the LFO page.");
+    setTooltip ("What moves this knob. Click to choose, drag up or down to set how far.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -261,6 +261,11 @@ void MoverChip::mouseDrag (const juce::MouseEvent& e)
         onChange (mover, amount);
 }
 
+namespace
+{
+constexpr int newLfo = 1000, newEnvelope = 1001; // menu ids past any source
+}
+
 void MoverChip::mouseUp (const juce::MouseEvent&)
 {
     if (dragged)
@@ -271,12 +276,30 @@ void MoverChip::mouseUp (const juce::MouseEvent&)
     }
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader ("MOVED BY");
     for (int i = 0; i < names.size(); ++i)
         menu.addItem (i + 1, names[i], true, i == (int) mover);
+    if (onCreate)
+    {
+        const auto room = names.size() - 1 < maxSources;
+        menu.addSeparator();
+        menu.addItem (newLfo, "New LFO", room);
+        menu.addItem (newEnvelope, "New envelope", room);
+    }
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
     {
         if (safe == nullptr || picked == 0)
             return;
+        if (picked == newLfo || picked == newEnvelope)
+        {
+            const auto made = safe->onCreate (picked == newLfo ? SourceKind::Lfo : SourceKind::Envelope);
+            if (safe == nullptr || made == Mover::None)
+                return;
+            safe->set (made, safe->amount > 0.0f ? safe->amount : 0.4f);
+            if (safe->onChange)
+                safe->onChange (safe->mover, safe->amount);
+            return;
+        }
         const auto next = (Mover) (picked - 1);
         safe->set (next, next == Mover::None ? 0.0f : safe->amount > 0.0f ? safe->amount : 0.4f);
         if (safe->onChange)

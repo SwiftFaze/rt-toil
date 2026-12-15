@@ -19,7 +19,9 @@ builds the chain too, two to five blocks, the same kind more than once now and t
 block has its own dice, and a lock that keeps Random away; a locked block keeps the chain as
 it is. The lock under **+** keeps the chain and rolls only the settings.
 
-**Blocks.** A chain of up to eight, run left to right. **+** at the end adds one, any kind,
+**Blocks.** A new instance starts empty: no blocks and no LFOs, so the sound passes
+through untouched until you add some or press Random. A chain holds up to eight, run left
+to right. **+** at the end adds one, any kind,
 as often as you like, and **×** takes one out. Click a title to switch a block on or off,
 drag it to move it along the chain. Past five, the row scrolls.
 
@@ -44,10 +46,11 @@ most, with a thin lane for each place in the chain and a tick with the number wh
 sound began. The coloured square on each block's title is its colour.
 
 **Movement.** Click the plus under a knob to have it moved by an LFO, or by an envelope,
-which follows the loudness. Drag up or down on it for how far. Mix and Morph time have one
+which follows the loudness. **New LFO** and **New envelope** at the foot of that menu make
+one on the spot. Drag up or down on it for how far. Mix and Morph time have one
 too; Morph time is read as each new sound starts. **LFOs** at the top (or `L`) swaps the
-blocks for the LFOs and envelopes: four LFOs and an envelope to start with, up to eight with
-**+**, and **×** takes one out, stilling whatever it moved. Click a title to switch it off,
+blocks for the LFOs and envelopes: up to eight with **+**, and **×** takes one out,
+stilling whatever it moved. Click a title to switch it off,
 which leaves its knobs where they are set. Pick a shape by clicking it (sine, triangle, saws, square, sample & hold,
 smooth random), and set Rate, Smooth and Phase. Sync locks the rate to the beat. The
 Envelope has Attack, Release and Gate: below the gate it stays at zero. Each pane lists the
@@ -89,6 +92,10 @@ a DAW would load it, and to get demo audio and screenshots:
 ```
 build/src/plugin/toil_hostcheck_artefacts/Release/toil_hostcheck <path to RT-TOIL.vst3> renders
 ```
+
+## Design
+
+`DESIGN.md` holds the look: colours, type, layout and the rules for using them.
 
 ## Where things are
 

@@ -83,6 +83,9 @@ public:
     void set (Mover, float amount);
     void setNames (const juce::StringArray&); // "None", then each source
     std::function<void (Mover, float)> onChange;
+    // Adds an LFO or envelope and returns what moves the knob now, or Mover::None when
+    // there is no room. Offered in the menu when set.
+    std::function<Mover (SourceKind)> onCreate;
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;

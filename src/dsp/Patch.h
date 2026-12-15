@@ -231,7 +231,7 @@ inline bool sameModule (const Module& a, const Module& b)
     return true;
 }
 
-// The sources a fresh patch starts with: four LFOs and an envelope.
+// The sources every patch had before they could be added: four LFOs and an envelope.
 inline std::array<Source, maxSources> defaultSources()
 {
     std::array<Source, maxSources> s {};
@@ -247,9 +247,9 @@ struct Patch
 {
     int number = 0; // catalogue number of the roll it came from
     std::array<Module, maxModules> modules {};
-    int count = 1; // modules in use, from the front
-    std::array<Source, maxSources> sources = defaultSources();
-    int sourceCount = 5;
+    int count = 0; // modules in use, from the front. A new patch is empty
+    std::array<Source, maxSources> sources {};
+    int sourceCount = 0;
 
     Patch() = default;
 

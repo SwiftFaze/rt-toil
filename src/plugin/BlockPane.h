@@ -11,8 +11,14 @@ void setSwitch (Processor&, const juce::String& parameter, bool on);
 // The names a mover chip offers for a patch: "None", then each source.
 juce::StringArray moverChoices (const Patch&);
 
-// One module in the chain: its switch and name, which is also the handle to move it, a
-// cross to take it out, its knobs and switches, and its own dice and lock.
+// Adds a source of that kind to the end, for a mover chip's New LFO and New envelope.
+Mover addSourceFor (Processor&, SourceKind);
+
+// Lock buttons say what a click will do.
+void showLock (IconButton&, bool locked, const juce::String& what);
+
+// One block in the chain: its switch and name, which is also the handle to move it, a
+// cross to remove it, its knobs and switches, and its own dice and lock.
 class BlockPane : public juce::Component
 {
 public:
@@ -73,7 +79,7 @@ private:
     IconButton dice, lock;
 };
 
-// The end of the chain: adds a module, and locks the chain so Random keeps its modules.
+// The end of the chain: adds a block, and locks the chain so Random keeps its blocks.
 class AddTile : public juce::Component
 {
 public:

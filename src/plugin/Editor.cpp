@@ -65,7 +65,7 @@ constexpr float chevronTile = 22.0f;
 
 Chevrons::Chevrons() : Button ("Switch between dark and light")
 {
-    setTooltip ("Dark or light");
+    setTooltip ("Switch to the light theme");
     setWantsKeyboardFocus (false);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
@@ -107,7 +107,7 @@ void Chevrons::paintButton (juce::Graphics& g, bool, bool)
 
 OttSwitch::OttSwitch() : Button ("OTT on or off")
 {
-    setTooltip ("Click to switch OTT on or off");
+    setTooltip ("Turn OTT off. Amount stays where it is.");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     setWantsKeyboardFocus (false);
 }
@@ -141,22 +141,22 @@ Panel::GlobalDial::GlobalDial (Processor& p, const juce::String& parameter, cons
 
 Panel::Panel (Processor& p)
     : processor (p), texture (makeGrain()),
-      back (Icon::Back, "Back to the sound before (Left)"),
-      forward (Icon::Forward, "Forward again (Right)"),
-      star (Icon::Star, "Keep as a favourite (F)"),
-      list (Icon::List, "Your favourites"),
-      reset (Icon::Reset, "Back to the starting sound. Back undoes it."),
+      back (Icon::Back, "Previous sound (Left arrow)"),
+      forward (Icon::Forward, "Next sound (Right arrow)"),
+      star (Icon::Star, "Add to favourites (F)"),
+      list (Icon::List, "Favourites"),
+      reset (Icon::Reset, "Clear everything: no blocks, no LFOs. Previous sound brings it back."),
       source ({ "Live", "Sample" }, "Source"),
       page ({ "Blocks", "LFOs" }, "Page"),
       playSample (Icon::Play, "Play the sample"),
       capture ("Capture", "Record what's coming in, then use it as the sample"),
-      load ("Load", "Pick a sample file. You can also drop one anywhere."),
+      load ("Load", "Load a sample file. You can also drop one on the window."),
       strip (p),
       range (p, id::range, "Range"), morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
       mix (p, id::mix, "Mix"), output (p, id::output, "Output"), ott (p, id::ott, "Amount"),
       morph (morphNames, "Morph"),
-      record ("Rec", "Record what comes out"),
-      playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Takes folder"),
+      record ("Rec", "Record what comes out as a take"),
+      playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
       wave (p), dragTile (wave), addTile (p), addSourceTile (p)
 {
     setLookAndFeel (&look);
@@ -200,7 +200,9 @@ Panel::Panel (Processor& p)
     };
     range.dial.setTooltip ("How far Random goes. Full is a new sound, low is a variation on this one.");
     keepHits.dial.setTooltip ("Lets the attacks of the original through");
-    ott.dial.setTooltip ("Squashes everything after the blocks");
+    ott.dial.setTooltip ("Squashes everything after the blocks, bringing quiet and loud closer");
+    mix.dial.setTooltip ("How much of the effect you hear. Zero is the dry sound, untouched.");
+    output.dial.setTooltip ("Level out of the plugin");
 
     record.live = true;
     record.onClick = [this] { processor.toggleRecording(); };
@@ -225,14 +227,16 @@ Panel::Panel (Processor& p)
     lfoHolder.addAndMakeVisible (addSourceTile);
     addAndMakeVisible (rack);
     addChildComponent (lfoRack);
-    page.setTooltip ("The modules, or the LFOs and envelopes that move their knobs (L)");
+    page.setTooltip ("The blocks, or the LFOs and envelopes that move their knobs (L)");
     page.onPick = [this] (int picked) { showLfoPage (picked == 1); };
     ottSwitch.onClick = [this] { setSwitch (processor, id::ottOn, ! ottSwitch.on); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
+    mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
     morphTimeChip.setTitle ("Morph time movement");
     morphTimeChip.setTooltip ("What moves the morph time. It is read as each new sound starts.");
     morphTimeChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::MorphTime, { m, amount }); };
+    morphTimeChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
     for (auto* c : std::initializer_list<juce::Component*> {
              &obi, &chevrons, &back, &forward, &star, &list, &reset, &page, &ottSwitch, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
              &range.dial, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &ott.dial, &morph,
@@ -250,6 +254,7 @@ Panel::~Panel() { setLookAndFeel (nullptr); }
 void Panel::setLight (bool light)
 {
     look.setPalette (light ? Palette::light() : Palette::dark());
+    chevrons.setTooltip (light ? "Switch to the dark theme" : "Switch to the light theme");
     sendLookAndFeelChange();
     repaint();
 }
@@ -282,6 +287,7 @@ void Panel::refresh()
     if (ottOn != ottSwitch.on)
     {
         ottSwitch.on = ottOn;
+        ottSwitch.setTooltip (ottOn ? "Turn OTT off. Amount stays where it is." : "Turn OTT on");
         ottSwitch.repaint();
     }
     ott.dial.setAlpha (ottOn ? 1.0f : 0.45f);
@@ -292,13 +298,17 @@ void Panel::refresh()
     back.setEnabled (processor.canGoBack());
     forward.setEnabled (processor.canGoForward());
     star.setIcon (shownIsFavourite ? Icon::StarFilled : Icon::Star);
+    star.setTooltip (shownIsFavourite ? "Remove from favourites (F)" : "Add to favourites (F)");
 
     source.setSelected (processor.usesSample() ? 1 : 0);
     playSample.setEnabled (processor.usesSample());
     playSample.setIcon (processor.isSamplePlaying() ? Icon::Stop : Icon::Play);
+    playSample.setTooltip (! processor.usesSample() ? "Switch the source to Sample to play one"
+                           : processor.isSamplePlaying() ? "Stop the sample" : "Play the sample");
     const auto capturing = processor.capture().isRecording();
     capture.setToggleState (capturing, juce::dontSendNotification);
-    capture.setButtonText (capturing ? "Stop " + juce::String (processor.capture().seconds(), 1) : "Capture");
+    capture.setButtonText (capturing ? "Stop " + juce::String (processor.capture().seconds(), 1) + " s" : "Capture");
+    capture.setTooltip (capturing ? "Stop, and use what was captured as the sample" : "Record what's coming in, then use it as the sample");
     strip.repaint();
 
     morph.setSelected (juce::roundToInt (processor.parameters().getRawParameterValue (id::morph)->load()));
@@ -310,6 +320,8 @@ void Panel::refresh()
     record.setButtonText (processor.take().isRecording() ? "Stop" : "Rec");
     playTake.setEnabled (processor.hasTake());
     playTake.setIcon (processor.isTakePlaying() ? Icon::Stop : Icon::Play);
+    playTake.setTooltip (processor.isTakePlaying() ? "Stop the take" : "Play the take");
+    record.setTooltip (processor.take().isRecording() ? "Stop recording" : "Record what comes out as a take");
     dragTile.setEnabled (processor.hasTake());
     dragTile.repaint();
     wave.refresh();
@@ -353,6 +365,7 @@ void Panel::rebuildPanes (const Patch& patch)
             screenOrder.push_back ((size_t) i);
         }
         layOutBlocks();
+        repaint(); // the empty chain's note comes and goes
     }
     if (sources != sourceShape)
     {
@@ -361,6 +374,7 @@ void Panel::rebuildPanes (const Patch& patch)
         for (int i = 0; i < patch.sourceCount; ++i)
             lfoHolder.addAndMakeVisible (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
         layOutBlocks();
+        repaint();
     }
 }
 
@@ -397,6 +411,22 @@ void Panel::paint (juce::Graphics& g)
         g.setFont (labelFont());
         g.drawText ("MORPH", morph.getX(), morph.getBottom(), morph.getWidth(), 22, juce::Justification::centred);
     }
+
+    // An empty page says what goes there and how to get it, beside the + that adds it.
+    const auto emptyNote = [&] (const juce::String& title, const juce::String& body)
+    {
+        auto area = juce::Rectangle<int> (contentLeft + AddTile::width + 28, blocksTop + BlockPane::barHeight + 6, 420, 120);
+        g.setColour (p.text);
+        g.setFont (labelFont());
+        g.drawText (title, area.removeFromTop (20), juce::Justification::centredLeft);
+        g.setColour (p.dim);
+        g.setFont (font (Face::Text, 15.0f));
+        g.drawFittedText (body, area.removeFromTop (48), juce::Justification::topLeft, 3, 1.0f);
+    };
+    if (! lfoPage && chainShape.empty())
+        emptyNote ("NO BLOCKS YET", "Add one with +, or press Random to build a whole chain. With no blocks, the sound passes through untouched.");
+    if (lfoPage && sourceShape.empty())
+        emptyNote ("NO LFOS OR ENVELOPES YET", "Add one with +, or choose New LFO from the + under any knob.");
 
     // Deck
     const auto& take = processor.take();
@@ -572,8 +602,12 @@ void Panel::showFavourites()
     const auto favourites = processor.library.favourites();
     juce::PopupMenu menu;
     menu.setLookAndFeel (&look);
+    menu.addSectionHeader ("FAVOURITES");
     if (favourites.empty())
-        menu.addItem (1, "No favourites yet. Press the star to keep a sound.", false);
+    {
+        menu.addItem (-1, "None yet", false);
+        menu.addItem (-2, "Press the star (F) to keep the sound you're hearing", false);
+    }
     for (size_t i = 0; i < favourites.size(); ++i)
         menu.addItem ((int) i + 1, describe (favourites[i]));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (list), [safe = juce::Component::SafePointer<Panel> (this), favourites] (int picked)
@@ -585,7 +619,7 @@ void Panel::showFavourites()
 
 void Panel::chooseSample()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Pick a sample", juce::File {}, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
+    chooser = std::make_unique<juce::FileChooser> ("Load a sample", juce::File {}, "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c)
     {
         if (c.getResult().existsAsFile())
@@ -598,9 +632,11 @@ void Panel::showTakesMenu()
     const auto where = processor.library.takesFolder();
     juce::PopupMenu menu;
     menu.setLookAndFeel (&look);
-    menu.addSectionHeader (where.getFullPathName());
-    menu.addItem (1, "Open the folder");
-    menu.addItem (2, "Save takes somewhere else...");
+    menu.addSectionHeader ("TAKES ARE SAVED IN");
+    menu.addItem (-1, where.getFullPathName(), false);
+    menu.addSeparator();
+    menu.addItem (1, "Open in Explorer");
+    menu.addItem (2, "Change folder...");
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (folder), [safe = juce::Component::SafePointer<Panel> (this), where] (int picked)
     {
         if (safe == nullptr)
@@ -609,7 +645,7 @@ void Panel::showTakesMenu()
             where.startAsProcess();
         if (picked != 2)
             return;
-        safe->chooser = std::make_unique<juce::FileChooser> ("Save takes in", where);
+        safe->chooser = std::make_unique<juce::FileChooser> ("Choose a folder for takes", where);
         safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [safe] (const juce::FileChooser& c)
         {
             if (safe != nullptr && c.getResult().isDirectory())

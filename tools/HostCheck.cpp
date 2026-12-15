@@ -229,8 +229,32 @@ void checkHosted (const juce::File& pluginFile, const juce::AudioBuffer<float>& 
     check (editor != nullptr && editor->getWidth() > 600, "the host can open its editor");
 }
 
+// The four LFOs and the envelope that patches had before they started empty.
+Patch withSources()
+{
+    Patch patch;
+    patch.sources = defaultSources();
+    patch.sourceCount = 5;
+    return patch;
+}
+
+void checkEmptyStart (Processor& processor, const juce::AudioBuffer<float>& dry)
+{
+    const auto start = processor.shownPatch();
+    processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.0f);
+    const auto out = render (processor, dry).audio;
+    check (start.count == 0 && start.sourceCount == 0 && largestDifference (out, dry) < 1.0e-5f,
+           "a new instance starts with no blocks and no LFOs, and passes the sound through");
+    processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.4f);
+    processor.roll();
+    check (processor.shownPatch().count >= 2, "Random builds a chain from nothing");
+    processor.reset();
+    check (processor.shownPatch().count == 0, "Reset empties it again");
+}
+
 void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, const juce::File& output)
 {
+    processor.recall (withSources());
     render (processor, dry);
     double loudest = 0.0;
     for (int i = 0; i < 12; ++i)
@@ -312,7 +336,9 @@ void checkAutomation (Processor& processor, const juce::AudioBuffer<float>& dry)
 
 void checkEditing (Processor& processor, const juce::AudioBuffer<float>& dry)
 {
-    processor.recall (Patch {});
+    auto start = withSources();
+    start.count = 1; // one Cuts
+    processor.recall (start);
     processor.addModule (Block::Distortion);
     processor.addModule (Block::Delay);
     processor.addModule (Block::Delay);
@@ -629,6 +655,15 @@ int main (int argc, char* argv[])
     checkHosted (here.getChildFile (juce::String::fromUTF8 (argv[1])), dry);
     {
         Processor processor (scratch);
+        {
+            const std::unique_ptr<juce::AudioProcessorEditor> fresh (processor.createEditorAndMakeActive());
+            dynamic_cast<Editor&> (*fresh).panel.setLight (false);
+            screenshot (*fresh, output.getChildFile ("ui-empty.png"));
+            dynamic_cast<Editor&> (*fresh).panel.showLfoPage (true);
+            screenshot (*fresh, output.getChildFile ("ui-empty-lfos.png"));
+            processor.editorBeingDeleted (fresh.get()); // as a host does, or the next editor is this one
+        }
+        checkEmptyStart (processor, dry);
         checkRolls (processor, dry, output);
         checkAutomation (processor, dry);
         checkEditing (processor, dry);
@@ -638,13 +673,13 @@ int main (int argc, char* argv[])
         const std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditorAndMakeActive());
         processor.library.setLightTheme (false);
         dynamic_cast<Editor&> (*editor).panel.setLight (false);
-        processor.recall (Patch {}); // the four LFOs and the envelope again
+        processor.recall (withSources()); // the four LFOs and the envelope again
         processor.roll();
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-dark.png"));
 
         // Every kind of module, so the rack scrolls.
-        Patch all;
+        auto all = withSources();
         all.count = 0;
         for (const auto type : { Block::Slow, Block::Cuts, Block::Distortion, Block::Delay, Block::Vca, Block::Metal, Block::Grains })
             all.module (all.count++) = Module (type);
