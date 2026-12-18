@@ -7,7 +7,7 @@ namespace
 {
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
 constexpr int buttonSize = 28; // every button in the head and the deck
-constexpr int headHeight = 56, stripHeight = 68;
+constexpr int headHeight = 56, stripHeight = 104;
 constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
@@ -408,8 +408,14 @@ void Panel::rebuildPanes (const Patch& patch)
     if (lifted != nullptr)
         return;
     std::vector<int> chain, sources;
+    std::vector<bool> folded;
     for (int i = 0; i < patch.count; ++i)
+    {
         chain.push_back ((int) patch.module (i).type);
+        folded.push_back (patch.module (i).folded);
+    }
+    const auto foldsChanged = folded != folds;
+    folds = folded;
     for (int i = 0; i < patch.sourceCount; ++i)
         sources.push_back ((int) patch.source (i).kind);
 
@@ -428,6 +434,10 @@ void Panel::rebuildPanes (const Patch& patch)
         }
         layOutBlocks();
         repaint(); // the empty chain's note comes and goes
+    }
+    else if (foldsChanged)
+    {
+        layOutBlocks();
     }
     if (sources != sourceShape)
     {
@@ -508,7 +518,7 @@ void Panel::layOutBlocks()
     for (const auto i : screenOrder)
     {
         auto& pane = *panes[i];
-        const auto w = BlockPane::widthFor (pane.type());
+        const auto w = BlockPane::widthFor (pane.type(), folds[i]);
         if (&pane == lifted)
         {
             liftedTo = (int) spans.size();
@@ -564,7 +574,7 @@ void Panel::liftBlock (BlockPane& pane, int x)
     int left = 0;
     for (; at < others.size(); ++at)
     {
-        const auto ow = BlockPane::widthFor (panes[others[at]]->type());
+        const auto ow = BlockPane::widthFor (panes[others[at]]->type(), folds[others[at]]);
         if (centre < left + ow / 2)
             break;
         left += ow + gap;

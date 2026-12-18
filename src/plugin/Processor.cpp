@@ -248,6 +248,31 @@ void Processor::setModuleSwitch (int slot, int which, bool on)
     });
 }
 
+void Processor::resetModule (int slot)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot >= p.count)
+            return;
+        auto& m = p.module (slot);
+        Module fresh (m.type);
+        fresh.on = m.on;
+        fresh.input = m.input; // the cables and the view stay as they are
+        fresh.from = m.from;
+        fresh.folded = m.folded;
+        m = fresh;
+    });
+}
+
+void Processor::setModuleFolded (int slot, bool folded)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count)
+            p.module (slot).folded = folded;
+    });
+}
+
 void Processor::setMover (int slot, Knob knob, Mover mover, float amount)
 {
     edit ([&] (Patch& p)

@@ -105,6 +105,7 @@ private:
     std::vector<std::unique_ptr<BlockPane>> panes;
     std::vector<std::unique_ptr<LfoPane>> lfoPanes;
     std::vector<int> chainShape, sourceShape; // the kinds the panes were built for
+    std::vector<bool> folds;                  // which blocks are minimised, by slot
     std::vector<size_t> screenOrder;
     AddTile addTile;
     CableBand cables;

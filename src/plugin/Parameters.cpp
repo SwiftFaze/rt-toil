@@ -334,6 +334,8 @@ std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
         auto* e = xml->createNewChildElement ("Module");
         e->setAttribute ("type", infoOf (m.type).id);
         e->setAttribute ("on", m.on);
+        if (m.folded)
+            e->setAttribute ("folded", true);
         if (m.input != previousBlock)
             e->setAttribute ("input", (int) m.input);
         if (m.type == Block::Feedback && m.from != chainEnd)
@@ -441,6 +443,7 @@ Patch patchFromXml (const juce::XmlElement& original)
         auto& m = patch.module (patch.count++);
         m = Module ((Block) type);
         m.on = e->getBoolAttribute ("on", true);
+        m.folded = e->getBoolAttribute ("folded", false);
         const auto at = patch.count - 1;
         const auto input = e->getIntAttribute ("input", previousBlock);
         m.input = input == dryInput || (input >= 2 && blockOf ((Route) input) < at) ? (Route) input : previousBlock;

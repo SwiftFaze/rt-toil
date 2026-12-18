@@ -110,6 +110,16 @@ void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> area, juce::
             g.strokePath (cross, juce::PathStrokeType (line));
             break;
         }
+        case Icon::Minimise:
+            // A bar at the foot: the block folds down to a strip.
+            g.fillRect (box (0.15f, 0.7f, 0.7f, 0.12f));
+            break;
+        case Icon::Expand:
+            // Arrows out to both sides: the block opens back up.
+            p.addTriangle (at (0.05f, 0.5f), at (0.35f, 0.25f), at (0.35f, 0.75f));
+            p.addTriangle (at (0.95f, 0.5f), at (0.65f, 0.25f), at (0.65f, 0.75f));
+            g.fillPath (p);
+            break;
         case Icon::Reset:
         {
             // An arrow most of the way round a circle, back to the start.

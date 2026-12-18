@@ -53,6 +53,8 @@ public:
     void setKnob (int slot, Knob, float value);
     void setModuleOn (int slot, bool);
     void setModuleSwitch (int slot, int which, bool);
+    void resetModule (int slot);            // its knobs, switches and movers as when added
+    void setModuleFolded (int slot, bool);  // minimised on screen
     void setMover (int slot, Knob, Mover, float amount);
     bool addModule (Block); // false when the chain is full
     void removeModule (int slot);

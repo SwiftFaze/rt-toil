@@ -308,6 +308,7 @@ struct Module
     bool on = true;
     Route input = previousBlock; // where its sound comes from
     Route from = chainEnd;       // Feedback only: what it sends back
+    bool folded = false;         // shown minimised. Only the screen cares
     KnobValues value {};
     std::array<Mover, numKnobs> mover {};
     KnobValues amount {};

@@ -92,8 +92,8 @@ juce::String switchTip (Block type, int which)
 
 BlockPane::Bar::Bar (BlockPane& p) : pane (p)
 {
-    setTitle (juce::String (infoOf (p.kind).name) + " on or off");
-    setTooltip (juce::String (infoOf (p.kind).name) + ": " + blurbOf (p.kind) + ". Click to turn on or off. Drag to move it along the chain.");
+    setTitle (juce::String (infoOf (p.kind).name));
+    setTooltip ("Drag to move. Double-click to minimise.");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
@@ -101,18 +101,20 @@ void BlockPane::Bar::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
     g.fillAll (p.raised);
-    g.setColour (p.line);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
-
-    const juce::Rectangle<int> marker (10, (getHeight() - 8) / 2, 8, 8);
-    g.setColour (pane.on ? p.block[(size_t) pane.kind] : p.faint);
-    if (pane.on)
-        g.fillRect (marker);
-    else
-        g.drawRect (marker);
     g.setColour (pane.on || isMouseOver() ? p.text : p.dim);
     g.setFont (labelFont());
-    g.drawText (pane.name.toUpperCase(), 26, 0, getWidth() - 30 - 24, getHeight(), juce::Justification::centredLeft);
+    if (pane.folded)
+    {
+        // Set up the strip, read from the bottom like the obi.
+        const juce::Graphics::ScopedSaveState saved (g);
+        g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi).translated (0.0f, (float) getHeight()));
+        g.drawText (pane.name.toUpperCase(), 0, 0, getHeight() - 8, getWidth(), juce::Justification::centredRight, false);
+        return;
+    }
+    g.setColour (p.line);
+    g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    g.setColour (pane.on || isMouseOver() ? p.text : p.dim);
+    g.drawFittedText (pane.name.toUpperCase(), 2, 0, getWidth() - 4, getHeight(), juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void BlockPane::Bar::mouseDown (const juce::MouseEvent& e)
@@ -134,31 +136,74 @@ void BlockPane::Bar::mouseDrag (const juce::MouseEvent& e)
 void BlockPane::Bar::mouseUp (const juce::MouseEvent&)
 {
     if (! lifted)
-    {
-        pane.processor.setModuleOn (pane.index, ! pane.on);
         return;
-    }
     lifted = false;
     if (pane.onDrop)
         pane.onDrop();
 }
 
-//==============================================================================
-
-int BlockPane::widthFor (Block type)
+void BlockPane::Bar::mouseDoubleClick (const juce::MouseEvent&)
 {
-    const auto cellsNeeded = infoOf (type).knobCount + (switchCount (type) > 0 ? 1 : 0);
-    return cellsNeeded > 6 ? wide : narrow;
+    pane.processor.setModuleFolded (pane.index, ! pane.folded);
 }
 
-int BlockPane::columns() const { return widthFor (kind) == wide ? 3 : 2; }
+BlockPane::Power::Power (BlockPane& p) : Button ("Power"), pane (p)
+{
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setWantsKeyboardFocus (false);
+}
+
+void BlockPane::Power::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (p.raised);
+    if (! pane.folded)
+    {
+        g.setColour (p.line);
+        g.fillRect (0, getHeight() - 1, getWidth(), 1);
+    }
+    const auto marker = getLocalBounds().withSizeKeepingCentre (10, 10);
+    const auto colour = p.block[(size_t) pane.kind];
+    if (pane.on)
+    {
+        g.setColour (colour);
+        g.fillRect (marker);
+    }
+    else
+    {
+        g.setColour (over ? colour : p.faint);
+        g.drawRect (marker);
+    }
+    if (over)
+    {
+        g.setColour (p.text);
+        g.drawRect (marker.expanded (3));
+    }
+}
+
+//==============================================================================
+
+int BlockPane::columnsFor (Block type)
+{
+    const auto cellsNeeded = infoOf (type).knobCount + (switchCount (type) > 0 ? 1 : 0);
+    return juce::jlimit (1, 3, (cellsNeeded + 2) / 3);
+}
+
+int BlockPane::widthFor (Block type, bool isFolded)
+{
+    return isFolded ? foldedWidth : edge + columnsFor (type) * cellWidth + edge;
+}
 
 BlockPane::BlockPane (Processor& p, int slot, Block type)
-    : processor (p), index (slot), kind (type), name (infoOf (type).name), bar (*this),
-      remove (Icon::Cross, "Remove this block"),
-      dice (Icon::Dice, "Randomize this block only"),
-      lock (Icon::Unlocked, "Lock this block, so Random leaves it alone")
+    : processor (p), index (slot), kind (type), name (infoOf (type).name), power (*this), bar (*this),
+      remove (Icon::Cross, "Remove"),
+      dice (Icon::Dice, "Randomise this block"),
+      lock (Icon::Unlocked, "Lock from Random"),
+      reset (Icon::Reset, "Reset to default"),
+      fold (Icon::Minimise, "Minimise")
 {
+    power.onClick = [this] { processor.setModuleOn (index, ! on); };
+    addAndMakeVisible (power);
     addAndMakeVisible (bar);
     remove.onClick = [this] { processor.removeModule (index); };
     addAndMakeVisible (remove);
@@ -196,9 +241,15 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
     }
 
     dice.onClick = [this] { processor.rollOneModule (index); };
-    addAndMakeVisible (dice);
     lock.onClick = [this] { processor.setModuleLocked (index, ! processor.locks().module[(size_t) index]); };
-    addAndMakeVisible (lock);
+    reset.onClick = [this]
+    {
+        processor.keepRoll();
+        processor.resetModule (index);
+    };
+    fold.onClick = [this] { processor.setModuleFolded (index, ! folded); };
+    for (auto* button : { &dice, &lock, &reset, &fold })
+        addAndMakeVisible (button);
 }
 
 void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
@@ -211,8 +262,15 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
     {
         on = m.on;
         name = newName;
+        power.setTooltip (on ? "Bypass" : "Turn on");
+        power.repaint();
         bar.repaint();
         repaint();
+    }
+    if (folded != m.folded)
+    {
+        folded = m.folded;
+        showFolded();
     }
     const auto names = moverChoices (patch);
     const auto alpha = on ? 1.0f : 0.45f;
@@ -236,13 +294,35 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
         switches[s]->setToggleState (m.switches[s], juce::dontSendNotification);
         switches[s]->setAlpha (alpha);
     }
-    showLock (lock, processor.locks().module[(size_t) index], "this block");
+    const auto locked = processor.locks().module[(size_t) index];
+    lock.setToggleState (locked, juce::dontSendNotification);
+    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+    lock.setTooltip (locked ? "Unlock" : "Lock from Random");
+}
+
+// Minimised, only the power square, the name and the way back are left.
+void BlockPane::showFolded()
+{
+    for (auto& cell : cells)
+    {
+        cell.dial->setVisible (! folded);
+        cell.chip->setVisible (! folded);
+    }
+    for (auto& button : switches)
+        button->setVisible (! folded);
+    for (auto* c : std::initializer_list<juce::Component*> { &remove, &dice, &lock, &reset })
+        c->setVisible (! folded);
+    fold.setIcon (folded ? Icon::Expand : Icon::Minimise);
+    fold.setTooltip (folded ? "Expand" : "Minimise");
+    bar.setTooltip (folded ? "Drag to move. Double-click to expand." : "Drag to move. Double-click to minimise.");
+    resized();
+    repaint();
 }
 
 void BlockPane::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
-    g.fillAll (p.ground);
+    g.fillAll (folded ? p.raised : p.ground);
     g.setColour (p.line);
     g.fillRect (0, getHeight() - footHeight, getWidth(), 1);
     g.drawRect (getLocalBounds());
@@ -259,36 +339,55 @@ void BlockPane::paintOverChildren (juce::Graphics& g)
 void BlockPane::resized()
 {
     auto area = getLocalBounds().reduced (1);
-    auto top = area.removeFromTop (barHeight - 1);
-    remove.setBounds (top.removeFromRight (barHeight - 1).reduced (6));
-    bar.setBounds (top);
-    auto foot = getLocalBounds().removeFromBottom (footHeight).reduced (8, 6);
-    dice.setBounds (foot.removeFromLeft (28));
-    lock.setBounds (foot.removeFromRight (28));
+    auto foot = getLocalBounds().removeFromBottom (footHeight).withTrimmedTop (1).reduced (4, 0);
+    const auto icon = [] (juce::Rectangle<int> r) { return r.withSizeKeepingCentre (iconSize, iconSize); };
 
-    const auto across = columns();
-    const auto cellWidth = getWidth() / across;
+    if (folded)
+    {
+        power.setBounds (area.removeFromTop (barHeight - 1));
+        fold.setBounds (icon (foot.withX (getWidth() / 2 - iconSize / 2).withWidth (iconSize)));
+        bar.setBounds (area.withTrimmedBottom (footHeight - 1));
+        return;
+    }
+
+    auto top = area.removeFromTop (barHeight - 1);
+    power.setBounds (top.removeFromLeft (barHeight));
+    remove.setBounds (icon (top.removeFromRight (barHeight)));
+    bar.setBounds (top);
+
+    dice.setBounds (icon (foot.removeFromLeft (iconSize)));
+    foot.removeFromLeft (2);
+    lock.setBounds (icon (foot.removeFromLeft (iconSize)));
+    fold.setBounds (icon (foot.removeFromRight (iconSize)));
+    foot.removeFromRight (2);
+    reset.setBounds (icon (foot.removeFromRight (iconSize)));
+
+    const auto across = columnsFor (kind);
     const auto cellAt = [&] (int i)
     {
-        return juce::Rectangle<int> ((i % across) * cellWidth, barHeight + (i / across) * cellHeight, cellWidth, cellHeight);
+        return juce::Rectangle<int> (edge + (i % across) * cellWidth, barHeight + edge / 2 + (i / across) * cellHeight, cellWidth, cellHeight);
     };
     for (size_t i = 0; i < cells.size(); ++i)
     {
-        auto cell = cellAt ((int) i).reduced (2, 4);
-        cells[i].chip->setBounds (cell.removeFromBottom (17));
+        auto cell = cellAt ((int) i).reduced (2, 2);
+        cells[i].chip->setBounds (cell.removeFromBottom (14));
         cells[i].dial->setBounds (cell);
     }
 
-    // The switches share the cell after the knobs, stacked.
+    // The switches share the cell after the knobs: full width, stacked from the top of it.
     if (! switches.empty())
     {
-        const auto cell = cellAt ((int) cells.size()).reduced (columns() == 3 ? 3 : 10, 6);
-        const auto each = juce::jmin (28, (cell.getHeight() - 4 * ((int) switches.size() - 1)) / (int) switches.size());
-        auto y = cell.getCentreY() - ((int) switches.size() * (each + 4) - 4) / 2;
+        constexpr int switchGap = 4;
+        const auto count = (int) switches.size();
+        const auto switchHeight = juce::jmin (22, (cellHeight - 4 - switchGap * (count - 1)) / count);
+        const auto cell = cellAt ((int) cells.size()).reduced (4, 0);
+        const auto stack = count * (switchHeight + switchGap) - switchGap;
+        auto y = cell.getY() + (cellHeight - 14 - stack) / 2; // level with the dials, clear of the chip row
+        y = juce::jmax (cell.getY() + 2, y);
         for (auto& button : switches)
         {
-            button->setBounds (cell.getX(), y, cell.getWidth(), each);
-            y += each + 4;
+            button->setBounds (cell.getX(), y, cell.getWidth(), switchHeight);
+            y += switchHeight + switchGap;
         }
     }
 }
@@ -330,7 +429,8 @@ juce::Point<float> CableBand::jackPoint (int jack) const
         return { (float) end - 4.0f, y };
     if (jack < 0 || jack >= (int) spans.size())
         return { 0.0f, y };
-    return { (float) spans[(size_t) jack].getStart() + 34.0f, y };
+    const auto span = spans[(size_t) jack]; // a minimised block's jack stays on its strip
+    return { (float) juce::jmin (span.getStart() + 34, span.getStart() + span.getLength() / 2), y };
 }
 
 int CableBand::jackAt (juce::Point<int> at) const
@@ -631,7 +731,7 @@ void AddTile::paint (juce::Graphics& g)
 void AddTile::resized()
 {
     add.setBounds (getLocalBounds().withTrimmedTop (BlockPane::barHeight).withHeight (44).withSizeKeepingCentre (36, 36));
-    lock.setBounds (getLocalBounds().removeFromBottom (BlockPane::footHeight).withSizeKeepingCentre (28, 24));
+    lock.setBounds (getLocalBounds().removeFromBottom (BlockPane::footHeight).withSizeKeepingCentre (BlockPane::iconSize, BlockPane::iconSize));
 }
 
 } // namespace toil
