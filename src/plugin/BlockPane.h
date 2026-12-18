@@ -40,6 +40,7 @@ public:
     static int widthFor (Block, bool folded);
 
     void refresh (const Patch&, const Movers::Sources& movers);
+    void setLit (Mover m) { lit = m; } // rings the knobs moved by the tile under the mouse
     int slot() const { return index; }
     Block type() const { return kind; }
 
@@ -88,6 +89,7 @@ private:
     const int index;
     const Block kind;
     bool on = true, folded = false;
+    Mover lit = Mover::None;
     juce::String name;
     Power power;
     Bar bar;

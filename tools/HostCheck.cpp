@@ -668,8 +668,6 @@ int main (int argc, char* argv[])
             const std::unique_ptr<juce::AudioProcessorEditor> fresh (processor.createEditorAndMakeActive());
             dynamic_cast<Editor&> (*fresh).panel.setLight (false);
             screenshot (*fresh, output.getChildFile ("ui-empty.png"));
-            dynamic_cast<Editor&> (*fresh).panel.showLfoPage (true);
-            screenshot (*fresh, output.getChildFile ("ui-empty-lfos.png"));
             processor.editorBeingDeleted (fresh.get()); // as a host does, or the next editor is this one
         }
         checkEmptyStart (processor, dry);
@@ -750,10 +748,14 @@ int main (int argc, char* argv[])
         gated.envelope.threshold = 0.4f;
         processor.setSource (4, gated);
         processor.setMovement (Global::Mix, { moverOf (0), 0.5f });
-        dynamic_cast<Editor&> (*editor).panel.showLfoPage (true);
+        // The envelope's settings in the strip, and what LFO 1 moves ringed.
+        auto& panel = dynamic_cast<Editor&> (*editor).panel;
+        panel.pickSource (4);
+        panel.showTargetsOf (0);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-lfos.png"));
-        dynamic_cast<Editor&> (*editor).panel.showLfoPage (false);
+        panel.showTargetsOf (-1);
+        panel.pickSource (0);
         screenshot (*editor, output.getChildFile ("ui-mix-moved.png"));
         processor.setMovement (Global::Mix, {});
 

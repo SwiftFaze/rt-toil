@@ -190,7 +190,6 @@ Panel::Panel (Processor& p)
       list (Icon::List, "Favourites"),
       reset (Icon::Reset, "Clear everything: no blocks, no LFOs. Previous sound brings it back."),
       source ({ "Live", "Sample" }, "Source"),
-      page ({ "Blocks", "LFOs" }, "Page"),
       playSample (Icon::Play, "Play the sample"),
       capture ("Capture", "Record what's coming in, then use it as the sample"),
       load ("Load", "Load a sample file. You can also drop one on the window."),
@@ -258,21 +257,14 @@ Panel::Panel (Processor& p)
     };
     folder.onClick = [this] { showTakesMenu(); };
 
-    for (auto* viewport : { &rack, &lfoRack })
-    {
-        viewport->setScrollBarsShown (false, true);
-        viewport->setScrollBarThickness (scrollBar);
-        viewport->setSingleStepSizes (24, 24);
-    }
+    rack.setScrollBarsShown (false, true);
+    rack.setScrollBarThickness (scrollBar);
+    rack.setSingleStepSizes (24, 24);
     rack.setViewedComponent (&rackHolder, false);
-    lfoRack.setViewedComponent (&lfoHolder, false);
     rackHolder.addAndMakeVisible (addTile);
     rackHolder.addAndMakeVisible (cables);
-    lfoHolder.addAndMakeVisible (addSourceTile);
     addAndMakeVisible (rack);
-    addChildComponent (lfoRack);
-    page.setTooltip ("The blocks, or the LFOs and envelopes that move their knobs (L)");
-    page.onPick = [this] (int picked) { showLfoPage (picked == 1); };
+    addAndMakeVisible (addSourceTile);
     ottSwitch.onClick = [this] { setSwitch (processor, id::ottOn, ! ottSwitch.on); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
@@ -294,11 +286,17 @@ Panel::Panel (Processor& p)
     globalChip (ottChip, Global::Ott, "OTT movement", {});
     globalChip (rangeChip, Global::Range, "Range movement", "What moves the range. It is read each time Random rolls.");
     for (auto* c : std::initializer_list<juce::Component*> {
-             &obi, &chevrons, &back, &forward, &star, &list, &reset, &page, &ottSwitch, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
+             &obi, &chevrons, &back, &forward, &star, &list, &reset, &ottSwitch, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
              &range.dial, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &ott.dial, &morph,
              &record, &playTake, &folder, &wave, &dragTile })
         addAndMakeVisible (c);
     ottSwitch.toFront (false); // it sits in the corner of OTT's dial
+    // LFOs and envelopes can be dropped on these, as on any block knob.
+    range.dial.chip = &rangeChip;
+    morphTime.dial.chip = &morphTimeChip;
+    keepHits.dial.chip = &keepHitsChip;
+    mix.dial.chip = &mixChip;
+    ott.dial.chip = &ottChip;
 
     setSize (width, height);
     setLight (processor.library.lightTheme());
@@ -328,18 +326,28 @@ void Panel::refresh()
         shownIsFavourite = processor.library.isFavourite (shown);
     }
     rebuildPanes (patch);
-    if (lfoPage)
+
+    // The knobs moved by the source whose tile is under the mouse are ringed.
+    auto hovered = forcedTargets;
+    for (size_t i = 0; i < tiles.size(); ++i)
+        if (tiles[i]->isHovered())
+            hovered = (int) i;
+    lit = hovered >= 0 && hovered < patch.sourceCount ? moverOf (hovered) : Mover::None;
+
+    for (auto& pane : panes)
     {
-        for (auto& pane : lfoPanes)
-            pane->refresh (patch, movers);
-        addSourceTile.refresh (patch);
+        pane->setLit (lit);
+        pane->refresh (patch, movers);
     }
-    else
+    addTile.refresh (patch);
+    for (size_t i = 0; i < tiles.size(); ++i)
+        tiles[i]->refresh (patch, movers, (int) i == pickedSource);
+    if (pickedSource < (int) lfoPanes.size())
     {
-        for (auto& pane : panes)
-            pane->refresh (patch, movers);
-        addTile.refresh (patch);
+        lfoPanes[(size_t) pickedSource]->setLit (lit);
+        lfoPanes[(size_t) pickedSource]->refresh (patch, movers);
     }
+    addSourceTile.refresh (patch);
     const auto ottOn = processor.parameters().getRawParameterValue (id::ottOn)->load() > 0.5f;
     if (ottOn != ottSwitch.on)
     {
@@ -397,6 +405,7 @@ void Panel::showMovement (GlobalDial& global, MoverChip& chip, Global which, con
     const auto where = (float) global.dial.valueToProportionOfLength (global.dial.getValue());
     global.dial.setMotion (knobSpan (where, m.mover, m.amount, movers.unipolar[(size_t) m.mover]),
                            movedValue (where, m.mover, m.amount, movers), m.mover != Mover::None && m.amount > 0.0f);
+    global.dial.setLit (lit != Mover::None && m.mover == lit && m.amount > 0.0f);
     chip.setNames (names);
     chip.set (m.mover, m.amount);
 }
@@ -442,11 +451,21 @@ void Panel::rebuildPanes (const Patch& patch)
     }
     if (sources != sourceShape)
     {
+        // One added: show its settings. Otherwise keep the one picked, if it's still there.
+        if (! sourceShape.empty() && sources.size() > sourceShape.size())
+            pickedSource = (int) sources.size() - 1;
+        pickedSource = juce::jlimit (0, juce::jmax (0, (int) sources.size() - 1), pickedSource);
         sourceShape = sources;
+        tiles.clear();
         lfoPanes.clear();
         for (int i = 0; i < patch.sourceCount; ++i)
-            lfoHolder.addAndMakeVisible (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
-        layOutBlocks();
+        {
+            auto& tile = *tiles.emplace_back (std::make_unique<SourceTile> (processor, i, patch.source (i).kind));
+            tile.onPick = [this] (int picked) { pickSource (picked); };
+            addAndMakeVisible (tile);
+            addChildComponent (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
+        }
+        layOutSources();
         repaint();
     }
 }
@@ -491,10 +510,8 @@ void Panel::paint (juce::Graphics& g)
         g.setFont (font (Face::Text, 15.0f));
         g.drawFittedText (body, area.removeFromTop (48), juce::Justification::topLeft, 3, 1.0f);
     };
-    if (! lfoPage && chainShape.empty())
+    if (chainShape.empty())
         emptyNote ("NO BLOCKS YET", "Add one with +, or press Random to build a whole chain. With no blocks, the sound passes through untouched.");
-    if (lfoPage && sourceShape.empty())
-        emptyNote ("NO LFOS OR ENVELOPES YET", "Add one with +, or choose New LFO from the + under any knob.");
 
     // Deck
     const auto& take = processor.take();
@@ -541,24 +558,37 @@ void Panel::layOutBlocks()
     cables.setBounds (0, 0, rackHolder.getWidth(), rackHeight);
     cables.setLayout (std::move (spans), lifted != nullptr ? lifted->slot() : -1, liftedTo);
 
-    x = 0;
-    for (auto& pane : lfoPanes)
-    {
-        pane->setBounds (x, 0, LfoPane::width, rackHeight);
-        x += LfoPane::width + gap;
-    }
-    addSourceTile.setBounds (x, 0, AddSourceTile::width, rackHeight);
-    lfoHolder.setSize (juce::jmax (lfoRack.getWidth(), x + AddSourceTile::width), rackHeight);
 }
 
-void Panel::showLfoPage (bool show)
+// The tiles from the left, then the +, and the picked one's settings at the right.
+void Panel::layOutSources()
 {
-    lfoPage = show;
-    page.setSelected (show ? 1 : 0);
-    rack.setVisible (! show);
-    lfoRack.setVisible (show);
+    const auto area = inside (frames().modulation);
+    auto x = area.getX();
+    for (auto& tile : tiles)
+    {
+        tile->setBounds (x, area.getY(), SourceTile::width, area.getHeight());
+        x += SourceTile::width + 4;
+    }
+    addSourceTile.setBounds (x, area.getY(), AddSourceTile::width, area.getHeight());
+    for (size_t i = 0; i < lfoPanes.size(); ++i)
+    {
+        lfoPanes[i]->setBounds (area.getRight() - LfoPane::width, area.getY(), LfoPane::width, area.getHeight());
+        lfoPanes[i]->setVisible ((int) i == pickedSource);
+    }
+}
+
+void Panel::pickSource (int index)
+{
+    pickedSource = index;
+    layOutSources();
     refresh();
-    repaint();
+}
+
+void Panel::showTargetsOf (int index)
+{
+    forcedTargets = index;
+    refresh();
 }
 
 void Panel::liftBlock (BlockPane& pane, int x)
@@ -621,7 +651,6 @@ void Panel::resized()
         button->setBounds (x, buttonTop, buttonSize, buttonSize);
         x += buttonSize + 6;
     }
-    page.setBounds (x + 6, buttonTop, 136, buttonSize);
 
     auto input = inside (f.input);
     source.setBounds (input.removeFromLeft (152));
@@ -634,8 +663,8 @@ void Panel::resized()
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
     rack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
-    lfoRack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
     layOutBlocks();
+    layOutSources();
 
     // A dial with what moves it underneath.
     const auto moved = [] (Dial& d, MoverChip* chip, juce::Rectangle<int> cell)
@@ -685,8 +714,6 @@ bool Panel::keyPressed (const juce::KeyPress& key)
         obi.onClick();
     else if (letter == 'f')
         star.onClick();
-    else if (letter == 'l')
-        showLfoPage (! lfoPage);
     else if (key.isKeyCode (juce::KeyPress::leftKey))
         processor.goBack();
     else if (key.isKeyCode (juce::KeyPress::rightKey))

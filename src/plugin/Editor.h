@@ -42,6 +42,7 @@ public:
 // Everything on screen, at a fixed size. The editor scales it.
 class Panel : public juce::Component,
               public juce::FileDragAndDropTarget,
+              public juce::DragAndDropContainer,
               private juce::Timer
 {
 public:
@@ -52,7 +53,8 @@ public:
 
     void refresh();
     void setLight (bool);
-    void showLfoPage (bool);
+    void pickSource (int);       // shows that LFO's or envelope's settings in the strip
+    void showTargetsOf (int);    // rings what a source moves, as if its tile were hovered; -1 stops
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -62,6 +64,10 @@ public:
     void fileDragEnter (const juce::StringArray&, int, int) override { strip.setDropping (true); }
     void fileDragExit (const juce::StringArray&) override { strip.setDropping (false); }
     void filesDropped (const juce::StringArray&, int, int) override;
+
+    // While an LFO is dragged, every knob that would take it shows a faint ring.
+    void dragOperationStarted (const juce::DragAndDropTarget::SourceDetails&) override { repaint(); }
+    void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) override { repaint(); }
 
 private:
     struct GlobalDial
@@ -75,6 +81,7 @@ private:
     void showMovement (GlobalDial&, MoverChip&, Global, const Movers::Sources&, const juce::StringArray& names);
     void rebuildPanes (const Patch&);
     void layOutBlocks();
+    void layOutSources();
     void liftBlock (BlockPane&, int x);
     void dropBlock();
     void showFavourites();
@@ -96,14 +103,16 @@ private:
     OutlineButton capture, load;
     SourceStrip strip;
 
-    Segments page;
-    bool lfoPage = false;
     // The chain, scrolling sideways past five modules. Panes are by slot. While one is
     // being dragged, screenOrder says where each is shown.
-    juce::Viewport rack, lfoRack;
-    juce::Component rackHolder, lfoHolder;
+    juce::Viewport rack;
+    juce::Component rackHolder;
     std::vector<std::unique_ptr<BlockPane>> panes;
+    // The MODULATION strip: a tile for each source, and the settings of the picked one.
+    std::vector<std::unique_ptr<SourceTile>> tiles;
     std::vector<std::unique_ptr<LfoPane>> lfoPanes;
+    int pickedSource = 0, forcedTargets = -1;
+    Mover lit = Mover::None;
     std::vector<int> chainShape, sourceShape; // the kinds the panes were built for
     std::vector<bool> folds;                  // which blocks are minimised, by slot
     std::vector<size_t> screenOrder;

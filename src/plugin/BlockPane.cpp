@@ -230,6 +230,7 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         cell.chip->onChange = [this, k] (Mover mover, float amount) { processor.setMover (index, (Knob) k, mover, amount); };
         cell.chip->onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
         addAndMakeVisible (*cell.chip);
+        dial.chip = cell.chip.get();
         cells.push_back (std::move (cell));
     }
 
@@ -285,6 +286,7 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
         dial.setMotion (knobSpan (value, mover, amount, movers.unipolar[(size_t) mover]),
                         on ? movedValue (value, mover, amount, movers) : value, mover != Mover::None && amount > 0.0f);
         dial.setAlpha (alpha);
+        dial.setLit (lit != Mover::None && mover == lit && amount > 0.0f);
         cell.chip->setNames (names);
         cell.chip->set (mover, amount);
         cell.chip->setAlpha (alpha);
