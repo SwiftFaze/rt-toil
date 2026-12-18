@@ -1,6 +1,6 @@
 # RT-TOIL redesign brief (2026-12-18)
 
-Status: **draft, awaiting Rob's confirmation.** No code yet.
+Status: **confirmed by Rob 2026-12-18.** No code yet.
 
 ## 1. Job and audience
 
@@ -73,7 +73,7 @@ block or a source sits in a labelled frame: a hairline box with a mono header se
 top rule. What a control acts on is the frame it's in.
 
 - **INPUT** (head, right): Live/Sample, play sample, Capture, Load.
-- **RANDOM**: chain lock, plus whatever replaces Range (see §9).
+- **RANDOM**: REROLL and the chain lock (Range is gone, see §10).
 - **MORPH**: the five modes and Time. TIME can't be read as global any more.
 - **OUTPUT**: Transients (was Keep hits), OTT (on/off + amount), Mix, Output. OTT leaves
   the rack: it's a master stage, always last, and now it looks like one. This settles the
@@ -194,21 +194,26 @@ What this gives today's blocks (knobs + switch cell):
 | Envelope | Gate | **Threshold** |
 | Global | Keep hits | **Transients** |
 | Global | Time (by Morph) | **Time**, now inside the MORPH frame |
-| Global | Range | see §10 |
+| Global | Range | removed; **REROLL** button in the RANDOM frame (§10) |
 | Head | BLOCKS / LFOS | removed |
 | Deck | "Press Rec, then keep hitting Random" | removed; "NO TAKE" |
 | LFO pane | "MOVES NOTHING YET / Choose it from the + under any knob" | removed |
 
-## 10. Open decisions (for Rob)
+## 10. Decisions (second round, 2026-12-18)
 
-1. **Range → reroll** (TODO). Range is a host parameter, so removing it drops any automation
-   drawn on it in old projects. Proposal: RANDOM holds the chain lock and **REROLL**
-   (rolls the settings again on the same chain). Needs a yes and a definition of reroll.
-2. **More patch points** (TODO). With real jacks, the obvious next one is an **envelope
-   input**: an envelope follows any block's OUT instead of the input.
-3. **Canvas 1280 × 800.** Fine, or keep 1180 × 732 with tighter cells?
-4. **Rename veto:** strike any row in §9.
-5. **Laser and Ring:** keep, rework or remove (TODO, separate from this brief).
+1. **Range is removed; REROLL replaces it.** REROLL rolls new settings on the same chain
+   (a one-shot Random with the chain held). The RANDOM frame holds REROLL and the chain
+   lock. Range stops being a host parameter, so automation drawn on it in old projects is
+   dropped; old saves load with Range ignored.
+2. **Envelope input.** Every envelope tile gets an **IN jack** on its top edge. By default
+   it follows the plugin's input (dry), with no cable drawn. Drag any block's OUT down to it
+   and the envelope follows that block's sound instead. Pulled off, it goes back to the dry
+   input. The cable runs down from the block's OUT jack to the tile, in that block's colour.
+   Saved with the project; older saves follow the input as before.
+3. **Canvas 1280 × 800**, approved.
+4. **Renames in §9**, all approved.
+5. **Laser and Ring:** still open, but that's a TODO decision, separate from this brief.
+   Ring → Ring Mod applies if Ring stays.
 
 ## 11. Out of scope
 
@@ -220,6 +225,6 @@ where §5–§9 say so.
 
 The redesign rewrites `BlockPane`, `CableBand`, `LfoPane` and the `Editor` layout. These
 TODO items are covered here, so they shouldn't also be built on the old UI: per-block reset,
-minimise, OTT placement, the Moves list, Range/reroll, more patch points. The DSP items can go
+minimise, OTT placement, the Moves list, Range/reroll, more patch points (the envelope input). The DSP items can go
 ahead in parallel. Keep `moveModule` in `Patch.h` from `feat/cables-while-dragging`; the new
 rack will use it.
