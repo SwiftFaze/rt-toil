@@ -433,6 +433,7 @@ void Panel::rebuildPanes (const Patch& patch)
             screenOrder.push_back ((size_t) i);
         }
         layOutBlocks();
+        cables.toFront (false); // the jacks sit over the gaps between the panes
         repaint(); // the empty chain's note comes and goes
     }
     else if (foldsChanged)
@@ -513,7 +514,10 @@ void Panel::layOutBlocks()
 {
     // Spans go by place on screen. A block being dragged has its jack where the pane is
     // now, and the cables show where it would land.
-    int x = 0, liftedTo = -1;
+    // From the left: the dry input, then each block with a jack gap after it, OUT, and the
+    // tile that adds a block.
+    const auto first = panes.empty() ? 0 : CableBand::lead + CableBand::gap;
+    int x = first, liftedTo = -1;
     std::vector<juce::Range<int>> spans;
     for (const auto i : screenOrder)
     {
@@ -529,12 +533,13 @@ void Panel::layOutBlocks()
             pane.setBounds (x, CableBand::height, w, BlockPane::height);
             spans.push_back ({ x, x + w });
         }
-        x += w + gap;
+        x += w + CableBand::gap;
     }
-    addTile.setBounds (x, CableBand::height, AddTile::width, BlockPane::height);
-    rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), rackHeight);
-    cables.setBounds (0, 0, rackHolder.getWidth(), CableBand::height);
-    cables.setLayout (std::move (spans), x - gap, lifted != nullptr ? lifted->slot() : -1, liftedTo);
+    const auto addAt = panes.empty() ? 0 : x + CableBand::lead + gap;
+    addTile.setBounds (addAt, CableBand::height, AddTile::width, BlockPane::height);
+    rackHolder.setSize (juce::jmax (rack.getWidth(), addAt + AddTile::width), rackHeight);
+    cables.setBounds (0, 0, rackHolder.getWidth(), rackHeight);
+    cables.setLayout (std::move (spans), lifted != nullptr ? lifted->slot() : -1, liftedTo);
 
     x = 0;
     for (auto& pane : lfoPanes)
@@ -571,13 +576,13 @@ void Panel::liftBlock (BlockPane& pane, int x)
         if (panes[i].get() != &pane)
             others.push_back (i);
     size_t at = 0;
-    int left = 0;
+    int left = CableBand::lead + CableBand::gap;
     for (; at < others.size(); ++at)
     {
         const auto ow = BlockPane::widthFor (panes[others[at]]->type(), folds[others[at]]);
         if (centre < left + ow / 2)
             break;
-        left += ow + gap;
+        left += ow + CableBand::gap;
     }
     others.insert (others.begin() + (std::ptrdiff_t) at, (size_t) pane.slot());
     screenOrder = others;

@@ -3,6 +3,8 @@
 #include "Controls.h"
 #include "Processor.h"
 
+#include <optional>
+
 namespace toil
 {
 
@@ -95,42 +97,78 @@ private:
     IconButton dice, lock, reset, fold;
 };
 
-// The strip above the chain where the patch cables run. Every block has a jack at its
-// top. Click one to choose where that block takes its sound from, or drag from one jack
-// to a later one. A Feedback block's jack also says what it sends back. Blocks whose
-// sound nothing takes run on to OUT, where they are mixed.
+// The patch cables, drawn over the rack. Every block has an IN jack in the gap to its left
+// and an OUT jack in the gap to its right, level with its title; a Feedback block also has
+// a return jack (RTN) above it. The rack starts at the dry input and ends at OUT, where
+// every block whose sound nothing else takes is mixed. Drag from a jack to a jack to patch.
+// Pull a cable off its IN or RTN end to unplug it, or click it and press Delete.
+// Only jacks and cables take the mouse; everything else goes to the blocks underneath.
 class CableBand : public juce::Component,
-                  public juce::SettableTooltipClient
+                  public juce::TooltipClient
 {
 public:
-    static constexpr int height = 18;
+    static constexpr int height = 20;   // the band above the blocks where branches run
+    static constexpr int lead = 28;     // the dry input's place before the first block
+    static constexpr int gap = 32;      // between blocks: an OUT jack, a link, an IN jack
+    static constexpr int jackSize = 10;
+    static constexpr int jackY = height + BlockPane::barHeight / 2;
 
     explicit CableBand (Processor&);
-    // Where each block's pane is, by place on screen, and where the chain ends. While a
-    // block is dragged, liftedFrom is its slot and liftedTo where it would land: the
-    // cables show the patch as dropping it there would leave it.
-    void setLayout (std::vector<juce::Range<int>> panes, int end, int liftedFrom = -1, int liftedTo = -1);
+    // Where each block's pane is, by place on screen. While a block is dragged, liftedFrom
+    // is its slot and liftedTo where it would land: the cables show the patch as dropping
+    // it there would leave it.
+    void setLayout (std::vector<juce::Range<int>> panes, int liftedFrom = -1, int liftedTo = -1);
     void refresh (const Patch&);
 
     void paint (juce::Graphics&) override;
+    bool hitTest (int x, int y) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
+    void focusLost (FocusChangeType) override;
+    juce::String getTooltip() override;
 
 private:
-    static constexpr int dryJack = -1, outJack = -2, noJack = -3;
+    enum class Kind { Dry, In, Out, Rtn, Mix };
+    struct Jack
+    {
+        Kind kind = Kind::Dry;
+        int slot = -1;
+        bool operator== (const Jack& o) const { return kind == o.kind && slot == o.slot; }
+        bool operator!= (const Jack& o) const { return ! (*this == o); }
+        bool isSource() const { return kind == Kind::Dry || kind == Kind::Out || kind == Kind::Mix; }
+    };
+    struct Cable
+    {
+        static constexpr int plain = -1, dry = -2, faint = -3; // tones that aren't a block's
+        Jack from, to;
+        int tone = plain; // the slot of the block whose sound it carries, or one of the above
+        bool dashed = false, removable = false;
+        juce::Path path;
+    };
 
-    int jackAt (juce::Point<int>) const;
-    juce::Point<float> jackPoint (int jack) const;
+    juce::Point<float> centre (Jack) const;
+    std::vector<Jack> jacks() const;
+    std::optional<Jack> jackAt (juce::Point<int>) const;
+    int cableAt (juce::Point<int>) const; // a cable that can be taken out, or -1
+    int cableInto (Jack) const;           // the removable cable plugged into an IN or RTN, or -1
+    void rebuild();
+    bool accepts (Jack a, Jack b) const;
+    void plug (Jack a, Jack b);
+    void unplug (const Cable&);
     void showMenu (int slot);
-    void connect (int from, int to);
+    juce::String nameOf (Jack) const;
 
     Processor& processor;
-    Patch patch;
+    Patch patch, drawn; // drawn is the patch as shown, with a lifted block where it would land
     std::vector<juce::Range<int>> spans;
-    int end = 0, hover = noJack, dragFrom = noJack, liftFrom = -1, liftTo = -1;
+    std::vector<Cable> cables;
+    std::optional<Jack> hover, dragSource, pickedUp;
+    int hoverCable = -1, selected = -1, liftFrom = -1, liftTo = -1;
     juce::Point<int> dragAt;
     bool dragging = false;
 };
