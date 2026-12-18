@@ -4,20 +4,7 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-18.
 
 ## 1. Next
 
-- [ ] Metal sounds different from before, and not as good. Find what changed and bring the
-      old sound back.
-- [ ] Take Mouth out: the plugin is for glitches, and Mouth isn't one. Laser and Ring don't
-      fit either (to decide: take out, or rework). Spectral and Grains stay, they're good.
-- [ ] VCA tops out at 0 dB. Boosting goes in a block of its own.
-- [ ] A button on each block to reset it to its starting settings.
-- [ ] Blocks can be minimised.
-- [ ] OTT isn't in the block list but is always on screen. Sort that out (to decide: OTT
-      as a block in the chain, or kept apart but clearly so).
-- [ ] LFOs and envelopes: the Moves list goes somewhere else, and with nothing to move
-      there's no long description.
-- [ ] Remove the Range knob. A reroll button somewhere instead, and maybe a button to
-      reorder the blocks.
-- [ ] More things to patch with the cables (to decide which).
+Nothing queued.
 
 ## 2. Waiting on Rob
 
@@ -26,8 +13,26 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-18.
 - [ ] Try the new blocks, especially Delay on tonal stretches and Slow, and say what's off.
 - [ ] Distortion has no User mode with its own Period, Depth, Damp and Lin knobs. Ripple
       stands in for it, with Character as its shape. Say if the four knobs are wanted.
+- [ ] Listen to Metal against the first build. Its DSP hasn't changed since then; what had
+      is Random rolling its Dry/Wet as low as 55 %. Now it rolls 85 to 100 %. Say if it's
+      still off.
 
 ## Done
+
+- [x] Metal: Random rolls its Dry/Wet 85 to 100 % again, not from 55 %.
+- [x] Mouth, Laser and Ring taken out. Old saves load without them, every other cable kept.
+- [x] VCA tops out at unity (0 dB); old saves keep their level. Boost block for up to +24 dB.
+- [x] A reset button on each block puts its knobs, switches and movement back.
+- [x] Blocks fold down to a 40px strip with **–**, and open out again.
+- [x] OTT is a block: in the + menu, anywhere in the chain, removable, picked by Random and
+      put last. Old projects with OTT on get an OTT block at the end, moved as it was.
+- [x] LFOs and envelopes: the Moves list is a `→3` tag in the title that opens it as a menu,
+      and isn't there when nothing is moved.
+- [x] Range is gone; Random always makes a new sound. Reroll (`E`) keeps the blocks and order
+      with new settings, Reorder (`O`) keeps the blocks and settings in a new order.
+- [x] Switch block (flips between its input and a second one on beats or hits) and Mix
+      block (blends two by Balance). Both have a second jack on the cable band.
+- [x] Delay's wobble restarts each bar, so automated rolls bounce the same every time.
 
 - [x] Cables stay on while a block is dragged, showing where they'll run once it lands.
 - [x] Design pass on the cables and new blocks: jacks clear of the IN label, cables to

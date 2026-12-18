@@ -151,12 +151,11 @@ double pitchOf (const Audio& a)
 
 bool near (double a, double b, double tolerance) { return std::abs (a / b - 1.0) < tolerance; }
 
-// Nothing switched on, no OTT: the plugin should be a wire.
+// No blocks: the plugin should be a wire.
 Settings plain()
 {
     Settings s;
     s.patch.count = 0;
-    s.ott = 0.0f;
     return s;
 }
 
@@ -195,7 +194,7 @@ Patch withSources()
 Settings rolled (int number)
 {
     Settings s;
-    s.patch = makeRoll (number, withSources(), 1.0f, {});
+    s.patch = makeRoll (number, withSources(), {});
     return s;
 }
 
@@ -234,7 +233,6 @@ TEST (mixZero, "Mix at zero is bit-for-bit dry on any sound, so it can sit on a 
     {
         auto s = rolled (n * 37);
         s.mix = 0.0f;
-        s.ott = 1.0f;
         const auto in = drums (second);
         CHECK (difference (render (s, in), in) == 0.0f);
     }
@@ -271,7 +269,6 @@ TEST (emptyStart, "a new patch has no modules and no sources, and passes the sou
 {
     CHECK (Patch().count == 0 && Patch().sourceCount == 0);
     Settings s;
-    s.ott = 0.0f;
     const auto in = drums (second);
     CHECK (difference (render (s, in), in) < 1.0e-5f);
 }
@@ -485,7 +482,15 @@ TEST (rollsBehave, "400 rolls stay finite and under the limiter, with OTT flat o
     for (int n = 0; n < 400; ++n)
     {
         auto s = rolled (n * 25);
-        s.ott = 1.0f;
+        auto hasOtt = false;
+        for (int i = 0; i < s.patch.count; ++i)
+            if (s.patch.module (i).type == Block::Ott)
+            {
+                s.patch.module (i).value[(size_t) Knob::OttAmount] = 1.0f;
+                hasOtt = true;
+            }
+        if (! hasOtt && s.patch.count < maxModules)
+            add (s, Block::Ott, { { Knob::OttAmount, 1.0f } });
         const auto out = render (s, drums (second * 2));
         const auto ok = finite (out) && peak (out) <= Limiter::ceiling + 1.0e-4f;
         if (! ok)
@@ -518,7 +523,9 @@ TEST (noAllocations, "playing, rolling and morphing never allocate")
     countAllocations = true;
     for (int n = 0; n < 60; ++n)
     {
-        rig->settings.patch = makeRoll (n * 99, rig->settings.patch, n % 3 == 0 ? 0.4f : 1.0f, {});
+        Locks locks {};
+        locks.chain = n % 3 == 0; // a reroll, as well as new chains
+        rig->settings.patch = makeRoll (n * 99, rig->settings.patch, locks);
         rig->engine.roll (rig->settings.patch, (Morph) (n % 5), 0.3f);
         for (int pos = 0; pos + 256 <= a.size(); pos += 256)
             rig->engine.process (a.l.data() + pos, a.r.data() + pos, 256, rig->settings, { 0.0, bpm, false });
@@ -615,7 +622,7 @@ TEST (noLeftovers, "an engine that has played other things starts over exactly l
 TEST (rollAgain, "a catalogue number is always the same sound")
 {
     for (int n = 0; n < 200; ++n)
-        CHECK (sameSound (makeRoll (n, withSources(), 1.0f, {}), makeRoll (n, rolled (n + 1).patch, 1.0f, {})));
+        CHECK (sameSound (makeRoll (n, withSources(), {}), makeRoll (n, rolled (n + 1).patch, {})));
 }
 
 TEST (locks, "a locked module is never touched, and keeps the chain as it is")
@@ -625,7 +632,7 @@ TEST (locks, "a locked module is never touched, and keeps the chain as it is")
         const auto base = rolled (n + 500).patch;
         Locks locks {};
         locks.module[1] = true;
-        const auto next = makeRoll (n, base, 1.0f, locks);
+        const auto next = makeRoll (n, base, locks);
         CHECK (sameShape (next, base));
         CHECK (sameModule (next.module (1), base.module (1)));
         int changed = 0;
@@ -643,7 +650,7 @@ TEST (chainLock, "the chain lock keeps the modules and rolls their settings")
         const auto base = rolled (n + 900).patch;
         Locks locks {};
         locks.chain = true;
-        const auto next = makeRoll (n, base, 1.0f, locks);
+        const auto next = makeRoll (n, base, locks);
         CHECK (sameShape (next, base));
         changed += sameSound (next, base) ? 0 : 1;
     }
@@ -656,7 +663,7 @@ TEST (chains, "Random builds chains of two to five modules, using every kind, so
     int repeats = 0;
     for (int n = 0; n < 2000; ++n)
     {
-        const auto p = makeRoll (n, withSources(), 1.0f, {});
+        const auto p = makeRoll (n, withSources(), {});
         CHECK (p.count >= 2 && p.count <= 5);
         for (int i = 0; i < p.count; ++i)
         {
@@ -665,8 +672,11 @@ TEST (chains, "Random builds chains of two to five modules, using every kind, so
                 repeats += p.module (j).type == p.module (i).type ? 1 : 0;
         }
     }
-    for (const auto count : seen)
-        CHECK (count > 40);
+    for (int t = 0; t < numBlockTypes; ++t)
+    {
+        const auto byHand = (Block) t == Block::Boost || (Block) t == Block::Mix; // only worth it where you patch them
+        CHECK (byHand ? seen[(size_t) t] == 0 : seen[(size_t) t] > 40);
+    }
     CHECK (repeats > 100);
 }
 
@@ -675,7 +685,7 @@ TEST (moduleDice, "a module's own dice change that module and nothing else")
     for (int n = 0; n < 200; ++n)
     {
         const auto base = rolled (n + 500).patch;
-        const auto next = rollModule (n, base, 1.0f, 0);
+        const auto next = rollModule (n, base, 0);
         CHECK (next.module (0).on && next.module (0).type == base.module (0).type);
         CHECK (sameShape (next, base));
         for (int i = 1; i < base.count; ++i)
@@ -683,35 +693,63 @@ TEST (moduleDice, "a module's own dice change that module and nothing else")
     }
 }
 
-TEST (range, "Range sets how far a roll goes from where you are")
+TEST (reroll, "Reroll keeps the blocks, their order and their cables, and changes their settings")
 {
-    const auto distance = [] (float range)
+    int changed = 0;
+    for (int n = 0; n < 300; ++n)
     {
-        double sum = 0.0;
-        for (int n = 0; n < 300; ++n)
+        auto base = rolled (n + 5000).patch;
+        if (base.count >= 3)
+            base.module (2).input = fromBlock (0); // a cable of yours
+        base.module (0).folded = true;
+        Locks locks {};
+        locks.chain = true;
+        const auto next = makeRoll (n, base, locks);
+        CHECK (sameShape (next, base));
+        for (int i = 0; i < base.count; ++i)
         {
-            const auto base = rolled (n + 5000).patch;
-            const auto next = makeRoll (n, base, range, {});
-            // A module of another kind counts as all its knobs moved all the way.
-            for (int i = 0; i < std::max (base.count, next.count); ++i)
-            {
-                const auto& b = base.module (i);
-                const auto& m = next.module (i);
-                if (i >= base.count || i >= next.count || b.type != m.type)
-                {
-                    sum += (i < next.count ? m.knobCount() : b.knobCount()) * 0.5;
-                    continue;
-                }
-                for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
-                    sum += std::abs (m.value[(size_t) k] - b.value[(size_t) k]);
-            }
+            CHECK (next.module (i).input == base.module (i).input && next.module (i).second == base.module (i).second);
+            CHECK (next.module (i).from == base.module (i).from);
         }
-        return sum;
-    };
-    const auto small = distance (0.15f), medium = distance (0.5f), full = distance (1.0f);
-    CHECK (small > 0.0);
-    CHECK (medium > small * 2.0);
-    CHECK (full > medium * 1.5);
+        CHECK (next.module (0).folded);
+        changed += sameSound (next, base) ? 0 : 1;
+    }
+    CHECK (changed > 290);
+}
+
+TEST (reorder, "Reorder puts the same blocks in a new order, each with its settings and cables")
+{
+    for (int n = 0; n < 300; ++n)
+    {
+        auto base = rolled (n + 7000).patch;
+        for (int i = 0; i < base.count; ++i)
+            base.module (i).value[(size_t) base.module (i).firstKnob()] = (float) i * 0.1f + 0.05f; // tells them apart
+        if (base.count >= 3)
+            base.module (2).input = fromBlock (0);
+        const auto order = shuffledOrder (base.count, (uint64_t) n);
+        auto next = base;
+        reorderModules (next, order);
+        auto moved = false;
+        for (int i = 0; i < base.count; ++i)
+        {
+            const auto& from = base.module (order[(size_t) i]);
+            const auto& to = next.module (i);
+            CHECK (to.type == from.type && to.value == from.value && to.on == from.on);
+            moved = moved || order[(size_t) i] != i;
+        }
+        CHECK (moved);
+        // The cable from the first block to the third stays on them while that still runs forwards.
+        if (base.count >= 3)
+        {
+            int first = 0, third = 0;
+            for (int i = 0; i < base.count; ++i)
+            {
+                first = order[(size_t) i] == 0 ? i : first;
+                third = order[(size_t) i] == 2 ? i : third;
+            }
+            CHECK (next.module (third).input == (first < third ? fromBlock (first) : previousBlock));
+        }
+    }
 }
 
 TEST (mostRollsWork, "nearly every roll is audible and clearly different from the input")
@@ -722,7 +760,7 @@ TEST (mostRollsWork, "nearly every roll is audible and clearly different from th
     constexpr int tried = 400;
     for (int i = 0; i < tried; ++i)
     {
-        const auto roll = makeRoll (i * 25 + 3, withSources(), 1.0f, {});
+        const auto roll = makeRoll (i * 25 + 3, withSources(), {});
         const auto verdict = tester.test (roll);
         good += verdict.good() ? 1 : 0;
         if (! verdict.good() && std::getenv ("TOIL_WEAK") != nullptr)
@@ -1049,11 +1087,11 @@ TEST (lfoLocks, "Random leaves locked sources alone, and a source's dice change 
         const auto base = rolled (n + 700).patch;
         Locks locks {};
         locks.source[1] = locks.source[4] = true;
-        const auto next = makeRoll (n, base, 1.0f, locks);
+        const auto next = makeRoll (n, base, locks);
         CHECK (next.source (1) == base.source (1) && next.source (4) == base.source (4));
         CHECK (next.sourceCount == base.sourceCount);
 
-        const auto diced = rollSource (n, base, 1.0f, 2);
+        const auto diced = rollSource (n, base, 2);
         for (int i = 0; i < base.sourceCount; ++i)
             if (i != 2)
                 CHECK (diced.source (i) == base.source (i));
@@ -1063,7 +1101,7 @@ TEST (lfoLocks, "Random leaves locked sources alone, and a source's dice change 
     }
     int changed = 0;
     for (int n = 0; n < 100; ++n)
-        changed += makeRoll (n, withSources(), 1.0f, {}).source (0) != makeRoll (n + 1, withSources(), 1.0f, {}).source (0) ? 1 : 0;
+        changed += makeRoll (n, withSources(), {}).source (0) != makeRoll (n + 1, withSources(), {}).source (0) ? 1 : 0;
     CHECK (changed > 90);
 }
 
@@ -1114,10 +1152,10 @@ TEST (switchedOff, "a switched-off LFO or envelope leaves its knobs where they a
     }
     for (int n = 0; n < 50; ++n)
     {
-        const auto next = makeRoll (n, patch, 1.0f, {});
+        const auto next = makeRoll (n, patch, {});
         for (int i = 0; i < next.sourceCount; ++i)
             CHECK (! next.source (i).isOn());
-        CHECK (! rollSource (n, patch, 1.0f, 0).source (0).isOn());
+        CHECK (! rollSource (n, patch, 0).source (0).isOn());
     }
 }
 
@@ -1283,9 +1321,16 @@ TEST (ottLoud, "OTT on is never quieter than off, and never lifts the sub more t
     const auto in = source.slice (second, second * 4);
     for (const auto amount : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
     {
-        auto s = plain();
-        s.ott = amount;
-        const auto out = render (s, source).slice (second, second * 4);
+        Ott ott;
+        ott.prepare (sr);
+        auto all = source;
+        for (size_t i = 0; i < all.l.size(); ++i)
+        {
+            const auto f = ott.process ({ all.l[i], all.r[i] }, amount);
+            all.l[i] = f.l;
+            all.r[i] = f.r;
+        }
+        const auto out = all.slice (second, second * 4);
         const auto highs = db (bandLevel (out, 200.0f, true) / bandLevel (in, 200.0f, true));
         const auto lows = db (bandLevel (out, 80.0f, false) / bandLevel (in, 80.0f, false));
         std::printf ("    OTT %.2f: above 200 Hz %+.1f dB, below 80 Hz %+.1f dB, peak %.2f\n", amount, highs, lows, peak (out));
@@ -1334,7 +1379,7 @@ void printStats()
     constexpr int tried = 2000;
     for (int i = 0; i < tried; ++i)
     {
-        const auto v = tester.test (makeRoll (i * 5, withSources(), 1.0f, {}));
+        const auto v = tester.test (makeRoll (i * 5, withSources(), {}));
         quiet += v.level <= -20.0f ? 1 : 0;
         similar += v.change <= 0.25f ? 1 : 0;
         good += v.good() ? 1 : 0;
@@ -1356,7 +1401,7 @@ void printStats()
 
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 50; ++i)
-        tester.test (makeRoll (i, withSources(), 1.0f, {}));
+        tester.test (makeRoll (i, withSources(), {}));
     std::printf ("testing a roll takes %.0f ms\n",
                  std::chrono::duration<double> (std::chrono::steady_clock::now() - start).count() * 20.0);
 }
@@ -1387,7 +1432,7 @@ struct Bench
         unit->start (7, 0, nullptr);
     }
 
-    Audio run (const Audio& in)
+    Audio run (const Audio& in, const Audio* second = nullptr)
     {
         Audio out = in;
         Context c;
@@ -1396,6 +1441,8 @@ struct Bench
         {
             c.beat = beat;
             beat += beatsPerSample;
+            if (second != nullptr)
+                c.second = { second->l[(size_t) i], second->r[(size_t) i] };
             const auto f = unit->process ({ in.l[(size_t) i], in.r[(size_t) i] }, c);
             out.l[(size_t) i] = f.l;
             out.r[(size_t) i] = f.r;
@@ -1512,35 +1559,6 @@ TEST (codeGates, "Code gates the sound in a rhythm: some of it silent, some of i
     CHECK (quiet > 50 && loud > 50);
 }
 
-TEST (laserChirps, "Laser smears a click into a chirp")
-{
-    Bench<Laser> bench (Block::Laser, { { Knob::LaserZap, 1.0f }, { Knob::LaserPitch, 0.5f }, { Knob::LaserFeedback, 0.0f }, { Knob::LaserSweep, 0.0f } });
-    // A soft knock, mostly low and mid, like a kick's click.
-    Audio click = sine (second / 4, 1.0, 0.0f);
-    for (int i = 0; i < 96; ++i)
-        click.l[(size_t) (100 + i)] = click.r[(size_t) (100 + i)] = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / 96.0f);
-    for (int i = 0; i < 50; ++i) // let it settle so the stage count has faded in
-        bench.run (sine (second / 4, 1.0, 0.0f));
-    const auto out = bench.run (click);
-    double early = 0.0, total = 0.0;
-    for (size_t i = 0; i < out.l.size(); ++i)
-    {
-        total += out.l[i] * out.l[i];
-        early += i < 250 ? out.l[i] * out.l[i] : 0.0;
-    }
-    CHECK (peak (out) < 0.9f);
-    CHECK (early < total * 0.5);
-}
-
-TEST (mouthVowels, "Mouth sounds different on each vowel")
-{
-    const auto in = noise (second / 2);
-    Bench<Mouth> a (Block::Mouth, { { Knob::MouthVowel, 0.0f }, { Knob::MouthTalk, 0.0f } });
-    Bench<Mouth> u (Block::Mouth, { { Knob::MouthVowel, 1.0f }, { Knob::MouthTalk, 0.0f } });
-    const auto outA = a.run (in), outU = u.run (in);
-    CHECK (pitchOf (outA) > pitchOf (outU));
-}
-
 TEST (sieveKeeps, "Sieve on its fewest partials keeps the strongest tone and drops the rest")
 {
     auto in = sine (second, 440.0, 0.4f);
@@ -1569,11 +1587,94 @@ TEST (spiralShifts, "Spiral shifts every frequency by the same number of hertz")
         std::printf ("      %.1f Hz\n", hz);
 }
 
-TEST (ringSidebands, "Ring turns a tone into the sum and difference with its note")
+TEST (switchFlips, "Switch flips between its two sounds on the beat, and stays put with Chance at zero")
 {
-    Bench<Ring> bench (Block::Ring, { { Knob::RingNote, 0.5f }, { Knob::RingRate, 0.0f }, { Knob::RingShape, 0.0f }, { Knob::RingWet, 1.0f } });
-    const auto hz = pitchOf (bench.run (sine (second / 2, 1000.0)));
-    CHECK (near (hz, 1000.0 - 261.6, 0.03) || near (hz, 1000.0 + 261.6, 0.03));
+    const auto a = sine (second * 2, 440.0), b = sine (second * 2, 1000.0);
+    Bench<Switch> flipping (Block::Switch, { { Knob::SwitchRate, 0.6f }, { Knob::SwitchChance, 1.0f } });
+    const auto out = flipping.run (a, &b);
+    // Every sixteenth it changes side: some sixteenths are A, some B.
+    int nearA = 0, nearB = 0;
+    const auto sixteenth = (int) (0.25 / beatsPerSample);
+    for (int at = sixteenth / 2; at + 400 < out.size(); at += sixteenth)
+    {
+        const auto piece = out.slice (at - 200, at + 200);
+        nearA += difference (piece, a.slice (at - 200, at + 200)) < 0.01f ? 1 : 0;
+        nearB += difference (piece, b.slice (at - 200, at + 200)) < 0.01f ? 1 : 0;
+    }
+    CHECK (nearA > 4 && nearB > 4);
+
+    Bench<Switch> still (Block::Switch, { { Knob::SwitchChance, 0.0f } });
+    CHECK (difference (still.run (a, &b), a) < 1.0e-6f);
+}
+
+TEST (mixBlends, "Mix gives the first sound at one end, the second at the other, both in the middle")
+{
+    const auto a = sine (second / 4, 440.0), b = sine (second / 4, 1000.0);
+    Bench<Mix> left (Block::Mix, { { Knob::MixBalance, 0.0f } });
+    Bench<Mix> right (Block::Mix, { { Knob::MixBalance, 1.0f } });
+    Bench<Mix> middle (Block::Mix, { { Knob::MixBalance, 0.5f } });
+    CHECK (difference (left.run (a, &b), a) < 1.0e-5f);
+    CHECK (difference (right.run (a, &b), b) < 1.0e-5f);
+    const auto both = middle.run (a, &b);
+    CHECK (std::abs (db (rms (both) / rms (a))) < 0.5f); // even loudness: two unrelated tones add by power
+}
+
+TEST (levels, "VCA tops out at unity, and Boost goes up to 24 dB")
+{
+    const auto in = sine (second / 4, 440.0, 0.1f);
+    Bench<Vca> full (Block::Vca, { { Knob::VcaVolume, 1.0f } });
+    CHECK (std::abs (db (rms (full.run (in)) / rms (in))) < 0.05f);
+    Bench<Boost> flat (Block::Boost, { { Knob::BoostGain, 0.0f } });
+    Bench<Boost> most (Block::Boost, { { Knob::BoostGain, 1.0f } });
+    CHECK (std::abs (db (rms (flat.run (in)) / rms (in))) < 0.05f);
+    CHECK (std::abs (db (rms (most.run (in)) / rms (in)) - 24.0f) < 0.1f);
+}
+
+TEST (secondInput, "a Mix block can take its second sound from an earlier block, which then isn't heard at the end")
+{
+    auto s = plain();
+    add (s, Block::Vca, { { Knob::VcaVolume, 0.0f } }); // silence
+    auto& mix = add (s, Block::Mix, { { Knob::MixBalance, 1.0f } });
+    mix.input = dryInput;
+    mix.second = fromBlock (0); // all second: the silence
+    const auto in = drums (second);
+    CHECK (rms (render (s, in).slice (second / 2, second)) < 1.0e-4f);
+    s.patch.module (1).second = dryInput; // now all dry
+    CHECK (rms (render (s, in).slice (second / 2, second)) > 0.05f);
+}
+
+TEST (removeKeepsCables, "taking a block out keeps every other cable, the second ones too, on the same blocks")
+{
+    Patch p;
+    p.count = 4;
+    for (int i = 0; i < 4; ++i)
+        p.module (i) = Module (Block::Vca);
+    p.module (3) = Module (Block::Switch);
+    p.module (3).input = fromBlock (0);
+    p.module (3).second = fromBlock (2);
+    removeModule (p, 1);
+    CHECK (p.count == 3 && p.module (2).type == Block::Switch);
+    CHECK (p.module (2).input == fromBlock (0) && p.module (2).second == fromBlock (1));
+    removeModule (p, 1);
+    CHECK (p.module (1).second == previousBlock);
+}
+
+TEST (blockReset, "resetting a block puts its knobs, switches and movers back, and keeps where it sits")
+{
+    Patch p;
+    p.count = 2;
+    p.module (1) = Module (Block::Delay);
+    auto& d = p.module (1);
+    d.value[(size_t) Knob::DelayTime] = 0.9f;
+    d.switches[0] = true;
+    d.mover[(size_t) Knob::DelayTime] = moverOf (0);
+    d.amount[(size_t) Knob::DelayTime] = 0.5f;
+    d.input = dryInput;
+    d.on = false;
+    resetModule (p, 1);
+    CHECK (d.value[(size_t) Knob::DelayTime] == knobInfo[(size_t) Knob::DelayTime].initial);
+    CHECK (! d.switches[0] && d.mover[(size_t) Knob::DelayTime] == Mover::None);
+    CHECK (d.input == dryInput && ! d.on && d.type == Block::Delay);
 }
 
 TEST (feedbackRings, "Feedback keeps a sound going after it stops, and dies away with Amount low")
@@ -1590,18 +1691,18 @@ TEST (feedbackRings, "Feedback keeps a sound going after it stops, and dies away
 
 TEST (rollBringsSources, "Random on a patch with no LFOs brings an LFO and an envelope, and moves knobs with them")
 {
-    const auto roll = makeRoll (77, Patch {}, 1.0f, {});
+    const auto roll = makeRoll (77, Patch {}, {});
     CHECK (roll.sourceCount == 2 && roll.source (0).kind == SourceKind::Lfo && roll.source (1).kind == SourceKind::Envelope);
     int moving = 0;
     for (int n = 0; n < 20; ++n)
     {
-        const auto r = makeRoll (n * 13 + 1, Patch {}, 1.0f, {});
+        const auto r = makeRoll (n * 13 + 1, Patch {}, {});
         for (int i = 0; i < r.count; ++i)
             for (const auto m : r.module (i).mover)
                 moving += m != Mover::None ? 1 : 0;
     }
     CHECK (moving > 10);
-    CHECK (makeRoll (5, withSources(), 1.0f, {}).sourceCount == 5); // the ones you have stay
+    CHECK (makeRoll (5, withSources(), {}).sourceCount == 5); // the ones you have stay
 }
 
 //== Patch cables
@@ -1687,18 +1788,26 @@ TEST (sourcesMoveSources, "an LFO can move another LFO's rate, and it moves the 
     CHECK (trace (moved) == wobbled);
 }
 
-TEST (globalsMove, "an LFO can move OTT and Keep hits")
+TEST (globalsMove, "an LFO can move Keep hits, and an OTT block's Amount")
 {
     auto s = only (Block::Cuts, {});
     s.patch.sources = defaultSources();
     s.patch.sourceCount = 5;
     s.patch.sources[3].lfo = { LfoShape::Square, 0.9f, false, 0.0f, 0.0f };
-    s.ott = 0.5f;
+    s.keepHits = 0.5f;
     const auto in = drums (second);
     const auto plainOut = render (s, in);
-    s.ottMover = moverOf (3);
-    s.ottAmount = 1.0f;
+    s.keepHitsMover = moverOf (3);
+    s.keepHitsAmount = 1.0f;
     CHECK (difference (render (s, in), plainOut) > 0.01f);
+
+    auto o = only (Block::Ott, { { Knob::OttAmount, 0.5f } });
+    o.patch.sources = s.patch.sources;
+    o.patch.sourceCount = 5;
+    const auto still = render (o, in);
+    o.patch.module (0).mover[(size_t) Knob::OttAmount] = moverOf (3);
+    o.patch.module (0).amount[(size_t) Knob::OttAmount] = 1.0f;
+    CHECK (difference (render (o, in), still) > 0.01f);
 }
 
 int main (int argc, char* argv[])

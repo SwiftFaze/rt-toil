@@ -6,9 +6,9 @@
 namespace toil
 {
 
-// One LFO or envelope: its switch, its shape moving in time, its settings, the knobs it
-// moves, a cross to take it out, and its own dice and lock. Sits where the modules do, on
-// the LFO page.
+// One LFO or envelope: its switch, how many knobs it moves (click for which), its shape
+// moving in time, its settings, a cross to take it out, and its own dice and lock. Sits
+// where the modules do, on the LFO page.
 class LfoPane : public juce::Component
 {
 public:
@@ -57,6 +57,18 @@ private:
         bool operator== (const Target& o) const { return name == o.name && block == o.block; }
     };
 
+    // "→ 3" in the title bar: how many things it moves. Click for the list. Nothing at all
+    // while it moves nothing.
+    struct Moves : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Moves (LfoPane&);
+        void paint (juce::Graphics&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        LfoPane& pane;
+    };
+
     bool isEnvelope() const { return kind == SourceKind::Envelope; }
     bool isOn() const { return index < patch.sourceCount && patch.source (index).isOn(); }
     const Lfo& lfo() const { return patch.sources[(size_t) index].lfo; }
@@ -76,6 +88,7 @@ private:
     double cycles = 0.0;
     std::vector<Target> targets;
     Bar bar;
+    Moves moves;
     IconButton remove;
     View view;
     std::vector<std::unique_ptr<Dial>> dials;

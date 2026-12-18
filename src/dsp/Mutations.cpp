@@ -13,7 +13,6 @@ constexpr double twoPi = 6.283185307179586;
 constexpr double memorySeconds = 10.0;
 
 float onePole (double sampleRate, double seconds) { return 1.0f - std::exp (-1.0f / (float) (sampleRate * seconds)); }
-float noteHz (float midi) { return 440.0f * std::pow (2.0f, (midi - 69.0f) / 12.0f); }
 
 // Soft saturation that leaves small signals alone, for anything inside a loop.
 float saturate (float x) { return std::tanh (x); }
@@ -220,157 +219,6 @@ Frame Roll::process (Frame in, Context& c)
         }
     }
     return mixFrames (in, declick.process (out), wetOf (knobs, Knob::RollWet));
-}
-
-//==============================================================================
-// Laser
-
-void Laser::prepare (double newSampleRate, Memory&)
-{
-    sampleRate = newSampleRate;
-    onset.prepare (sampleRate);
-}
-
-void Laser::start (uint64_t, int64_t, const History*)
-{
-    for (auto& side : state)
-        side.fill (0.0f);
-    onset.reset();
-    sweep = 0.0f;
-    last = {};
-    stagesNow = (float) mapping::laserStages (get (knobs, Knob::LaserZap));
-}
-
-Frame Laser::process (Frame in, Context&)
-{
-    if (onset.process (in, 0.6f))
-        sweep = 1.0f;
-    sweepFall = std::exp (-4.0f / (float) (sampleRate * mapping::laserSeconds (get (knobs, Knob::LaserTime))));
-    sweep *= sweepFall;
-
-    const auto hz = std::min (mapping::laserHz (get (knobs, Knob::LaserPitch))
-                                * std::pow (2.0f, mapping::laserSweepOctaves (get (knobs, Knob::LaserSweep)) * sweep),
-                              (float) sampleRate * 0.45f);
-    const auto t = std::tan (pi * hz / (float) sampleRate);
-    const auto a = (t - 1.0f) / (t + 1.0f);
-    // Stages fade in and out one at a time, so turning Zap doesn't click.
-    stagesNow += ((float) mapping::laserStages (get (knobs, Knob::LaserZap)) - stagesNow) * 0.002f;
-    const auto whole = (int) stagesNow;
-    const auto part = stagesNow - (float) whole;
-    const auto feedback = 0.85f * get (knobs, Knob::LaserFeedback);
-
-    Frame out;
-    const float inputs[2] { in.l + saturate (last.l * feedback), in.r + saturate (last.r * feedback) };
-    float* outs[2] { &out.l, &out.r };
-    for (size_t ch = 0; ch < 2; ++ch)
-    {
-        auto x = inputs[ch];
-        auto& z = state[ch];
-        float before = x;
-        for (int s = 0; s <= std::min (whole, maxStages - 1); ++s)
-        {
-            before = x;
-            const auto y = a * x + z[(size_t) s];
-            z[(size_t) s] = x - a * y;
-            x = y;
-        }
-        // The last stage counts only as far as it has faded in.
-        *outs[ch] = whole >= maxStages ? x : mapping::lerp (before, x, part);
-    }
-    last = out;
-    return mixFrames (in, out, wetOf (knobs, Knob::LaserWet));
-}
-
-//==============================================================================
-// Mouth
-
-namespace
-{
-struct Vowel { float f[3], g[3]; };
-constexpr std::array<Vowel, 5> vowels {{
-    { { 800.0f, 1150.0f, 2900.0f }, { 1.0f, 0.63f, 0.1f } },  // A
-    { { 400.0f, 1600.0f, 2700.0f }, { 1.0f, 0.35f, 0.18f } }, // E
-    { { 270.0f, 2140.0f, 2950.0f }, { 1.0f, 0.25f, 0.2f } },  // I
-    { { 450.0f, 800.0f, 2830.0f }, { 1.0f, 0.28f, 0.08f } },  // O
-    { { 325.0f, 700.0f, 2530.0f }, { 1.0f, 0.25f, 0.05f } },  // U
-}};
-}
-
-void Mouth::prepare (double newSampleRate, Memory&)
-{
-    sampleRate = newSampleRate;
-}
-
-void Mouth::start (uint64_t seed, int64_t, const History*)
-{
-    rng = Rng (seed);
-    for (auto& side : formants)
-        for (auto& f : side)
-            f.reset();
-    lastCell = INT64_MIN;
-    offset = offsetTarget = 0.0f;
-    vowel = get (knobs, Knob::MouthVowel) * 4.0f;
-    coefficientsIn = 0;
-}
-
-Frame Mouth::process (Frame in, Context& c)
-{
-    const auto talk = mapping::mouthTalk (get (knobs, Knob::MouthTalk));
-    if (talk > 0)
-    {
-        const auto cell = cellOf (c.beat, mapping::talkBeats[(size_t) talk]);
-        if (cell != lastCell)
-        {
-            lastCell = cell;
-            offsetTarget = rng.uniform() * 4.0f;
-        }
-    }
-    else
-    {
-        offsetTarget = 0.0f;
-    }
-
-    // Glide slides between vowels over most of a step; otherwise they change at once.
-    const auto stepSeconds = talk > 0 ? mapping::talkBeats[(size_t) talk] / std::max (1.0e-9, c.beatsPerSample) / sampleRate : 0.1;
-    const auto slide = onePole (sampleRate, switches[0] ? stepSeconds * 0.35 : 0.004);
-    offset += (offsetTarget - offset) * slide;
-
-    if (coefficientsIn-- <= 0)
-    {
-        coefficientsIn = 15;
-        // Talking moves around the set vowel; past U it comes round to A again.
-        auto v = std::fmod (get (knobs, Knob::MouthVowel) * 4.0f + offset, 5.0f);
-        vowel = v;
-        const auto i = (int) v;
-        const auto t = v - (float) i;
-        const auto& a = vowels[(size_t) i];
-        const auto& b = vowels[(size_t) ((i + 1) % 5)];
-        const auto shift = mapping::mouthShift (get (knobs, Knob::MouthSize));
-        const auto q = mapping::mouthQ (get (knobs, Knob::MouthResonance));
-        for (auto& side : formants)
-            for (size_t f = 0; f < 3; ++f)
-                side[f].set (sampleRate, mapping::lerp (a.f[f], b.f[f], t) * shift, q * (f == 0 ? 0.6f : 1.0f));
-    }
-
-    const auto i = (int) vowel;
-    const auto t = vowel - (float) i;
-    const auto& a = vowels[(size_t) i % 5];
-    const auto& b = vowels[(size_t) ((i + 1) % 5)];
-    Frame out;
-    const float inputs[2] { in.l, in.r };
-    float* outs[2] { &out.l, &out.r };
-    for (size_t ch = 0; ch < 2; ++ch)
-    {
-        auto sum = 0.0f;
-        for (size_t f = 0; f < 3; ++f)
-        {
-            float lowOut, highOut;
-            const auto band = formants[ch][f].process (inputs[ch], lowOut, highOut);
-            sum += band * formants[ch][f].k * mapping::lerp (a.g[f], b.g[f], t);
-        }
-        *outs[ch] = sum * 2.5f;
-    }
-    return mixFrames (in, out, wetOf (knobs, Knob::MouthWet));
 }
 
 //==============================================================================
@@ -785,50 +633,67 @@ Frame Spiral::process (Frame in, Context&)
 }
 
 //==============================================================================
-// Ring
+// Switch
 
-void Ring::prepare (double newSampleRate, Memory&)
+void Switch::prepare (double newSampleRate, Memory&)
 {
     sampleRate = newSampleRate;
-    declick.prepare (sampleRate, 0.004);
+    onset.prepare (sampleRate);
 }
 
-void Ring::start (uint64_t seed, int64_t, const History*)
+void Switch::start (uint64_t seed, int64_t, const History*)
 {
-    rng = Rng (seed);
-    phase = 0.0;
-    offset = 0.0f;
-    declick.reset();
-    note = mapping::ringNote (get (knobs, Knob::RingNote));
+    seed_ = seed;
+    onset.reset();
     lastCell = INT64_MIN;
+    hitCount = 0;
+    position = target = 0.0f;
 }
 
-Frame Ring::process (Frame in, Context& c)
+Frame Switch::process (Frame in, Context& c)
 {
-    const auto rate = mapping::ringRate (get (knobs, Knob::RingRate));
-    if (rate > 0)
+    // A step, or a hit: the dice say whether to flip. They come from the bar's seed and
+    // the step, so a bounce flips in the same places.
+    auto decide = false;
+    uint64_t which = 0;
+    if (switches[0])
     {
-        const auto cell = cellOf (c.beat, mapping::ringBeats[(size_t) rate]);
-        if (cell != lastCell)
+        if (onset.process (in, 0.5f))
         {
-            lastCell = cell;
-            const auto reach = mapping::ringJump (get (knobs, Knob::RingJump));
-            offset = mapping::snapSemitones (rng.bipolar() * reach);
+            decide = true;
+            which = (uint64_t) ++hitCount;
         }
     }
     else
     {
-        offset = 0.0f;
+        const auto cell = cellOf (c.beat, mapping::switchBeats[(size_t) mapping::switchRate (get (knobs, Knob::SwitchRate))]);
+        if (cell != lastCell)
+        {
+            decide = lastCell != INT64_MIN;
+            lastCell = cell;
+            which = (uint64_t) cell;
+        }
+    }
+    if (decide)
+    {
+        Rng dice (hashOf (seed_, which, 79));
+        if (dice.uniform() < get (knobs, Knob::SwitchChance))
+            target = 1.0f - target;
     }
 
-    const auto target = mapping::ringNote (get (knobs, Knob::RingNote)) + offset;
-    const auto glide = mapping::ringGlideSeconds (get (knobs, Knob::RingGlide));
-    note = glide <= 0.0f ? target : note + (target - note) * onePole (sampleRate, glide);
+    const auto step = 1.0f / (float) (mapping::switchFadeSeconds (get (knobs, Knob::SwitchFade)) * sampleRate);
+    position = target > position ? std::min (target, position + step) : std::max (target, position - step);
+    const auto angle = position * pi * 0.5f;
+    return in * std::cos (angle) + c.second * std::sin (angle);
+}
 
-    phase = std::fmod (phase + twoPi * (double) noteHz (note) / sampleRate, twoPi);
-    const auto drive = 1.0f + 20.0f * get (knobs, Knob::RingShape);
-    const auto carrier = std::tanh ((float) std::sin (phase) * drive) / std::tanh (drive);
-    return mixFrames (in, declick.process (in * carrier), wetOf (knobs, Knob::RingWet));
+//==============================================================================
+// Mix
+
+Frame Mix::process (Frame in, Context& c)
+{
+    const auto angle = balance * pi * 0.5f;
+    return in * std::cos (angle) + c.second * std::sin (angle);
 }
 
 } // namespace toil

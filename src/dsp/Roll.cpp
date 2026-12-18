@@ -35,8 +35,8 @@ constexpr std::array<Span, numKnobs> usualRanges {{
     { 0.3f, 0.9f }, { 0.15f, 0.8f }, { 0.0f, 1.0f }, { 0.0f, 0.5f },                              // Databend
     { 0.1f, 0.8f }, { 0.35f, 0.9f }, { 0.1f, 0.8f }, { 0.3f, 0.7f }, { 0.0f, 0.8f },              // Grains
     { 0.2f, 0.8f }, { 0.0f, 0.7f }, { 0.35f, 0.65f },                                             // Spectral
-    { 0.1f, 0.8f }, { 0.15f, 0.7f }, { 0.0f, 1.0f }, { 0.0f, 0.5f }, { 0.55f, 1.0f },             // Metal
-    { 0.55f, 0.9f },                                                                              // VCA
+    { 0.1f, 0.8f }, { 0.15f, 0.7f }, { 0.0f, 1.0f }, { 0.0f, 0.5f }, { 0.85f, 1.0f },             // Metal
+    { 0.7f, 1.0f },                                                                               // VCA
     { 0.0f, 1.0f }, { 0.25f, 0.8f }, { 0.0f, 1.0f }, { 0.3f, 0.7f }, { 0.35f, 0.65f },            // Distortion
     { 0.3f, 0.7f }, { 0.35f, 0.75f }, { 0.6f, 1.0f },
     { 0.1f, 0.7f }, { 0.2f, 0.8f }, { 0.0f, 1.0f }, { 0.0f, 0.6f }, { 0.0f, 0.6f },               // Delay
@@ -44,15 +44,16 @@ constexpr std::array<Span, numKnobs> usualRanges {{
     { 0.3f, 1.0f }, { 0.0f, 1.0f }, { 0.0f, 0.6f }, { 0.85f, 1.0f },                              // Slow
     { 0.45f, 0.85f }, { 0.05f, 0.6f }, { 0.25f, 0.75f }, { 0.0f, 0.6f },                          // Feedback
     { 0.4f, 0.8f }, { 0.15f, 0.7f }, { 0.55f, 1.0f }, { 0.3f, 0.8f }, { 0.0f, 0.5f }, { 0.85f, 1.0f },  // Roll
-    { 0.3f, 0.9f }, { 0.2f, 0.7f }, { 0.3f, 1.0f }, { 0.1f, 0.6f }, { 0.0f, 0.6f }, { 0.6f, 1.0f },  // Laser
-    { 0.0f, 1.0f }, { 0.2f, 0.9f }, { 0.25f, 0.75f }, { 0.3f, 0.8f }, { 0.6f, 1.0f },               // Mouth
     { 0.0f, 0.5f }, { 0.0f, 0.6f }, { 0.0f, 0.5f }, { 0.0f, 0.6f }, { 0.7f, 1.0f },                 // Sieve
     { 0.0f, 0.45f }, { 0.15f, 0.7f }, { 0.3f, 0.8f }, { 0.3f, 0.8f }, { 0.8f, 1.0f },               // Dive
     { 0.2f, 0.9f }, { 0.5f, 1.0f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.8f, 1.0f },                 // Split
     { 0.2f, 0.8f }, { 0.4f, 0.85f }, { 0.0f, 1.0f }, { 0.2f, 0.8f }, { 0.45f, 0.95f }, { 0.0f, 0.7f }, // Code
     { 0.2f, 0.55f }, { 0.1f, 0.7f }, { 0.1f, 0.8f }, { 0.0f, 0.6f }, { 0.85f, 1.0f },               // Rewind
     { 0.15f, 0.85f }, { 0.3f, 0.85f }, { 0.0f, 0.6f }, { 0.0f, 0.7f }, { 0.35f, 0.8f },             // Spiral
-    { 0.2f, 0.8f }, { 0.2f, 0.9f }, { 0.2f, 0.9f }, { 0.0f, 0.5f }, { 0.0f, 0.7f }, { 0.4f, 0.9f },  // Ring
+    { 0.25f, 0.7f },                                                                              // OTT
+    { 0.1f, 0.5f },                                                                               // Boost
+    { 0.3f, 0.85f }, { 0.25f, 0.75f }, { 0.0f, 0.4f },                                            // Switch
+    { 0.3f, 0.7f },                                                                               // Mix
 }};
 
 // The orders modules go in. Slow tends to come first, Delay last, Distortion after the edits.
@@ -63,40 +64,34 @@ constexpr std::array<B, numBlockTypes> grainsFirst { B::Grains, B::Cuts, B::Data
 constexpr std::array<B, numBlockTypes> metalFirst { B::Metal, B::Databend, B::Distortion, B::Cuts, B::Grains, B::Spectral, B::Vca, B::Delay, B::Slow };
 constexpr std::array<B, numBlockTypes> slowFirst { B::Slow, B::Cuts, B::Distortion, B::Spectral, B::Grains, B::Databend, B::Metal, B::Vca, B::Delay };
 
-constexpr std::array<B, numBlockTypes> rollFirst { B::Roll, B::Cuts, B::Code, B::Dive, B::Distortion, B::Ring, B::Split, B::Laser, B::Delay };
-constexpr std::array<B, numBlockTypes> mouthFirst { B::Mouth, B::Cuts, B::Ring, B::Distortion, B::Code, B::Split, B::Feedback, B::Delay, B::Slow };
-constexpr std::array<B, numBlockTypes> sieveFirst { B::Sieve, B::Spiral, B::Grains, B::Laser, B::Code, B::Split, B::Feedback, B::Delay, B::Slow };
-constexpr std::array<B, numBlockTypes> rewindFirst { B::Rewind, B::Dive, B::Cuts, B::Slow, B::Distortion, B::Split, B::Laser, B::Feedback, B::Delay };
+constexpr std::array<B, numBlockTypes> rollFirst { B::Roll, B::Cuts, B::Code, B::Switch, B::Dive, B::Distortion, B::Split, B::Delay };
+constexpr std::array<B, numBlockTypes> sieveFirst { B::Sieve, B::Spiral, B::Grains, B::Code, B::Split, B::Feedback, B::Delay, B::Slow };
+constexpr std::array<B, numBlockTypes> rewindFirst { B::Rewind, B::Dive, B::Cuts, B::Slow, B::Distortion, B::Split, B::Feedback, B::Delay };
 
 // Chances in Block order: Cuts, Databend, Grains, Spectral, Metal, VCA, Distortion, Delay, Slow,
-// then Feedback, Roll, Laser, Mouth, Sieve, Dive, Split, Code, Rewind, Spiral, Ring.
+// then Feedback, Roll, Sieve, Dive, Split, Code, Rewind, Spiral, OTT, Boost, Switch, Mix.
 constexpr Recipe recipes[] {
     // Drum roll: beats that run away with themselves
-    { { 0.6f, 0.2f, 0.1f, 0.05f, 0.1f, 0.05f, 0.35f, 0.15f, 0.05f, 0.1f, 1.0f, 0.2f, 0.05f, 0.05f, 0.3f, 0.4f, 0.3f, 0.2f, 0.05f, 0.2f },
+    { { 0.6f, 0.2f, 0.1f, 0.05f, 0.1f, 0.05f, 0.35f, 0.15f, 0.05f, 0.1f, 1.0f, 0.05f, 0.3f, 0.4f, 0.3f, 0.2f, 0.05f, 0.0f, 0.0f, 0.2f },
       rollFirst, 0.35f, {{ { K::RollChance, { 0.35f, 0.75f } }, { K::RollRepeats, { 0.3f, 0.9f } }, { K::RollPitch, { 0.55f, 1.0f } } }} },
-    // Ray gun: hits turned into zaps
-    { { 0.7f, 0.2f, 0.1f, 0.1f, 0.1f, 0.05f, 0.3f, 0.2f, 0.05f, 0.25f, 0.2f, 1.0f, 0.05f, 0.1f, 0.3f, 0.3f, 0.2f, 0.05f, 0.25f, 0.15f },
-      cutsFirst, 0.4f, {{ { K::LaserZap, { 0.5f, 1.0f } }, { K::LaserSweep, { 0.5f, 1.0f } }, { K::LaserWet, { 0.8f, 1.0f } } }} },
-    // Talkbox: the beat says things
-    { { 0.6f, 0.15f, 0.1f, 0.1f, 0.1f, 0.05f, 0.4f, 0.2f, 0.05f, 0.2f, 0.25f, 0.1f, 1.0f, 0.05f, 0.1f, 0.3f, 0.4f, 0.05f, 0.1f, 0.35f },
-      mouthFirst, 0.4f, {{ { K::MouthTalk, { 0.4f, 1.0f } }, { K::MouthResonance, { 0.4f, 0.9f } }, { K::MouthWet, { 0.8f, 1.0f } } }} },
     // Glass: a few partials, flickering
-    { { 0.4f, 0.2f, 0.3f, 0.2f, 0.2f, 0.05f, 0.1f, 0.35f, 0.1f, 0.3f, 0.1f, 0.3f, 0.05f, 1.0f, 0.1f, 0.3f, 0.3f, 0.05f, 0.4f, 0.1f },
+    { { 0.4f, 0.2f, 0.3f, 0.2f, 0.2f, 0.05f, 0.1f, 0.35f, 0.1f, 0.3f, 0.1f, 1.0f, 0.1f, 0.3f, 0.3f, 0.05f, 0.4f },
       sieveFirst, 0.45f, {{ { K::SieveKeep, { 0.0f, 0.35f } }, { K::SieveFlicker, { 0.2f, 0.7f } }, { K::SpiralShift, { 0.55f, 0.9f } } }} },
     // Turntablist: grabbed, spun back, dropped in
-    { { 0.6f, 0.15f, 0.1f, 0.05f, 0.05f, 0.05f, 0.3f, 0.15f, 0.3f, 0.1f, 0.3f, 0.15f, 0.05f, 0.05f, 0.7f, 0.3f, 0.2f, 1.0f, 0.05f, 0.1f },
+    { { 0.6f, 0.15f, 0.1f, 0.05f, 0.05f, 0.05f, 0.3f, 0.15f, 0.3f, 0.1f, 0.3f, 0.05f, 0.7f, 0.3f, 0.2f, 1.0f, 0.05f },
       rewindFirst, 0.3f, {{ { K::RewindChance, { 0.3f, 0.6f } }, { K::DiveDepth, { 0.0f, 0.35f } } }} },
-    // Data stream: euclidean gates through a ring modulator
-    { { 0.5f, 0.4f, 0.1f, 0.1f, 0.2f, 0.05f, 0.3f, 0.2f, 0.05f, 0.15f, 0.2f, 0.2f, 0.2f, 0.2f, 0.1f, 0.5f, 1.0f, 0.05f, 0.15f, 0.8f },
-      rollFirst, 0.45f, {{ { K::CodeFilter, { 0.3f, 0.9f } }, { K::RingWet, { 0.5f, 0.9f } }, { K::CodeHits, { 0.3f, 0.7f } } }} },
+    // Data stream: euclidean gates, flipping against the dry sound
+    { { 0.5f, 0.4f, 0.1f, 0.1f, 0.2f, 0.05f, 0.3f, 0.2f, 0.05f, 0.15f, 0.2f, 0.2f, 0.1f, 0.5f, 1.0f, 0.05f, 0.15f, 0.0f, 0.0f, 0.8f },
+      rollFirst, 0.45f, {{ { K::CodeFilter, { 0.3f, 0.9f } }, { K::SwitchChance, { 0.4f, 0.9f } }, { K::CodeHits, { 0.3f, 0.7f } },
+                            { K::SwitchRate, { 0.5f, 0.85f } } }} },
     // Barber pole: everything climbing forever
-    { { 0.5f, 0.2f, 0.3f, 0.2f, 0.1f, 0.05f, 0.2f, 0.3f, 0.1f, 0.4f, 0.1f, 0.2f, 0.1f, 0.3f, 0.2f, 0.3f, 0.2f, 0.05f, 1.0f, 0.1f },
+    { { 0.5f, 0.2f, 0.3f, 0.2f, 0.1f, 0.05f, 0.2f, 0.3f, 0.1f, 0.4f, 0.1f, 0.3f, 0.2f, 0.3f, 0.2f, 0.05f, 1.0f },
       sieveFirst, 0.35f, {{ { K::SpiralFeedback, { 0.6f, 0.95f } }, { K::SpiralWet, { 0.5f, 0.9f } } }} },
     // Howl: the chain eats its own tail
-    { { 0.8f, 0.4f, 0.2f, 0.2f, 0.3f, 0.05f, 0.5f, 0.2f, 0.1f, 1.0f, 0.2f, 0.2f, 0.1f, 0.1f, 0.2f, 0.2f, 0.2f, 0.1f, 0.3f, 0.2f },
+    { { 0.8f, 0.4f, 0.2f, 0.2f, 0.3f, 0.05f, 0.5f, 0.2f, 0.1f, 1.0f, 0.2f, 0.1f, 0.2f, 0.2f, 0.2f, 0.1f, 0.3f },
       cutsFirst, 0.45f, {{ { K::FbAmount, { 0.5f, 0.9f } }, { K::FbDrive, { 0.2f, 0.8f } } }} },
-    // Shrapnel: frantic edits, some of them bent
-    { { 1.0f, 0.5f, 0.2f, 0.15f, 0.15f, 0.05f, 0.25f, 0.1f, 0.05f }, cutsFirst, 0.35f, {{
+    // Shrapnel: frantic edits, some of them bent, some flipping back to the dry sound
+    { { 1.0f, 0.5f, 0.2f, 0.15f, 0.15f, 0.05f, 0.25f, 0.1f, 0.05f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.3f }, cutsFirst, 0.35f, {{
         { K::CutLength, { 0.0f, 0.35f } }, { K::CutStutter, { 0.5f, 1.0f } }, { K::CutSilence, { 0.15f, 0.6f } },
         { K::CutJump, { 0.2f, 0.8f } }, { K::CutPitch, { 0.0f, 0.55f } } }} },
     // Hard edit: long cuts, big gaps
@@ -173,16 +168,20 @@ constexpr Recipe recipes[] {
         { K::DelayWobble, { 0.0f, 0.2f } }, { K::DelayTaps, { 0.0f, 0.4f } } }} },
     // Gated: chopped up by a VCA on a hard LFO
     { { 0.8f, 0.3f, 0.3f, 0.2f, 0.2f, 1.0f, 0.3f, 0.2f, 0.05f }, cutsFirst, 0.4f, {{
-        { K::VcaVolume, { 0.4f, 0.7f } } }} },
+        { K::VcaVolume, { 0.5f, 0.875f } } }} },
 };
 
 constexpr int numRecipes = (int) (sizeof (recipes) / sizeof (recipes[0]));
 
-// Kinds a recipe doesn't mention still turn up now and then.
+// Kinds a recipe doesn't mention still turn up now and then. OTT, which used to be on
+// in nearly every sound, turns up often. Boost and Mix only do something worth hearing
+// where you patch them, so Random leaves them to you.
 float chanceOf (const Recipe& recipe, B type)
 {
     const auto c = recipe.chance[(size_t) type];
-    return c > 0.0f ? c : 0.04f;
+    if (c > 0.0f)
+        return c;
+    return type == B::Ott ? 0.4f : type == B::Boost || type == B::Mix ? 0.0f : 0.04f;
 }
 
 Span rangeFor (const Recipe& recipe, size_t knob)
@@ -202,7 +201,7 @@ void rollKnob (Module& m, size_t knob, const Recipe& recipe, Rng& rng, int sourc
     if (knob == (size_t) K::CutSilence)
         value = std::min (value, 0.8f);
     if (knob == (size_t) K::VcaVolume || knob == (size_t) K::SlowWet)
-        value = std::max (value, 0.3f); // never silent from the start
+        value = std::max (value, knob == (size_t) K::VcaVolume ? 0.4f : 0.3f); // never silent from the start
     if (knob == (size_t) K::CodeHits || knob == (size_t) K::CodeGate)
         value = std::max (value, 0.35f); // a gate that hardly opens is silence
     m.value[knob] = value;
@@ -230,11 +229,11 @@ void rollSwitches (Module& m, Rng& rng)
         case B::Slow:     m.switches[0] = rng.uniform() < 0.4f; break;
         case B::Feedback: m.switches[0] = rng.uniform() < 0.5f; break;
         case B::Roll:     m.switches[0] = rng.uniform() < 0.25f; break;
-        case B::Mouth:    m.switches[0] = rng.uniform() < 0.5f; break;
         case B::Dive:     m.switches[0] = rng.uniform() < 0.35f; break;
         case B::Code:     m.switches[0] = rng.uniform() < 0.08f; break;
+        case B::Switch:   m.switches[0] = rng.uniform() < 0.3f; break;
         case B::Databend: case B::Grains: case B::Spectral: case B::Metal: case B::Vca: case B::Distortion:
-        case B::Laser: case B::Sieve: case B::Split: case B::Rewind: case B::Spiral: case B::Ring:
+        case B::Sieve: case B::Split: case B::Rewind: case B::Spiral: case B::Ott: case B::Boost: case B::Mix:
             break;
     }
 }
@@ -267,34 +266,19 @@ void rollSource (Source& source, Rng& rng)
     env.threshold = rng.uniform() < 0.5f ? 0.0f : mapping::lerp (0.2f, 0.6f, rng.uniform());
 }
 
-// Takes the sources of patch part of the way to target's. Whether each is switched on
-// is yours, so that stays.
-void blendSources (Patch& patch, const Patch& target, float range, const std::array<bool, maxSources>& locked, Rng& rng)
+// Gives the sources of patch target's settings. Whether each is switched on is yours,
+// so that stays, and locked ones are left alone.
+void takeSources (Patch& patch, const Patch& target, const std::array<bool, maxSources>& locked)
 {
-    const auto full = range >= 0.999f;
     for (size_t i = 0; i < (size_t) patch.sourceCount; ++i)
     {
-        const auto swap = rng.uniform() < range * range;
         if (locked[i])
             continue;
         auto& s = patch.sources[i];
         const auto& to = target.sources[i];
         const auto lfoOn = s.lfo.on, envOn = s.envelope.on;
-        if (full || swap)
-        {
-            s.lfo = to.lfo;
-            s.envelope = to.envelope;
-        }
-        else
-        {
-            s.lfo.smooth += (to.lfo.smooth - s.lfo.smooth) * range;
-            s.lfo.phase += (to.lfo.phase - s.lfo.phase) * range;
-            if (s.lfo.sync == to.lfo.sync)
-                s.lfo.rate += (to.lfo.rate - s.lfo.rate) * range;
-            s.envelope.attack += (to.envelope.attack - s.envelope.attack) * range;
-            s.envelope.release += (to.envelope.release - s.envelope.release) * range;
-            s.envelope.threshold += (to.envelope.threshold - s.envelope.threshold) * range;
-        }
+        s.lfo = to.lfo;
+        s.envelope = to.envelope;
         s.lfo.on = lfoOn;
         s.envelope.on = envOn;
     }
@@ -354,10 +338,13 @@ Patch fullRoll (int number, const Patch& base)
     if (count > 0 && count < maxModules && rng.uniform() < 0.15f)
     {
         const auto at = rng.range (0, count - 1);
-        for (int i = count; i > at + 1; --i)
-            picked[(size_t) i] = picked[(size_t) i - 1];
-        picked[(size_t) at + 1] = picked[(size_t) at];
-        ++count;
+        if (picked[(size_t) at] != B::Ott)
+        {
+            for (int i = count; i > at + 1; --i)
+                picked[(size_t) i] = picked[(size_t) i - 1];
+            picked[(size_t) at + 1] = picked[(size_t) at];
+            ++count;
+        }
     }
 
     // Two to five: add the likeliest missing kinds, or drop the least likely.
@@ -367,7 +354,7 @@ Patch fullRoll (int number, const Patch& base)
         auto best = order[0];
         auto bestChance = -1.0f;
         for (const auto type : order)
-            if (! has (type) && recipe.chance[(size_t) type] > bestChance)
+            if (! has (type) && chanceOf (recipe, type) > 0.0f && recipe.chance[(size_t) type] > bestChance)
             {
                 best = type;
                 bestChance = recipe.chance[(size_t) type];
@@ -392,6 +379,16 @@ Patch fullRoll (int number, const Patch& base)
             picked[(size_t) i] = picked[(size_t) i + 1];
         --count;
     }
+
+    // OTT goes last, where it used to sit, squashing everything before it.
+    // By hand: stable_partition may allocate, and the audio thread rolls too.
+    for (int i = count - 1, end = count - 1; i >= 0; --i)
+        if (picked[(size_t) i] == B::Ott)
+        {
+            for (int j = i; j < end; ++j)
+                std::swap (picked[(size_t) j], picked[(size_t) j + 1]);
+            --end;
+        }
 
     patch.count = count;
     for (int i = 0; i < count; ++i)
@@ -420,33 +417,21 @@ Patch fullRoll (int number, const Patch& base)
     return patch;
 }
 
-// Takes module part of the way to target, which is the same kind.
-void blendModule (Module& module, const Module& target, float range, Rng& rng)
+// Gives module target's settings: whether it's on, its knobs, switches and movers. Its
+// cables and whether it's folded stay, as they belong to where it sits.
+void takeSettings (Module& module, const Module& target)
 {
-    if (range >= 0.999f)
-    {
-        module = target;
-        return;
-    }
-    if (rng.uniform() < range * range)
-        module.on = target.on;
-    if (rng.uniform() < range * range)
-        module.switches = target.switches;
-    for (int k = module.firstKnob(); k < module.firstKnob() + module.knobCount(); ++k)
-    {
-        const auto i = (size_t) k;
-        if (rng.uniform() < 0.4f + 0.6f * range)
-            module.value[i] += (target.value[i] - module.value[i]) * range * (0.5f + 0.5f * rng.uniform());
-        if (rng.uniform() < range * range)
-        {
-            module.mover[i] = target.mover[i];
-            module.amount[i] = target.amount[i];
-        }
-    }
+    const auto input = module.input, second = module.second, from = module.from;
+    const auto folded = module.folded;
+    module = target;
+    module.input = input;
+    module.second = second;
+    module.from = from;
+    module.folded = folded;
 }
 
-// The module of target to aim a module of base at: the same kind, the same number of
-// times along, or a fresh one.
+// The module of target to take settings from for a module of base: the same kind, the
+// same number of times along, or a fresh one.
 Module counterpart (int number, const Patch& base, const Patch& target, int slot)
 {
     const auto type = base.module (slot).type;
@@ -463,13 +448,12 @@ Module counterpart (int number, const Patch& base, const Patch& target, int slot
 
 } // namespace
 
-Patch makeRoll (int number, const Patch& given, float range, const Locks& locks)
+Patch makeRoll (int number, const Patch& given, const Locks& locks)
 {
     // With nothing to move the knobs, a roll would sit still, so it brings an LFO and an
     // envelope of its own. Once there are any, the ones you have are kept.
     auto base = given;
-    const auto bringsSources = base.sourceCount == 0;
-    if (bringsSources)
+    if (base.sourceCount == 0)
     {
         base.sourceCount = 2;
         base.sources[0] = {};
@@ -477,82 +461,78 @@ Patch makeRoll (int number, const Patch& given, float range, const Locks& locks)
         base.sources[1].kind = SourceKind::Envelope;
     }
     const auto target = fullRoll (number, base);
-    Rng rng (hashOf ((uint64_t) number, 102, 0));
 
     auto patch = base;
     patch.number = number;
     auto anyLocked = locks.chain;
     for (int i = 0; i < base.count; ++i)
         anyLocked = anyLocked || locks.module[(size_t) i];
-    const auto newChain = ! anyLocked && (range >= 0.999f || base.count == 0 || rng.uniform() < range * range);
 
-    if (newChain)
+    if (! anyLocked || base.count == 0)
     {
-        // The target's modules, each started from base's of the same kind where there is one.
         patch.count = target.count;
-        std::array<bool, maxModules> used {};
         for (int i = 0; i < target.count; ++i)
-        {
-            auto& m = patch.module (i);
-            m = target.module (i);
-            if (range >= 0.999f)
-                continue;
-            for (int j = 0; j < base.count; ++j)
-                if (! used[(size_t) j] && base.module (j).type == m.type)
-                {
-                    used[(size_t) j] = true;
-                    m = base.module (j);
-                    blendModule (m, target.module (i), range, rng);
-                    m.input = target.module (i).input; // the cables belong to the new chain
-                    m.from = target.module (i).from;
-                    break;
-                }
-        }
+            patch.module (i) = target.module (i);
     }
     else
     {
+        // The chain stays: each block that isn't locked takes new settings of its kind.
         for (int i = 0; i < base.count; ++i)
             if (! locks.module[(size_t) i])
-                blendModule (patch.module (i), counterpart (number, base, target, i), range, rng);
+                takeSettings (patch.module (i), counterpart (number, base, target, i));
+
+        // Something has to be switched on, or the roll would do nothing.
+        auto anyOn = false;
+        for (int i = 0; i < patch.count; ++i)
+            anyOn = anyOn || patch.module (i).on;
+        if (! anyOn)
+            for (int i = 0; i < patch.count; ++i)
+                if (! locks.module[(size_t) i])
+                    patch.module (i).on = true;
     }
 
-    // Something has to be switched on, or the roll would do nothing.
-    auto anyOn = false;
-    for (int i = 0; i < patch.count; ++i)
-        anyOn = anyOn || patch.module (i).on;
-    if (! anyOn)
-        for (int i = 0; i < patch.count; ++i)
-            if (newChain || ! locks.module[(size_t) i])
-                patch.module (i).on = true;
-
-    Rng sourceRng (hashOf ((uint64_t) number, 105, 0));
-    blendSources (patch, target, bringsSources ? 1.0f : range, locks.source, sourceRng);
+    takeSources (patch, target, locks.source);
     return patch;
 }
 
-Patch rollModule (int number, const Patch& base, float range, int slot)
+Patch rollModule (int number, const Patch& base, int slot)
 {
     auto patch = base;
     if (slot < 0 || slot >= base.count)
         return patch;
-    auto target = freshModule (number, base.module (slot).type, (uint64_t) slot + 100, base.sourceCount);
-    target.on = true; // rolling a module means wanting to hear it
-    Rng rng (hashOf ((uint64_t) number, 103, (uint64_t) slot));
-    blendModule (patch.module (slot), target, range, rng);
-    patch.module (slot).on = true;
+    takeSettings (patch.module (slot), freshModule (number, base.module (slot).type, (uint64_t) slot + 100, base.sourceCount));
+    patch.module (slot).on = true; // rolling a module means wanting to hear it
     return patch;
 }
 
-Patch rollSource (int number, const Patch& base, float range, int index)
+Patch rollSource (int number, const Patch& base, int index)
 {
     auto patch = base;
     std::array<bool, maxSources> locked;
     locked.fill (true);
     if (index >= 0 && index < maxSources)
         locked[(size_t) index] = false;
-    Rng rng (hashOf ((uint64_t) number, 106, (uint64_t) index));
-    blendSources (patch, fullRoll (number, base), range, locked, rng);
+    takeSources (patch, fullRoll (number, base), locked);
     return patch;
+}
+
+std::array<int, maxModules> shuffledOrder (int count, uint64_t seed)
+{
+    std::array<int, maxModules> order {};
+    for (int i = 0; i < maxModules; ++i)
+        order[(size_t) i] = i;
+    if (count < 2)
+        return order;
+    // Fisher-Yates, again until it differs from the order it started in.
+    for (uint64_t attempt = 0;; ++attempt)
+    {
+        Rng rng (hashOf (seed, 109, attempt));
+        for (int i = count - 1; i > 0; --i)
+            std::swap (order[(size_t) i], order[(size_t) rng.range (0, i)]);
+        for (int i = 0; i < count; ++i)
+            if (order[(size_t) i] != i)
+                return order;
+    }
 }
 
 //==============================================================================
@@ -590,7 +570,6 @@ RollTester::Verdict RollTester::test (const Patch& patch, const SampleData* exce
     const auto repeats = 2; // the first pass fills the histories
     Settings settings;
     settings.patch = patch;
-    settings.ott = 0.0f;
 
     engine.reset();
     double sourcePower = 1.0e-12, wetPower = 0.0, shared = 0.0;

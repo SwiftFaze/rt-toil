@@ -1,9 +1,11 @@
 #pragma once
 
-// The modules added once the chain could hold anything: a volume control, a distortion,
-// a multi-tap delay and a tape slow-down. Same shape as the blocks in Blocks.h.
+// The modules added once the chain could hold anything: a volume control and a boost,
+// OTT, a distortion, a multi-tap delay and a tape slow-down. Same shape as the blocks in
+// Blocks.h.
 
 #include "Blocks.h"
+#include "Dynamics.h"
 
 namespace toil
 {
@@ -21,6 +23,35 @@ public:
 
 private:
     float gain = 1.0f, target = 1.0f, coeff = 0.01f;
+};
+
+// Turns the sound up, by as much as 24 dB, for driving the blocks after it.
+class Boost
+{
+public:
+    void prepare (double sampleRate, Memory&);
+    void start (uint64_t, int64_t, const History*) { gain = target; }
+    void resync (uint64_t) {}
+    void update (const KnobValues&, const Switches&);
+    Frame process (Frame in, Context&);
+
+private:
+    float gain = 1.0f, target = 1.0f, coeff = 0.01f;
+};
+
+// Three-band upward and downward compression, which brings quiet and loud together.
+class OttBlock
+{
+public:
+    void prepare (double sampleRate, Memory&) { ott.prepare (sampleRate); }
+    void start (uint64_t, int64_t, const History*) { ott.reset(); }
+    void resync (uint64_t) {}
+    void update (const KnobValues& v, const Switches&) { amount = get (v, Knob::OttAmount); }
+    Frame process (Frame in, Context&) { return ott.process (in, amount); }
+
+private:
+    Ott ott;
+    float amount = 0.4f;
 };
 
 // Drive into one of several shapers, with feedback and bias inside the loop, then tone,
@@ -63,7 +94,9 @@ class Delay
 public:
     void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t position, const History* past);
-    void resync (uint64_t) {}
+    // Wobble starts each bar from the same place, so a bar echoes the same on every
+    // bounce. A tap that jumps gets there behind its crossfade or glide.
+    void resync (uint64_t seed);
     void update (const KnobValues&, const Switches&);
     Frame process (Frame in, Context&);
 
