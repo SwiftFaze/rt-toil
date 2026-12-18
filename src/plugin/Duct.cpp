@@ -33,16 +33,16 @@ void Duct::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
 
-    // The trunk up the rack's left edge and the tray under the rack: a wall on the inside,
-    // and rungs across, like perforated trunking.
+    // The tray under the rack: a wall along the top, rungs down from it and up from the
+    // MODULATION frame's rule, which is its floor. Like perforated trunking.
     g.setColour (p.lineStrong);
-    g.fillRect (trunk.getRight() - 1, trunk.getY(), 1, tray.getY() - trunk.getY());
-    g.fillRect (trunk.getRight() - 1, tray.getY(), tray.getRight() - trunk.getRight() + 1, 1);
+    g.fillRect (tray.getX(), tray.getY(), tray.getWidth(), 1);
     g.setColour (p.lineStrong.withMultipliedAlpha (0.5f));
-    for (auto y = trunk.getY() + 8; y < tray.getY(); y += 16)
-        g.fillRect (trunk.getRight() - 4, y, 3, 1);
-    for (auto x = trunk.getRight() + 8; x < tray.getRight(); x += 16)
+    for (auto x = tray.getX() + 8; x < tray.getRight(); x += 16)
+    {
         g.fillRect (x, tray.getY() + 1, 1, 3);
+        g.fillRect (x, tray.getBottom() - 3, 1, 3);
+    }
 
     const auto anyLit = std::any_of (runs.begin(), runs.end(), [] (const Run& r) { return r.lit; });
     for (const auto pass : { false, true }) // the lit cables on top

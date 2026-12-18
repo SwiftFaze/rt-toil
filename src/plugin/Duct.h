@@ -5,12 +5,12 @@
 namespace toil
 {
 
-// The modulation cables (chemin de câble). Every LFO and envelope has a lane. A source's
-// cable rises from its tile into the tray under the rack, runs left to the trunk at the
-// rack's edge, climbs it to the band above the blocks where the audio cables run, and
-// drops down the gap left of each knob it moves, into a plug beside the knob. An envelope
-// that follows a block has a cable the other way, from that block's OUT jack down to the
-// IN socket on the envelope's tile.
+// The modulation cables (chemin de câble). Every LFO and envelope has a lane in the tray
+// under the rack. A source's cable leaves its tile into its lane, rises in the gap left of
+// each block it moves, turns in above its knob's row and comes down into a plug beside
+// the knob. Coming from below, it never meets the audio cables above the blocks. An
+// envelope that follows a block has a cable dropping from that block's OUT jack, down the
+// gap and along the tray to the IN socket on the envelope's tile.
 //
 // It is drawn over the whole panel but only takes the mouse on plugs and IN sockets.
 // A plug: drag up or down for depth, double-click to remove. An IN socket: drag onto a
@@ -19,7 +19,7 @@ class Duct : public juce::Component,
              public juce::TooltipClient
 {
 public:
-    static constexpr int height = 22;
+    static constexpr int height = 30; // a lane every 3px for all eight sources
 
     struct Run
     {

@@ -51,6 +51,7 @@ public:
         float amount;
         juce::Point<int> centre;
         int radius, column;
+        int rowTop; // the top of its row: the space between knob rows, where its cable runs in
     };
     std::vector<Socket> sockets (const Patch&) const;
     int slot() const { return index; }
@@ -121,8 +122,7 @@ class CableBand : public juce::Component,
                   public juce::TooltipClient
 {
 public:
-    // The band above the blocks: the modulation lanes along the top, then the branches.
-    static constexpr int height = 36, modLanes = 18;
+    static constexpr int height = 20;   // the band above the blocks where branches run
     static constexpr int lead = 28;     // the dry input's place before the first block
     static constexpr int gap = 32;      // between blocks: an OUT jack, a link, an IN jack
     static constexpr int jackSize = 10;

@@ -267,14 +267,16 @@ std::vector<BlockPane::Socket> BlockPane::sockets (const Patch& patch) const
             continue;
         if (folded)
         {
-            out.push_back ({ m.mover[k], cell.knob, m.amount[k], { getWidth() / 2, barHeight + 14 }, 4, -1 });
+            out.push_back ({ m.mover[k], cell.knob, m.amount[k], { getWidth() / 2, height - footHeight - 10 }, 4, -1, 0 });
             continue;
         }
         // As the dial draws it: the label along the bottom, the knob centred above.
         auto knobArea = cell.dial->getBounds().withTrimmedBottom (16);
         const auto radius = juce::jmin (knobArea.getWidth(), knobArea.getHeight()) / 2 - 6;
         const auto column = (cell.dial->getX() - edge) / cellWidth;
-        out.push_back ({ m.mover[k], cell.knob, m.amount[k], knobArea.getCentre(), radius, column });
+        const auto row = (cell.dial->getY() - barHeight - edge / 2) / cellHeight;
+        out.push_back ({ m.mover[k], cell.knob, m.amount[k], knobArea.getCentre(), radius, column,
+                         barHeight + edge / 2 + row * cellHeight });
     }
     return out;
 }
@@ -545,7 +547,7 @@ void CableBand::rebuild()
     int branches = 0;
     const auto arc = [&] (juce::Point<float> a, juce::Point<float> b)
     {
-        const auto top = (float) modLanes + 3.0f + (float) (branches++ % 3) * 3.0f;
+        const auto top = 3.0f + (float) (branches++ % 3) * 3.0f;
         const auto dir = b.x >= a.x ? 1.0f : -1.0f;
         juce::Path path;
         path.startNewSubPath (a);
@@ -661,8 +663,8 @@ void CableBand::paint (juce::Graphics& g)
     g.setFont (labelFont().withHeight (9.0f));
     g.setColour (p.dim);
     const auto dry = centre ({ Kind::Dry, -1 }), mix = centre ({ Kind::Mix, -1 });
-    g.drawText ("IN", juce::Rectangle<float> (dry.x - 14.0f, (float) height - 13.0f, 28.0f, 12.0f), juce::Justification::centred);
-    g.drawText ("OUT", juce::Rectangle<float> (mix.x - 14.0f, (float) height - 13.0f, 28.0f, 12.0f), juce::Justification::centred);
+    g.drawText ("IN", juce::Rectangle<float> (dry.x - 14.0f, 2.0f, 28.0f, 12.0f), juce::Justification::centred);
+    g.drawText ("OUT", juce::Rectangle<float> (mix.x - 14.0f, 2.0f, 28.0f, 12.0f), juce::Justification::centred);
 
     // The jacks: outlined in the colour of what they carry, filled under the mouse, cyan
     // where a cable in the hand would land, and on the block being moved.

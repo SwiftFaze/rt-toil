@@ -213,16 +213,17 @@ What this gives today's blocks (knobs + switch cell):
 4. **Renames in §9**, all approved.
 5. **Laser and Ring:** still open, but that's a TODO decision, separate from this brief.
    Ring → Ring Mod applies if Ring stays.
-7. **Modulation cables** (2026-12-18, revised the same day): every cable reaches its knob,
-   and all cables run together. Each source has a lane: from its tile into the tray under
-   the rack, up a trunk at the rack's left edge, along the top band with the audio cables
-   (modulation lanes above the branches), then down the gap left of the knob's column (the
-   gap between blocks for the first column) and in from the side to a **plug** beside the
-   knob. No cable crosses a knob. Drag the plug up or down for depth (Shift for fine),
-   double-click it to remove. The source name under block knobs is gone. Always visible;
-   hovering a tile brightens its cables. The envelope input runs the same way from the
-   followed block's OUT jack to the IN socket on the envelope tile. Mix, Keep hits, Time
-   and LFO settings keep the name under the knob and have no cable.
+7. **Modulation cables** (2026-12-18, revised twice the same day): every cable reaches its
+   knob, neatly, and never crosses the audio cables, a knob, a label or a title. Each
+   source has a lane in the tray under the rack. Its cable leaves the tile into its lane,
+   rises in the gap left of each block it moves (right half of the gap), turns in along
+   the space above its knob's row, and comes down into a **plug** beside the knob. Drag
+   the plug up or down for depth (Shift for fine), double-click it to remove. The source
+   name under block knobs is gone. Always visible; hovering a tile brightens its cables.
+   An envelope following a block gets a cable dropping straight from that block's OUT
+   jack down the gap (left half) to the tray and its tile's IN socket. The band above the
+   blocks carries audio cables only. Mix, Keep hits, Time and LFO settings keep the name
+   under the knob and have no cable.
 6. **OTT is a normal block** (third round, 2026-12-18): add it anywhere, any number, move,
    bypass and patch it, and Random may include it. Its knob is Amount (one column). The
    host parameters "OTT" and "OTT On" are removed, so drawn automation on them stops
