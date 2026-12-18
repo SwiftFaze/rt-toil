@@ -19,12 +19,11 @@ struct Settings
     Morph morph = Morph::Cut;
     float morphSeconds = 1.0f;
     float keepHits = 0.0f;
-    float ott = 0.5f;
     float mix = 1.0f;
     Mover mixMover = Mover::None; // the LFO or envelope moving Mix, and how far
     float mixAmount = 0.0f;
-    Mover keepHitsMover = Mover::None, ottMover = Mover::None;
-    float keepHitsAmount = 0.0f, ottAmount = 0.0f;
+    Mover keepHitsMover = Mover::None;
+    float keepHitsAmount = 0.0f;
     float outputGain = 1.0f;
 };
 
@@ -181,11 +180,10 @@ private:
     Declick switcher;
     SpectralMelt melt;
 
-    Ott ott;
     Limiter limiter;
     HitDetector hits;
-    float keepHits = 0.0f, ottAmount = 0.0f, mix = 1.0f, mixTarget = 1.0f, output = 1.0f;
-    float keepHitsTarget = 0.0f, ottTarget = 0.0f;
+    float keepHits = 0.0f, mix = 1.0f, mixTarget = 1.0f, output = 1.0f;
+    float keepHitsTarget = 0.0f;
 
     Rng jumpRng;
     double freeBeat = 0.0, freeSeconds = 0.0;

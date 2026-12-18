@@ -47,6 +47,27 @@ Frame Vca::process (Frame in, Context&)
 }
 
 //==============================================================================
+// Boost
+
+void Boost::prepare (double sampleRate, Memory&)
+{
+    coeff = onePole (sampleRate, 0.003);
+}
+
+void Boost::update (const KnobValues& v, const Switches&)
+{
+    target = mapping::boostGain (get (v, Knob::BoostGain));
+}
+
+Frame Boost::process (Frame in, Context&)
+{
+    gain += (target - gain) * coeff;
+    if (std::abs (target - gain) < 1.0e-6f)
+        gain = target;
+    return in * gain;
+}
+
+//==============================================================================
 // Distortion
 
 void Distortion::prepare (double newSampleRate, Memory&)
@@ -200,6 +221,18 @@ void Delay::start (uint64_t seed, int64_t position, const History* past)
             std::fill (d.line.begin(), d.line.end(), 0.0f);
     toneState = {};
     lastWet = {};
+}
+
+void Delay::resync (uint64_t seed)
+{
+    rng = Rng (seed);
+    for (auto& tap : heads)
+        for (auto& h : tap)
+        {
+            h.wobblePhase = 0.0;
+            h.wobbleFrom = 0.0f;
+            h.wobbleTo = rng.bipolar();
+        }
 }
 
 void Delay::update (const KnobValues& v, const Switches& s)

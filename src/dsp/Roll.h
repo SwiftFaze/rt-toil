@@ -21,17 +21,20 @@ struct Locks
 // stay the ones base has; only their settings are rolled. A base with none gets an LFO
 // and an envelope.
 //
-// range 1 gives the numbered sound itself. Lower values move base only part of the way
-// towards it, which makes variations on base. Locked modules and sources come through
-// untouched, and a locked module keeps the chain as it is. Never allocates, so the
-// audio thread can roll too.
-Patch makeRoll (int number, const Patch& base, float range, const Locks&);
+// A locked chain, or any locked module, keeps base's chain: then only the settings of
+// the modules that aren't locked are rolled, and every cable stays. Locked sources come
+// through untouched. Never allocates, so the audio thread can roll too.
+Patch makeRoll (int number, const Patch& base, const Locks&);
 
-// The same for a single module, which keeps its kind.
-Patch rollModule (int number, const Patch& base, float range, int slot);
+// New settings for a single module, which keeps its kind, place and cables.
+Patch rollModule (int number, const Patch& base, int slot);
 
-// The same for one source.
-Patch rollSource (int number, const Patch& base, float range, int index);
+// New settings for one source.
+Patch rollSource (int number, const Patch& base, int index);
+
+// A new order for the first count blocks, never the one they're in: entry i is the slot
+// of the block that goes to place i. For reorderModules.
+std::array<int, maxModules> shuffledOrder (int count, uint64_t seed);
 
 // Plays a roll through a private engine to find out whether it's worth hearing.
 class RollTester

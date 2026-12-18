@@ -52,15 +52,16 @@ private:
         Slow slow;
         Feedback feedback;
         Roll roll;
-        Laser laser;
-        Mouth mouth;
         Sieve sieve;
         Dive dive;
         Split split;
         Code code;
         Rewind rewind;
         Spiral spiral;
-        Ring ring;
+        OttBlock ott;
+        Boost boost;
+        Switch switcher;
+        Mix mix;
     };
 
     struct Slot
@@ -71,7 +72,7 @@ private:
         bool awake = false;
         KnobValues knobs {};
         Switches switches {};
-        Route input = previousBlock, from = chainEnd;
+        Route input = previousBlock, second = dryInput, from = chainEnd;
         bool heard = true; // nothing later takes its sound, so it goes to the end
         float changed = 0.0f, present = 0.0f;
     };

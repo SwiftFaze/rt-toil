@@ -31,9 +31,9 @@ Frames frames()
     constexpr int inputWidth = 8 + 152 + 6 + buttonSize + 6 + 100 + 6 + 76 + 8;
     f.input = { contentLeft + contentWidth - inputWidth, 14, inputWidth, headHeight - 16 };
     f.modulation = { contentLeft, modTop, contentWidth, modHeight };
-    f.random = { contentLeft, globalsTop, 8 + cellWidth + 8, globalsHeight };
+    f.random = { contentLeft, globalsTop, 8 + 2 * cellWidth + 6 + 6 + buttonSize + 8, globalsHeight };
     f.morph = { f.random.getRight() + 12, globalsTop, 8 + 380 + 12 + cellWidth + 8, globalsHeight };
-    constexpr int outputWidth = 8 + 4 * cellWidth + 3 * cellGap + 8;
+    constexpr int outputWidth = 8 + 3 * cellWidth + 2 * cellGap + 8;
     f.output = { contentLeft + contentWidth - outputWidth, globalsTop, outputWidth, globalsHeight };
     return f;
 }
@@ -153,25 +153,6 @@ void Chevrons::paintButton (juce::Graphics& g, bool, bool)
     }
 }
 
-OttSwitch::OttSwitch() : Button ("OTT on or off")
-{
-    setTooltip ("Turn OTT off. Amount stays where it is.");
-    setMouseCursor (juce::MouseCursor::PointingHandCursor);
-    setWantsKeyboardFocus (false);
-}
-
-// A power square: filled while OTT is on, hollow while it's off.
-void OttSwitch::paintButton (juce::Graphics& g, bool over, bool)
-{
-    const auto& p = paletteOf (*this);
-    const auto marker = getLocalBounds().withSizeKeepingCentre (10, 10);
-    g.setColour (on ? p.text : over ? p.dim : p.faint);
-    if (on)
-        g.fillRect (marker);
-    else
-        g.drawRect (marker);
-}
-
 //==============================================================================
 
 Panel::GlobalDial::GlobalDial (Processor& p, const juce::String& parameter, const juce::String& label)
@@ -194,8 +175,11 @@ Panel::Panel (Processor& p)
       capture ("Capture", "Record what's coming in, then use it as the sample"),
       load ("Load", "Load a sample file. You can also drop one on the window."),
       strip (p),
-      range (p, id::range, "Range"), morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
-      mix (p, id::mix, "Mix"), output (p, id::output, "Output"), ott (p, id::ott, "OTT"),
+      reroll ("Reroll", "New settings, same blocks (E)"),
+      reorder ("Reorder", "Same blocks, new order (O)"),
+      chainLock (Icon::Unlocked, "Lock blocks"),
+      morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
+      mix (p, id::mix, "Mix"), output (p, id::output, "Output"),
       morph (morphNames, "Morph"),
       record ("Rec", "Record what comes out as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
@@ -240,9 +224,10 @@ Panel::Panel (Processor& p)
         auto* parameter = processor.parameters().getParameter (id::morph);
         parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) picked));
     };
-    range.dial.setTooltip ("How far Random goes. Full is a new sound, low is a variation on this one.");
     keepHits.dial.setTooltip ("Lets the attacks of the original through");
-    ott.dial.setTooltip ("Squashes everything after the blocks, bringing quiet and loud closer");
+    reroll.onClick = [this] { processor.reroll(); refresh(); };
+    reorder.onClick = [this] { processor.reorder(); refresh(); };
+    chainLock.onClick = [this] { processor.setChainLocked (! processor.locks().chain); refresh(); };
     mix.dial.setTooltip ("How much of the effect you hear. Zero is the dry sound, untouched.");
     output.dial.setTooltip ("Level out of the plugin");
 
@@ -265,7 +250,6 @@ Panel::Panel (Processor& p)
     rackHolder.addAndMakeVisible (cables);
     addAndMakeVisible (rack);
     addAndMakeVisible (addSourceTile);
-    ottSwitch.onClick = [this] { setSwitch (processor, id::ottOn, ! ottSwitch.on); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
     mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
@@ -283,20 +267,15 @@ Panel::Panel (Processor& p)
         addAndMakeVisible (chip);
     };
     globalChip (keepHitsChip, Global::KeepHits, "Keep hits movement", {});
-    globalChip (ottChip, Global::Ott, "OTT movement", {});
-    globalChip (rangeChip, Global::Range, "Range movement", "What moves the range. It is read each time Random rolls.");
     for (auto* c : std::initializer_list<juce::Component*> {
-             &obi, &chevrons, &back, &forward, &star, &list, &reset, &ottSwitch, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
-             &range.dial, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &ott.dial, &morph,
+             &obi, &chevrons, &back, &forward, &star, &list, &reset, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
+             &reroll, &reorder, &chainLock, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &morph,
              &record, &playTake, &folder, &wave, &dragTile })
         addAndMakeVisible (c);
-    ottSwitch.toFront (false); // it sits in the corner of OTT's dial
     // LFOs and envelopes can be dropped on these, as on any block knob.
-    range.dial.chip = &rangeChip;
     morphTime.dial.chip = &morphTimeChip;
     keepHits.dial.chip = &keepHitsChip;
     mix.dial.chip = &mixChip;
-    ott.dial.chip = &ottChip;
 
     setSize (width, height);
     setLight (processor.library.lightTheme());
@@ -348,21 +327,16 @@ void Panel::refresh()
         lfoPanes[(size_t) pickedSource]->refresh (patch, movers);
     }
     addSourceTile.refresh (patch);
-    const auto ottOn = processor.parameters().getRawParameterValue (id::ottOn)->load() > 0.5f;
-    if (ottOn != ottSwitch.on)
-    {
-        ottSwitch.on = ottOn;
-        ottSwitch.setTooltip (ottOn ? "Turn OTT off. Amount stays where it is." : "Turn OTT on");
-        ottSwitch.repaint();
-    }
-    ott.dial.setAlpha (ottOn ? 1.0f : 0.45f);
     const auto names = moverChoices (patch);
+    reroll.setEnabled (patch.count > 0);
+    reorder.setEnabled (patch.count > 1);
+    const auto chainLocked = processor.locks().chain;
+    chainLock.setToggleState (chainLocked, juce::dontSendNotification);
+    chainLock.setIcon (chainLocked ? Icon::Locked : Icon::Unlocked);
+    chainLock.setTooltip (chainLocked ? "Unlock blocks" : "Lock blocks: Random keeps them and changes only their settings");
     showMovement (mix, mixChip, Global::Mix, movers, names);
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
     showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
-    showMovement (ott, ottChip, Global::Ott, movers, names);
-    showMovement (range, rangeChip, Global::Range, movers, names);
-    ottChip.setAlpha (ottOn ? 1.0f : 0.45f);
     cables.refresh (patch);
 
     back.setEnabled (processor.canGoBack());
@@ -673,11 +647,14 @@ void Panel::resized()
         if (chip != nullptr)
             chip->setBounds (cell.removeFromTop (chipHeight));
     };
-    auto random = inside (f.random);
-    moved (range.dial, &rangeChip, random.removeFromLeft (cellWidth));
-
     auto morphArea = inside (f.morph);
     const auto knobMiddle = morphArea.getY() + (dialHeight - 16) / 2; // 16 is the dial's label
+    auto random = inside (f.random).withY (knobMiddle - buttonSize / 2).withHeight (buttonSize);
+    reroll.setBounds (random.removeFromLeft (cellWidth));
+    random.removeFromLeft (6);
+    reorder.setBounds (random.removeFromLeft (cellWidth));
+    random.removeFromLeft (6);
+    chainLock.setBounds (random.removeFromLeft (buttonSize));
     morph.setBounds (morphArea.removeFromLeft (380).withY (knobMiddle - buttonSize / 2).withHeight (buttonSize));
     morphArea.removeFromLeft (12);
     moved (morphTime.dial, &morphTimeChip, morphArea.removeFromLeft (cellWidth));
@@ -690,9 +667,6 @@ void Panel::resized()
         return cell;
     };
     moved (keepHits.dial, &keepHitsChip, next());
-    const auto ottCell = next();
-    moved (ott.dial, &ottChip, ottCell);
-    ottSwitch.setBounds (ottCell.getX(), ottCell.getY(), 20, 20);
     moved (mix.dial, &mixChip, next());
     moved (output.dial, nullptr, next());
 
@@ -712,6 +686,10 @@ bool Panel::keyPressed (const juce::KeyPress& key)
     const auto letter = juce::CharacterFunctions::toLowerCase (key.getTextCharacter());
     if (letter == 'r')
         obi.onClick();
+    else if (letter == 'e' && reroll.isEnabled())
+        reroll.onClick();
+    else if (letter == 'o' && reorder.isEnabled())
+        reorder.onClick();
     else if (letter == 'f')
         star.onClick();
     else if (key.isKeyCode (juce::KeyPress::leftKey))

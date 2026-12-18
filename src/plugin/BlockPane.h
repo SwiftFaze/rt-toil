@@ -101,7 +101,7 @@ private:
 
 // The patch cables, drawn over the rack. Every block has an IN jack in the gap to its left
 // and an OUT jack in the gap to its right, level with its title; a Feedback block also has
-// a return jack (RTN) above it. The rack starts at the dry input and ends at OUT, where
+// a return jack (RTN) above it, and Switch and Mix a second input (IN 2). The rack starts at the dry input and ends at OUT, where
 // every block whose sound nothing else takes is mixed. Drag from a jack to a jack to patch.
 // Pull a cable off its IN or RTN end to unplug it, or click it and press Delete.
 // Only jacks and cables take the mouse; everything else goes to the blocks underneath.
@@ -135,7 +135,7 @@ public:
     juce::String getTooltip() override;
 
 private:
-    enum class Kind { Dry, In, Out, Rtn, Mix };
+    enum class Kind { Dry, In, In2, Out, Rtn, Mix }; // In2: a Switch or Mix block's second sound
     struct Jack
     {
         Kind kind = Kind::Dry;
@@ -188,7 +188,7 @@ public:
 
 private:
     Processor& processor;
-    IconButton add, lock;
+    IconButton add;
     bool full = false;
 };
 

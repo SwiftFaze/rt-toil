@@ -12,8 +12,9 @@ Palette Palette::dark()
              C (0xffa3a2b3), C (0xff85849a), C (0xffff3b2f), C (0xff2fd2c4), C (0xff0c0c12),
              { C (0xffff5a3c), C (0xffffc23d), C (0xff7ddc5a), C (0xff4aa8ff), C (0xffc48bff),
                C (0xffb0b0b8), C (0xffff4f9a), C (0xff3fd6c6), C (0xffc08a5a),
-               C (0xffc8b4a0), C (0xffd7f25a), C (0xfff06bff), C (0xffff9a8a), C (0xff8cc8ff), C (0xff7b86ff),
-               C (0xfff0e6c8), C (0xff52e3a4), C (0xffffb070), C (0xff9ef0ff), C (0xffffc8ec) } };
+               C (0xffc8b4a0), C (0xffd7f25a), C (0xff8cc8ff), C (0xff7b86ff),
+               C (0xfff0e6c8), C (0xff52e3a4), C (0xffffb070), C (0xff9ef0ff),
+               C (0xffff9a8a), C (0xffe4e4ec), C (0xfff06bff), C (0xffffc8ec) } };
 }
 
 Palette Palette::light()
@@ -23,8 +24,9 @@ Palette Palette::light()
              C (0xff4c4b5a), C (0xff5e5c6a), C (0xffef3326), C (0xff0a6f67), C (0xffebe8e0),
              { C (0xffd9361c), C (0xffb07800), C (0xff2f8a1e), C (0xff1f62c4), C (0xff7d42c9),
                C (0xff6b6b73), C (0xffd1246f), C (0xff0f8f82), C (0xff8a5a2e),
-               C (0xff7a6248), C (0xff6a7f00), C (0xffa12bb8), C (0xffc0473a), C (0xff2b6fae), C (0xff3b45c4),
-               C (0xff7a6a40), C (0xff11845a), C (0xffb0561a), C (0xff13788c), C (0xffb0407e) } };
+               C (0xff7a6248), C (0xff6a7f00), C (0xff2b6fae), C (0xff3b45c4),
+               C (0xff7a6a40), C (0xff11845a), C (0xffb0561a), C (0xff13788c),
+               C (0xffc0473a), C (0xff3e3e48), C (0xffa12bb8), C (0xffb0407e) } };
 }
 
 juce::Font font (Face face, float height, float spacing)

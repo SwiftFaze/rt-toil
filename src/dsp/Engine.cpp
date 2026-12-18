@@ -264,7 +264,6 @@ void Engine::prepare (double newSampleRate, double newMemorySeconds)
     scopeData.prepare (sampleRate);
     switcher.prepare (sampleRate, 0.004);
     melt.prepare (sampleRate);
-    ott.prepare (sampleRate);
     limiter.prepare (sampleRate);
     hits.prepare (sampleRate);
     globalCoeff = 1.0f - std::exp (-1.0f / (float) (sampleRate * 0.004));
@@ -276,7 +275,6 @@ void Engine::reset()
     sourceHistory.begin (0, nullptr);
     movers.reset();
     switcher.reset();
-    ott.reset();
     limiter.reset();
     hits.reset();
     morphing = false;
@@ -401,7 +399,6 @@ void Engine::tick (const Settings& settings, double beat, double seconds)
     const auto now = movers.values (live);
     mixTarget = movedValue (settings.mix, settings.mixMover, settings.mixAmount, now);
     keepHitsTarget = movedValue (settings.keepHits, settings.keepHitsMover, settings.keepHitsAmount, now);
-    ottTarget = movedValue (settings.ott, settings.ottMover, settings.ottAmount, now);
 
     if (morphing && ! sliding)
     {
@@ -477,7 +474,6 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         restart();
         mix = mixTarget = settings.mix;
         output = settings.outputGain;
-        ottAmount = ottTarget = settings.ott;
         keepHits = keepHitsTarget = settings.keepHits;
     }
 
@@ -527,9 +523,8 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
             samplePlayer.jump (jumpRng.uniform());
 
         keepHits += (keepHitsTarget - keepHits) * globalCoeff;
-        ottAmount += (ottTarget - ottAmount) * globalCoeff;
         wet = mixFrames (wet, source, hits.process (source) * keepHits);
-        wet = limiter.process (ott.process (wet, ottAmount));
+        wet = limiter.process (wet);
 
         // Both land exactly on their targets, so Mix at zero is the untouched input.
         mix += (mixTarget - mix) * globalCoeff;

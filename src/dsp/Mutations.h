@@ -1,10 +1,10 @@
 #pragma once
 
-// The blocks that aren't the usual studio effects: rolls that speed up, laser chirps, a
-// talking mouth, a spectrum sieve, pitch dives on every hit, stereo wrecking, euclidean
-// gates, DJ rewinds, a frequency-shifting spiral and a ring modulator that jumps between
-// notes. Plus Feedback, which sends the end of the chain, or any block, back in.
-// Same shape as the blocks in Blocks.h.
+// The blocks that aren't the usual studio effects: rolls that speed up, a spectrum sieve,
+// pitch dives on every hit, stereo wrecking, euclidean gates, DJ rewinds and a
+// frequency-shifting spiral. Plus Feedback, which sends the end of the chain, or any
+// block, back in, and Switch and Mix, which take two sounds. Same shape as the blocks in
+// Blocks.h.
 
 #include "Blocks.h"
 
@@ -79,48 +79,6 @@ private:
     int64_t origin = 0;
     int repeat = -1, repeats = 4;
     double head = 0.0, firstSlice = 1.0;
-};
-
-// A long chain of allpass filters, so every hit comes out as a chirp. Each hit sweeps
-// the chain down from higher up, for laser zaps.
-class Laser
-{
-public:
-    void prepare (double sampleRate, Memory&);
-    void start (uint64_t, int64_t, const History*);
-    void resync (uint64_t) {}
-    void update (const KnobValues& v, const Switches&) { knobs = v; }
-    Frame process (Frame in, Context&);
-
-private:
-    static constexpr int maxStages = 64;
-    double sampleRate = 48000.0;
-    KnobValues knobs {};
-    Onset onset;
-    std::array<std::array<float, maxStages>, 2> state {};
-    float sweep = 0.0f, sweepFall = 0.999f, stagesNow = 0.0f;
-    Frame last;
-};
-
-// Three formant filters that say vowels, and change vowel on the beat.
-class Mouth
-{
-public:
-    void prepare (double sampleRate, Memory&);
-    void start (uint64_t seed, int64_t, const History*);
-    void resync (uint64_t seed) { rng = Rng (seed); }
-    void update (const KnobValues& v, const Switches& s) { knobs = v; switches = s; }
-    Frame process (Frame in, Context&);
-
-private:
-    double sampleRate = 48000.0;
-    KnobValues knobs {};
-    Switches switches {};
-    Rng rng;
-    std::array<std::array<Svf, 3>, 2> formants {};
-    int64_t lastCell = INT64_MIN;
-    float offset = 0.0f, offsetTarget = 0.0f, vowel = 0.0f;
-    int coefficientsIn = 0;
 };
 
 // Keeps only the loudest few partials and makes them flicker.
@@ -271,25 +229,40 @@ private:
     double delay = -1.0;
 };
 
-// Ring modulation by a carrier that jumps between notes of the same scale as the
-// pitched blocks.
-class Ring
+// Flips between its two sounds, now and then on the beat or on hits, with a short fade
+// so the cut doesn't click.
+class Switch
 {
 public:
     void prepare (double sampleRate, Memory&);
     void start (uint64_t seed, int64_t, const History*);
-    void resync (uint64_t seed) { rng = Rng (seed); phase = 0.0; declick.arm(); lastCell = INT64_MIN; }
-    void update (const KnobValues& v, const Switches&) { knobs = v; }
+    // Every bar starts on the first sound, so a bar sounds the same on every bounce.
+    void resync (uint64_t seed) { seed_ = seed; target = 0.0f; hitCount = 0; }
+    void update (const KnobValues& v, const Switches& s) { knobs = v; switches = s; }
     Frame process (Frame in, Context&);
 
 private:
     double sampleRate = 48000.0;
     KnobValues knobs {};
-    Rng rng;
-    Declick declick;
-    double phase = 0.0;
-    float note = 60.0f, offset = 0.0f;
-    int64_t lastCell = INT64_MIN;
+    Switches switches {};
+    uint64_t seed_ = 1;
+    Onset onset;
+    int64_t lastCell = INT64_MIN, hitCount = 0;
+    float position = 0.0f, target = 0.0f; // 0 is the first sound, 1 the second
+};
+
+// Blends its two sounds, at an even loudness.
+class Mix
+{
+public:
+    void prepare (double, Memory&) {}
+    void start (uint64_t, int64_t, const History*) {}
+    void resync (uint64_t) {}
+    void update (const KnobValues& v, const Switches&) { balance = get (v, Knob::MixBalance); }
+    Frame process (Frame in, Context&);
+
+private:
+    float balance = 0.5f;
 };
 
 } // namespace toil

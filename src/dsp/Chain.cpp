@@ -22,15 +22,16 @@ void Chain::withModule (size_t slot, Action&& action)
         case Block::Slow:       action (u.slow); break;
         case Block::Feedback:   action (u.feedback); break;
         case Block::Roll:       action (u.roll); break;
-        case Block::Laser:      action (u.laser); break;
-        case Block::Mouth:      action (u.mouth); break;
         case Block::Sieve:      action (u.sieve); break;
         case Block::Dive:       action (u.dive); break;
         case Block::Split:      action (u.split); break;
         case Block::Code:       action (u.code); break;
         case Block::Rewind:     action (u.rewind); break;
         case Block::Spiral:     action (u.spiral); break;
-        case Block::Ring:       action (u.ring); break;
+        case Block::Ott:        action (u.ott); break;
+        case Block::Boost:      action (u.boost); break;
+        case Block::Switch:     action (u.switcher); break;
+        case Block::Mix:        action (u.mix); break;
     }
 }
 
@@ -91,15 +92,19 @@ void Chain::route (const Patch& patch)
         auto& slot = slots[(size_t) s];
         const auto& m = patch.module (s);
         slot.input = blockOf (m.input) >= s ? previousBlock : m.input;
+        slot.second = ! hasSecondInput (m.type) ? dryInput : blockOf (m.second) >= s ? previousBlock : m.second;
         slot.from = blockOf (m.from) >= count ? chainEnd : m.from;
         slot.heard = true;
     }
     for (int s = 0; s < count; ++s)
     {
         const auto& slot = slots[(size_t) s];
-        const auto taken = slot.input == previousBlock ? s - 1 : blockOf (slot.input);
-        if (taken >= 0)
-            slots[(size_t) taken].heard = false;
+        for (const auto in : { slot.input, slot.second })
+        {
+            const auto taken = in == previousBlock ? s - 1 : blockOf (in);
+            if (taken >= 0)
+                slots[(size_t) taken].heard = false;
+        }
     }
 }
 
@@ -141,9 +146,12 @@ Frame Chain::process (Frame in, int64_t position, Context& context)
     for (size_t s = 0; s < (size_t) count; ++s)
     {
         auto& slot = slots[s];
-        auto x = slot.input == dryInput ? in
-               : slot.input == previousBlock ? (s == 0 ? in : outputs[s - 1])
-               : outputs[(size_t) blockOf (slot.input)];
+        const auto feed = [&] (Route r)
+        {
+            return r == dryInput ? in : r == previousBlock ? (s == 0 ? in : outputs[s - 1]) : outputs[(size_t) blockOf (r)];
+        };
+        auto x = feed (slot.input);
+        context.second = feed (slot.second);
         outputs[s] = x;
         auto& amount = slot.level;
         amount += (slot.wanted - amount) * levelCoeff;

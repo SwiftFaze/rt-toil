@@ -9,10 +9,10 @@
 namespace toil
 {
 
-// The global controls an LFO or the envelope can move. Range and Morph time are read
-// as each new sound starts.
-enum class Global { Mix, MorphTime, KeepHits, Ott, Range };
-inline constexpr int numGlobals = 5;
+// The global controls an LFO or the envelope can move. Morph time is read as each new
+// sound starts.
+enum class Global { Mix, MorphTime, KeepHits };
+inline constexpr int numGlobals = 3;
 
 struct Movement
 {
@@ -38,6 +38,8 @@ public:
     //== The sound. Message thread.
     Patch shownPatch() const; // what is playing now, which automation may have rolled
     void roll();
+    void reroll();  // new settings for the blocks you have, in their order
+    void reorder(); // the blocks you have, settings and all, in a new order
     void rollOneModule (int slot);
     void rollOneSource (int index);
     void reset(); // back to the starting sound. Back undoes it
@@ -53,13 +55,14 @@ public:
     void setKnob (int slot, Knob, float value);
     void setModuleOn (int slot, bool);
     void setModuleSwitch (int slot, int which, bool);
-    void resetModule (int slot);            // its knobs, switches and movers as when added
-    void setModuleFolded (int slot, bool);  // minimised on screen
     void setMover (int slot, Knob, Mover, float amount);
     bool addModule (Block); // false when the chain is full
     void removeModule (int slot);
     void moveModule (int from, int to);
+    void resetModule (int slot);         // knobs, switches and movers as on a new one
+    void setFolded (int slot, bool);     // shown minimised
     void setInput (int slot, Route);     // patch a cable into a block
+    void setSecond (int slot, Route);    // a Switch or Mix block's other sound
     void setReturn (int slot, Route);    // what a Feedback block sends back
 
     // Editing the LFOs and envelopes.
@@ -160,15 +163,11 @@ private:
         std::atomic<float> amount { 0.0f };
     };
     std::array<MovementState, numGlobals> movements; // by Global
-    float rangeNow() const;
 
     std::atomic<float>* mixValue = nullptr;
     std::atomic<float>* outputValue = nullptr;
-    std::atomic<float>* ottValue = nullptr;
-    std::atomic<float>* ottOnValue = nullptr;
     std::atomic<float>* keepHitsValue = nullptr;
     std::atomic<float>* randomValue = nullptr;
-    std::atomic<float>* rangeValue = nullptr;
     std::atomic<float>* morphValue = nullptr;
     std::atomic<float>* morphTimeValue = nullptr;
     juce::RangedAudioParameter* morphTimeParameter = nullptr;

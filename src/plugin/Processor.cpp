@@ -7,8 +7,9 @@ namespace toil
 
 namespace
 {
-// How each global is named in saved projects. Never change one.
-constexpr std::array<const char*, numGlobals> globalIds { "mix", "morphTime", "keepHits", "ott", "range" };
+// How each global is named in saved projects. Never change one. OTT's, "ott", is read
+// once more from older projects, for the OTT block they get.
+constexpr std::array<const char*, numGlobals> globalIds { "mix", "morphTime", "keepHits" };
 }
 
 namespace
@@ -71,11 +72,8 @@ Processor::Processor (juce::File libraryFolder)
 {
     mixValue = state.getRawParameterValue (id::mix);
     outputValue = state.getRawParameterValue (id::output);
-    ottValue = state.getRawParameterValue (id::ott);
-    ottOnValue = state.getRawParameterValue (id::ottOn);
     keepHitsValue = state.getRawParameterValue (id::keepHits);
     randomValue = state.getRawParameterValue (id::random);
-    rangeValue = state.getRawParameterValue (id::range);
     morphValue = state.getRawParameterValue (id::morph);
     morphTimeValue = state.getRawParameterValue (id::morphTime);
     morphTimeParameter = state.getParameter (id::morphTime);
@@ -90,6 +88,20 @@ Processor::Processor (juce::File libraryFolder)
 Processor::~Processor()
 {
     takeTransport.setSource (nullptr);
+}
+
+// Lock bits for modules follow the modules as they move.
+namespace
+{
+int moveBits (int bits, const std::function<int (int)>& newSlotOf)
+{
+    auto out = bits & ~((1 << maxModules) - 1);
+    for (int s = 0; s < maxModules; ++s)
+        if ((bits >> s & 1) != 0)
+            if (const auto to = newSlotOf (s); to >= 0 && to < maxModules)
+                out |= 1 << to;
+    return out;
+}
 }
 
 //== The sound
@@ -197,23 +209,45 @@ Patch Processor::findGoodRoll (const std::function<Patch (int)>& make)
 void Processor::roll()
 {
     const auto base = shownPatch();
-    const auto range = rangeNow();
     const auto locked = locks();
-    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, range, locked); }));
+    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked); }));
+}
+
+void Processor::reroll()
+{
+    const auto base = shownPatch();
+    auto locked = locks();
+    locked.chain = true;
+    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked); }));
+}
+
+void Processor::reorder()
+{
+    auto patch = shownPatch();
+    if (patch.count < 2)
+        return;
+    const auto order = shuffledOrder (patch.count, (uint64_t) random.nextInt64());
+    reorderModules (patch, order);
+    recall (patch);
+    lockBits = moveBits (lockBits, [&order, count = patch.count] (int s)
+    {
+        for (int i = 0; i < count; ++i)
+            if (order[(size_t) i] == s)
+                return i;
+        return s;
+    });
 }
 
 void Processor::rollOneModule (int slot)
 {
     const auto base = shownPatch();
-    const auto range = rangeNow();
-    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, range, slot); }));
+    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, slot); }));
 }
 
 void Processor::rollOneSource (int index)
 {
     const auto base = shownPatch();
-    const auto range = rangeNow();
-    recall (findGoodRoll ([&] (int n) { return rollSource (n, base, range, index); }));
+    recall (findGoodRoll ([&] (int n) { return rollSource (n, base, index); }));
 }
 
 void Processor::reset()
@@ -248,31 +282,6 @@ void Processor::setModuleSwitch (int slot, int which, bool on)
     });
 }
 
-void Processor::resetModule (int slot)
-{
-    edit ([&] (Patch& p)
-    {
-        if (slot >= p.count)
-            return;
-        auto& m = p.module (slot);
-        Module fresh (m.type);
-        fresh.on = m.on;
-        fresh.input = m.input; // the cables and the view stay as they are
-        fresh.from = m.from;
-        fresh.folded = m.folded;
-        m = fresh;
-    });
-}
-
-void Processor::setModuleFolded (int slot, bool folded)
-{
-    edit ([&] (Patch& p)
-    {
-        if (slot < p.count)
-            p.module (slot).folded = folded;
-    });
-}
-
 void Processor::setMover (int slot, Knob knob, Mover mover, float amount)
 {
     edit ([&] (Patch& p)
@@ -283,20 +292,6 @@ void Processor::setMover (int slot, Knob knob, Mover mover, float amount)
         m.mover[(size_t) knob] = mover;
         m.amount[(size_t) knob] = mover == Mover::None ? 0.0f : juce::jlimit (0.0f, 1.0f, amount);
     });
-}
-
-// Lock bits for modules follow the modules as they move.
-namespace
-{
-int moveBits (int bits, const std::function<int (int)>& newSlotOf)
-{
-    auto out = bits & ~((1 << maxModules) - 1);
-    for (int s = 0; s < maxModules; ++s)
-        if ((bits >> s & 1) != 0)
-            if (const auto to = newSlotOf (s); to >= 0 && to < maxModules)
-                out |= 1 << to;
-    return out;
-}
 }
 
 bool Processor::addModule (Block type)
@@ -314,15 +309,7 @@ bool Processor::addModule (Block type)
 
 void Processor::removeModule (int slot)
 {
-    edit ([&] (Patch& p)
-    {
-        if (slot >= p.count)
-            return;
-        for (int i = slot; i + 1 < p.count; ++i)
-            p.module (i) = p.module (i + 1);
-        --p.count;
-        fixRoutesAfterRemoving (p, slot);
-    });
+    edit ([&] (Patch& p) { toil::removeModule (p, slot); });
     lockBits = moveBits (lockBits, [slot] (int s) { return s < slot ? s : s == slot ? -1 : s - 1; });
 }
 
@@ -340,12 +327,35 @@ void Processor::moveModule (int from, int to)
     });
 }
 
+void Processor::resetModule (int slot)
+{
+    edit ([&] (Patch& p) { toil::resetModule (p, slot); });
+}
+
+void Processor::setFolded (int slot, bool folded)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count)
+            p.module (slot).folded = folded;
+    });
+}
+
 void Processor::setInput (int slot, Route route)
 {
     edit ([&] (Patch& p)
     {
         if (slot < p.count && blockOf (route) < slot)
             p.module (slot).input = route;
+    });
+}
+
+void Processor::setSecond (int slot, Route route)
+{
+    edit ([&] (Patch& p)
+    {
+        if (slot < p.count && hasSecondInput (p.module (slot).type) && blockOf (route) < slot)
+            p.module (slot).second = route;
     });
 }
 
@@ -619,7 +629,6 @@ Settings Processor::readSettings()
     settings.morph = (Morph) juce::roundToInt (morphValue->load());
     settings.morphSeconds = morphTimeValue->load();
     settings.keepHits = keepHitsValue->load();
-    settings.ott = ottOnValue->load() > 0.5f ? ottValue->load() : 0.0f;
     settings.mix = mixValue->load();
     const auto mixMovement = movement (Global::Mix);
     settings.mixMover = mixMovement.mover;
@@ -627,21 +636,8 @@ Settings Processor::readSettings()
     const auto hitsMovement = movement (Global::KeepHits);
     settings.keepHitsMover = hitsMovement.mover;
     settings.keepHitsAmount = hitsMovement.amount;
-    if (settings.ott > 0.0f)
-    {
-        const auto ottMovement = movement (Global::Ott);
-        settings.ottMover = ottMovement.mover;
-        settings.ottAmount = ottMovement.amount;
-    }
     settings.outputGain = juce::Decibels::decibelsToGain (outputValue->load());
     return settings;
-}
-
-// Range as it is right now, moved if something moves it.
-float Processor::rangeNow() const
-{
-    const auto moved = movement (Global::Range);
-    return movedValue (rangeValue->load(), moved.mover, moved.amount, engine.shownMovers());
 }
 
 // Morph time as it is right now, moved by its LFO or the envelope if it has one.
@@ -690,7 +686,7 @@ void Processor::rollFromSong (const Transport& transport)
 {
     const auto slot = transport.playing ? (uint64_t) std::llround (transport.ppq * 4.0) : ++idleRolls;
     const auto rolled = (int) (hashOf (slot, transport.playing ? 21 : 22, 0) % (uint64_t) numRolls);
-    overlay = makeRoll (rolled, held, rangeNow(), locks());
+    overlay = makeRoll (rolled, held, locks());
     overlayOn = overlayDirty = true;
     engine.roll (overlay, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
 }
@@ -825,8 +821,41 @@ void Processor::setStateInformation (const void* data, int size)
     const auto* patchXml = xml->getChildByName ("Patch");
     if (patchXml != nullptr)
         patch = patchFromXml (*patchXml);
-    if (const auto* saved = xml->getChildByName (state.state.getType()))
+    const auto* saved = xml->getChildByName (state.state.getType());
+    if (saved != nullptr)
         state.replaceState (juce::ValueTree::fromXml (*saved));
+
+    // OTT used to sit after the chain, on unless switched off. Older projects that had it
+    // on get an OTT block at the end, set as it was, moved by what moved it.
+    if (patchXml == nullptr || patchXml->getIntAttribute ("format", 1) < 3)
+    {
+        auto ottOn = true;
+        auto amount = 0.4f; // the old defaults
+        if (saved != nullptr)
+            for (const auto* p : saved->getChildWithTagNameIterator ("PARAM"))
+            {
+                if (p->getStringAttribute ("id") == id::oldOttOn)
+                    ottOn = p->getDoubleAttribute ("value") > 0.5;
+                if (p->getStringAttribute ("id") == id::oldOtt)
+                    amount = juce::jlimit (0.0f, 1.0f, (float) p->getDoubleAttribute ("value"));
+            }
+        if (ottOn && amount > 0.001f && patch.count < maxModules)
+        {
+            auto& ott = patch.module (patch.count++);
+            ott = Module (Block::Ott);
+            ott.value[(size_t) Knob::OttAmount] = amount;
+            for (const auto* e : xml->getChildWithTagNameIterator ("Movement"))
+                if (e->getStringAttribute ("of") == id::oldOtt)
+                {
+                    const auto mover = e->getIntAttribute ("mover");
+                    if (mover >= 1 && mover <= patch.sourceCount)
+                    {
+                        ott.mover[(size_t) Knob::OttAmount] = (Mover) mover;
+                        ott.amount[(size_t) Knob::OttAmount] = juce::jlimit (0.0f, 1.0f, (float) e->getDoubleAttribute ("amount"));
+                    }
+                }
+        }
+    }
     apply (patch, Apply::Silently);
 
     // Projects from before the chain kept five block locks, then five source locks.

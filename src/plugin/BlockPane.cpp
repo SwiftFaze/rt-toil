@@ -49,15 +49,16 @@ const char* blurbOf (Block b)
         case Block::Slow:       return "slows down like tape";
         case Block::Feedback:   return "sends the end of the chain back in";
         case Block::Roll:       return "repeats that speed up or slow down";
-        case Block::Laser:      return "turns hits into zaps";
-        case Block::Mouth:      return "makes it talk in vowels";
         case Block::Sieve:      return "keeps only a few partials";
         case Block::Dive:       return "pitch dives on every hit";
         case Block::Split:      return "throws the stereo around";
         case Block::Code:       return "gates it in a euclidean rhythm";
         case Block::Rewind:     return "spins the record back";
         case Block::Spiral:     return "shifts it up or down forever";
-        case Block::Ring:       return "ring modulation that jumps between notes";
+        case Block::Ott:        return "squashes quiet and loud together";
+        case Block::Boost:      return "turns it up, to drive what follows";
+        case Block::Switch:     return "flips between two sounds";
+        case Block::Mix:        return "blends two sounds";
     }
     return "";
 }
@@ -73,7 +74,7 @@ juce::String switchTip (Block type, int which)
         case Block::Vca:   return "Silence this block";
         case Block::Feedback: return "Time in notes, on the beat";
         case Block::Roll:  return "Play the repeats after the first backwards";
-        case Block::Mouth: return "Slide from vowel to vowel instead of jumping";
+        case Block::Switch: return "Flip on hits instead of on the beat";
         case Block::Dive:  return "Dive on every beat instead of on every hit";
         case Block::Code:  return "Silence the hits and let the rest through";
         case Block::Delay:
@@ -144,7 +145,7 @@ void BlockPane::Bar::mouseUp (const juce::MouseEvent&)
 
 void BlockPane::Bar::mouseDoubleClick (const juce::MouseEvent&)
 {
-    pane.processor.setModuleFolded (pane.index, ! pane.folded);
+    pane.processor.setFolded (pane.index, ! pane.folded);
 }
 
 BlockPane::Power::Power (BlockPane& p) : Button ("Power"), pane (p)
@@ -248,7 +249,7 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         processor.keepRoll();
         processor.resetModule (index);
     };
-    fold.onClick = [this] { processor.setModuleFolded (index, ! folded); };
+    fold.onClick = [this] { processor.setFolded (index, ! folded); };
     for (auto* button : { &dice, &lock, &reset, &fold })
         addAndMakeVisible (button);
 }
@@ -414,8 +415,11 @@ void CableBand::refresh (const Patch& shown)
 {
     auto changed = shown.count != patch.count;
     for (int i = 0; ! changed && i < shown.count; ++i)
-        changed = shown.module (i).input != patch.module (i).input || shown.module (i).from != patch.module (i).from
-               || shown.module (i).type != patch.module (i).type || shown.module (i).on != patch.module (i).on;
+    {
+        const auto& a = shown.module (i);
+        const auto& b = patch.module (i);
+        changed = a.input != b.input || a.second != b.second || a.from != b.from || a.type != b.type || a.on != b.on;
+    }
     patch = shown;
     if (changed)
     {
@@ -439,6 +443,7 @@ juce::Point<float> CableBand::centre (Jack jack) const
             const auto span = spans[(size_t) jack.slot];
             return { (float) juce::jmax (span.getStart() + 14, span.getEnd() - 20), (float) height - 7.0f };
         }
+        case Kind::In2: return { (float) spans[(size_t) jack.slot].getStart() + 8.0f, (float) height - 7.0f };
     }
     return {};
 }
@@ -455,6 +460,8 @@ std::vector<CableBand::Jack> CableBand::jacks() const
         all.push_back ({ Kind::Out, s });
         if (drawn.module (s).type == Block::Feedback)
             all.push_back ({ Kind::Rtn, s });
+        if (hasSecondInput (drawn.module (s).type))
+            all.push_back ({ Kind::In2, s });
     }
     all.push_back ({ Kind::Mix, -1 });
     return all;
@@ -558,6 +565,26 @@ void CableBand::rebuild()
             cables.push_back ({ from, to, b, false, true, arc (centre (from), centre (to)) });
         }
     }
+    // A Switch or Mix block's second sound: the dry input unless patched.
+    for (int s = 0; s < drawn.count; ++s)
+    {
+        const auto& m = drawn.module (s);
+        if (! hasSecondInput (m.type))
+            continue;
+        const Jack to { Kind::In2, s };
+        const auto b = m.second == previousBlock ? s - 1 : blockOf (m.second);
+        if (b >= 0)
+        {
+            taken[(size_t) b] = true;
+            const Jack from { Kind::Out, b };
+            cables.push_back ({ from, to, b, false, true, arc (centre (from), centre (to)) });
+        }
+        else
+        {
+            const Jack from { Kind::Dry, -1 };
+            cables.push_back ({ from, to, Cable::dry, false, false, arc (centre (from), centre (to)) });
+        }
+    }
     const Jack mix { Kind::Mix, -1 };
     for (int s = 0; s < drawn.count; ++s)
         if (! taken[(size_t) s])
@@ -636,6 +663,11 @@ void CableBand::paint (juce::Graphics& g)
             g.setColour (p.dim);
             g.drawText ("RTN", juce::Rectangle<float> (box.getX() - 26.0f, box.getY() - 1.0f, 24.0f, 12.0f), juce::Justification::centredRight);
         }
+        if (jack.kind == Kind::In2)
+        {
+            g.setColour (p.dim);
+            g.drawText ("IN 2", juce::Rectangle<float> (box.getRight() + 3.0f, box.getY() - 1.0f, 30.0f, 12.0f), juce::Justification::centredLeft);
+        }
     }
     if (dragging && dragSource.has_value())
     {
@@ -681,12 +713,12 @@ void CableBand::mouseDown (const juce::MouseEvent& e)
     {
         if (e.mods.isPopupMenu())
         {
-            if (jack->kind == Kind::In || jack->kind == Kind::Rtn)
+            if (jack->kind == Kind::In || jack->kind == Kind::In2 || jack->kind == Kind::Rtn)
                 showMenu (jack->slot);
             return;
         }
         // Grabbing the plugged end of a cable picks the cable up; anywhere else starts one.
-        const auto plugged = jack->kind == Kind::In || jack->kind == Kind::Rtn ? cableInto (*jack) : -1;
+        const auto plugged = jack->kind == Kind::In || jack->kind == Kind::In2 || jack->kind == Kind::Rtn ? cableInto (*jack) : -1;
         if (plugged >= 0)
         {
             pickedUp = jack;
@@ -777,7 +809,7 @@ bool CableBand::accepts (Jack a, Jack b) const
         return false;
     const auto& source = a.isSource() ? a : b;
     const auto& target = a.isSource() ? b : a;
-    if (target.kind == Kind::In)
+    if (target.kind == Kind::In || target.kind == Kind::In2)
         return source.kind == Kind::Dry || (source.kind == Kind::Out && source.slot < target.slot);
     if (target.kind == Kind::Rtn)
         return source.kind == Kind::Out || source.kind == Kind::Mix;
@@ -797,6 +829,10 @@ void CableBand::plug (Jack a, Jack b)
                          : source.slot == s - 1 ? previousBlock : fromBlock (source.slot);
         processor.setInput (s, route);
     }
+    else if (target.kind == Kind::In2)
+    {
+        processor.setSecond (target.slot, source.kind == Kind::Dry ? dryInput : fromBlock (source.slot));
+    }
     else
     {
         processor.setReturn (target.slot, source.kind == Kind::Mix ? chainEnd : fromBlock (source.slot));
@@ -811,6 +847,8 @@ void CableBand::unplug (const Cable& cable)
         return;
     if (cable.to.kind == Kind::In)
         processor.setInput (cable.to.slot, previousBlock);
+    else if (cable.to.kind == Kind::In2)
+        processor.setSecond (cable.to.slot, dryInput);
     else if (cable.to.kind == Kind::Rtn)
         processor.setReturn (cable.to.slot, chainEnd);
 }
@@ -822,6 +860,7 @@ juce::String CableBand::nameOf (Jack jack) const
         case Kind::Dry: return "Input";
         case Kind::Mix: return "Output";
         case Kind::In:  return moduleName (drawn, jack.slot) + " in";
+        case Kind::In2: return moduleName (drawn, jack.slot) + " in 2";
         case Kind::Out: return moduleName (drawn, jack.slot) + " out";
         case Kind::Rtn: return moduleName (drawn, jack.slot) + " return";
     }
@@ -840,7 +879,7 @@ juce::String CableBand::getTooltip()
 
 namespace
 {
-constexpr int inputBase = 1, returnBase = 100; // menu ids
+constexpr int inputBase = 1, returnBase = 100, secondBase = 200; // menu ids
 }
 
 void CableBand::showMenu (int slot)
@@ -858,6 +897,14 @@ void CableBand::showMenu (int slot)
         for (int b = 0; b < slot - 1; ++b)
             menu.addItem (inputBase + fromBlock (b), moduleName (patch, b), true, m.input == fromBlock (b));
     }
+    if (hasSecondInput (m.type))
+    {
+        menu.addSectionHeader ("IN 2");
+        menu.addItem (secondBase + dryInput, "Input (dry)", true, m.second == dryInput);
+        for (int b = 0; b < slot; ++b)
+            menu.addItem (secondBase + fromBlock (b), moduleName (patch, b), true,
+                          m.second == fromBlock (b) || (b == slot - 1 && m.second == previousBlock));
+    }
     if (m.type == Block::Feedback)
     {
         menu.addSectionHeader ("RETURN");
@@ -870,7 +917,9 @@ void CableBand::showMenu (int slot)
     {
         if (safe == nullptr || picked <= 0)
             return;
-        if (picked >= returnBase)
+        if (picked >= secondBase)
+            safe->processor.setSecond (slot, (Route) (picked - secondBase));
+        else if (picked >= returnBase)
             safe->processor.setReturn (slot, (Route) (picked - returnBase));
         else
             safe->processor.setInput (slot, (Route) (picked - inputBase));
@@ -881,8 +930,7 @@ void CableBand::showMenu (int slot)
 
 AddTile::AddTile (Processor& p)
     : processor (p),
-      add (Icon::Plus, "Add a block to the end of the chain"),
-      lock (Icon::Unlocked, "Lock the chain, so Random keeps these blocks and only changes their settings")
+      add (Icon::Plus, "Add a block to the end of the chain")
 {
     add.onClick = [this, safe = juce::Component::SafePointer<AddTile> (this)]
     {
@@ -891,9 +939,10 @@ AddTile::AddTile (Processor& p)
         const Group groups[] {
             { "RHYTHM", { Block::Cuts, Block::Roll, Block::Code, Block::Rewind } },
             { "PITCH AND TIME", { Block::Slow, Block::Dive, Block::Delay, Block::Feedback, Block::Spiral } },
-            { "DAMAGE", { Block::Databend, Block::Distortion, Block::Ring } },
-            { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal, Block::Laser, Block::Mouth } },
-            { "LEVEL AND SPACE", { Block::Vca, Block::Split } },
+            { "DAMAGE", { Block::Databend, Block::Distortion } },
+            { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal } },
+            { "LEVEL AND SPACE", { Block::Vca, Block::Boost, Block::Ott, Block::Split } },
+            { "TWO SOUNDS", { Block::Switch, Block::Mix } },
         };
         juce::PopupMenu menu;
         menu.setLookAndFeel (&getLookAndFeel());
@@ -915,8 +964,6 @@ AddTile::AddTile (Processor& p)
         });
     };
     addAndMakeVisible (add);
-    lock.onClick = [this] { processor.setChainLocked (! processor.locks().chain); };
-    addAndMakeVisible (lock);
 }
 
 void AddTile::refresh (const Patch& patch)
@@ -924,10 +971,6 @@ void AddTile::refresh (const Patch& patch)
     full = patch.count >= maxModules;
     add.setEnabled (! full);
     add.setTooltip (full ? "The chain is full. Remove a block to add another." : "Add a block to the end of the chain");
-    const auto locked = processor.locks().chain;
-    showLock (lock, locked, "the chain");
-    if (! locked)
-        lock.setTooltip ("Lock the chain, so Random keeps these blocks and only changes their settings");
 }
 
 void AddTile::paint (juce::Graphics& g)
@@ -944,7 +987,6 @@ void AddTile::paint (juce::Graphics& g)
 void AddTile::resized()
 {
     add.setBounds (getLocalBounds().withTrimmedTop (BlockPane::barHeight).withHeight (44).withSizeKeepingCentre (36, 36));
-    lock.setBounds (getLocalBounds().removeFromBottom (BlockPane::footHeight).withSizeKeepingCentre (BlockPane::iconSize, BlockPane::iconSize));
 }
 
 } // namespace toil

@@ -9,8 +9,10 @@ namespace toil
 
 namespace id
 {
-inline constexpr auto mix = "mix", output = "output", ott = "ott", ottOn = "ott_on", keepHits = "keep_hits";
-inline constexpr auto random = "random", range = "range", morph = "morph", morphTime = "morph_time";
+inline constexpr auto mix = "mix", output = "output", keepHits = "keep_hits";
+inline constexpr auto random = "random", morph = "morph", morphTime = "morph_time";
+// Parameters older projects had. OTT is a block now, and Random always goes all the way.
+inline constexpr auto oldOtt = "ott", oldOttOn = "ott_on";
 }
 
 inline const juce::StringArray morphNames { "Cut", "Fade", "Slide", "Shred", "Melt" };
@@ -41,7 +43,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 juce::String catalogueNumber (int number);
 
 // A patch as XML, for projects and favourites. Reads the older five-block patches too.
+// Blocks of kinds that have since been taken out are left out, with every other cable
+// kept on the same blocks.
 std::unique_ptr<juce::XmlElement> toXml (const Patch&);
 Patch patchFromXml (const juce::XmlElement&);
+inline constexpr int patchFormat = 3; // 3: VCA tops out at unity, Switch and Mix, folded blocks
 
 } // namespace toil

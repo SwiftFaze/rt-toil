@@ -111,17 +111,6 @@ juce::String knobText (Knob knob, float v)
             return b > 0.0f ? juce::String ("Faster") : b < 0.0f ? juce::String ("Slower") : juce::String ("Even");
         }
         case Knob::RollPitch:    return semitones (rollSemitones (v)) + " each";
-        case Knob::LaserZap:     return juce::String (laserStages (v)) + " stages";
-        case Knob::LaserPitch:   return hertz (laserHz (v));
-        case Knob::LaserSweep:   return juce::String (laserSweepOctaves (v), 1) + " oct";
-        case Knob::LaserTime:    return duration (laserSeconds (v));
-        case Knob::MouthVowel:
-        {
-            const auto i = juce::jlimit (0, 4, juce::roundToInt (v * 4.0f));
-            return vowelNames[(size_t) i];
-        }
-        case Knob::MouthTalk:    return talkNames[(size_t) mouthTalk (v)];
-        case Knob::MouthSize:    return "x " + juce::String (mouthShift (v), 2);
         case Knob::SieveKeep:    return juce::String (sievePartials (v)) + " partials";
         case Knob::SieveHold:    return v < 0.02f ? juce::String ("Off") : duration (sieveHoldSeconds (v));
         case Knob::DiveDepth:    return semitones (std::round (diveSemitones (v)));
@@ -136,16 +125,20 @@ juce::String knobText (Knob knob, float v)
         case Knob::RewindSpin:   return "x " + juce::String (rewindSpin (v), 1);
         case Knob::SpiralShift:  return (spiralHz (v) > 0.0f ? "+" : "") + hertz (spiralHz (v));
         case Knob::SpiralDelay:  return duration (spiralSeconds (v));
-        case Knob::RingNote:     return juce::MidiMessage::getMidiNoteName ((int) ringNote (v), true, true, 3);
-        case Knob::RingJump:     return juce::String::fromUTF8 ("\xc2\xb1") + juce::String (juce::roundToInt (ringJump (v))) + " st";
-        case Knob::RingRate:     return ringNames[(size_t) ringRate (v)];
-        case Knob::RingGlide:    return v < 0.02f ? juce::String ("Off") : duration (ringGlideSeconds (v));
+        case Knob::BoostGain:    return "+" + juce::String (boostDb (v), 1) + " dB";
+        case Knob::SwitchRate:   return switchNames[(size_t) switchRate (v)];
+        case Knob::SwitchFade:   return duration (switchFadeSeconds (v));
+        case Knob::MixBalance:
+        {
+            const auto second = juce::roundToInt (v * 100.0f);
+            return juce::String (100 - second) + " / " + juce::String (second);
+        }
         case Knob::FbTone: case Knob::SpiralSpread:
-        case Knob::RollChance: case Knob::RollFade: case Knob::RollWet: case Knob::LaserFeedback: case Knob::LaserWet:
-        case Knob::MouthResonance: case Knob::MouthWet: case Knob::SieveFlicker: case Knob::SieveNoise: case Knob::SieveWet:
-        case Knob::DiveSense: case Knob::DiveWet: case Knob::SplitChaos: case Knob::SplitHollow: case Knob::SplitWet:
-        case Knob::CodeRotate: case Knob::CodeGate: case Knob::CodeFilter: case Knob::RewindChance: case Knob::RewindBrake:
-        case Knob::RewindWet: case Knob::SpiralFeedback: case Knob::SpiralWet: case Knob::RingShape: case Knob::RingWet:
+        case Knob::RollChance: case Knob::RollFade: case Knob::RollWet: case Knob::SieveFlicker: case Knob::SieveNoise:
+        case Knob::SieveWet: case Knob::DiveSense: case Knob::DiveWet: case Knob::SplitChaos: case Knob::SplitHollow:
+        case Knob::SplitWet: case Knob::CodeRotate: case Knob::CodeGate: case Knob::CodeFilter: case Knob::RewindChance:
+        case Knob::RewindBrake: case Knob::RewindWet: case Knob::SpiralFeedback: case Knob::SpiralWet:
+        case Knob::OttAmount: case Knob::SwitchChance:
         case Knob::CutStutter: case Knob::CutSilence: case Knob::BendDamage: case Knob::SpecFreeze:
         case Knob::SpecSmear: case Knob::MetalFm: case Knob::MetalWet: case Knob::DistCharacter: case Knob::DistPunch:
         case Knob::DistWet: case Knob::DelayFeedback: case Knob::DelaySpread: case Knob::DelayDiffusion:
@@ -204,7 +197,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add (std::make_unique<Float> (key (id::mix), "Mix", unit, 1.0f, asPercent),
                 std::make_unique<Bool> (key (id::random), "Random", false),
-                std::make_unique<Float> (key (id::range), "Range", unit, 1.0f, asPercent),
                 std::make_unique<juce::AudioParameterChoice> (key (id::morph), "Morph", morphNames, 0));
 
     juce::NormalisableRange<float> seconds { 0.0f, 10.0f };
@@ -212,8 +204,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (std::make_unique<Float> (key (id::morphTime), "Morph time", seconds, 1.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return duration (v); })),
                 std::make_unique<Float> (key (id::keepHits), "Keep hits", unit, 0.0f, asPercent),
-                std::make_unique<Float> (key (id::ott), "OTT", unit, 0.4f, asPercent),
-                std::make_unique<Bool> (key (id::ottOn), "OTT On", true),
                 std::make_unique<Float> (key (id::output), "Output", juce::NormalisableRange<float> { -24.0f, 12.0f }, 0.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })));
 
@@ -327,19 +317,21 @@ std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
 {
     auto xml = std::make_unique<juce::XmlElement> ("Patch");
     xml->setAttribute ("number", patch.number);
-    xml->setAttribute ("format", 2);
+    xml->setAttribute ("format", patchFormat);
     for (int i = 0; i < patch.count; ++i)
     {
         const auto& m = patch.module (i);
         auto* e = xml->createNewChildElement ("Module");
         e->setAttribute ("type", infoOf (m.type).id);
         e->setAttribute ("on", m.on);
-        if (m.folded)
-            e->setAttribute ("folded", true);
         if (m.input != previousBlock)
             e->setAttribute ("input", (int) m.input);
+        if (hasSecondInput (m.type) && m.second != dryInput)
+            e->setAttribute ("second", (int) m.second);
         if (m.type == Block::Feedback && m.from != chainEnd)
             e->setAttribute ("from", (int) m.from);
+        if (m.folded)
+            e->setAttribute ("folded", true);
         for (int s = 0; s < switchCount (m.type); ++s)
             e->setAttribute ("switch" + juce::String (s), m.switches[(size_t) s]);
         for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
@@ -430,23 +422,34 @@ Patch patchFromXml (const juce::XmlElement& original)
         }
     }
 
+    // Every module takes its saved place first, even one of a kind that's gone, so the
+    // cables read right. Those are taken out afterwards, and the cables with them.
+    const auto format = xml.getIntAttribute ("format", 1);
+    std::array<bool, maxModules> gone {};
     patch.count = 0;
     for (const auto* e : xml.getChildWithTagNameIterator ("Module"))
     {
+        if (patch.count >= maxModules)
+            break;
         const auto typeId = e->getStringAttribute ("type");
         int type = -1;
         for (int t = 0; t < numBlockTypes; ++t)
             if (typeId == blockInfo[(size_t) t].id)
                 type = t;
-        if (type < 0 || patch.count >= maxModules)
+        const auto at = patch.count++;
+        auto& m = patch.module (at);
+        gone[(size_t) at] = type < 0;
+        m = Module (type < 0 ? Block::Vca : (Block) type);
+        if (type < 0)
             continue;
-        auto& m = patch.module (patch.count++);
-        m = Module ((Block) type);
         m.on = e->getBoolAttribute ("on", true);
         m.folded = e->getBoolAttribute ("folded", false);
-        const auto at = patch.count - 1;
-        const auto input = e->getIntAttribute ("input", previousBlock);
-        m.input = input == dryInput || (input >= 2 && blockOf ((Route) input) < at) ? (Route) input : previousBlock;
+        const auto route = [at] (int r, Route fallback)
+        {
+            return r == dryInput || (r >= 2 && blockOf ((Route) r) < at) ? (Route) r : r == previousBlock ? previousBlock : fallback;
+        };
+        m.input = route (e->getIntAttribute ("input", previousBlock), previousBlock);
+        m.second = route (e->getIntAttribute ("second", dryInput), dryInput);
         const auto from = e->getIntAttribute ("from", chainEnd);
         m.from = from >= 2 && from < 2 + maxModules ? (Route) from : chainEnd;
         for (int s = 0; s < switchCount (m.type); ++s)
@@ -459,11 +462,17 @@ Patch patchFromXml (const juce::XmlElement& original)
                     m.mover[(size_t) k] = moverAttribute (*knob, patch.sourceCount);
                     m.amount[(size_t) k] = m.mover[(size_t) k] == Mover::None ? 0.0f : unitAttribute (*knob, "amount", 0.0f);
                 }
+        // VCA used to reach unity at 0.8 and go past it. It keeps its level, up to unity.
+        if (format < 3 && m.type == Block::Vca)
+            m.value[(size_t) Knob::VcaVolume] = std::min (1.0f, m.value[(size_t) Knob::VcaVolume] / 0.8f);
     }
-    // A return may name a block that turned out not to load.
+    // A return may name a block past the end.
     for (int i = 0; i < patch.count; ++i)
         if (blockOf (patch.module (i).from) >= patch.count)
             patch.module (i).from = chainEnd;
+    for (int i = patch.count - 1; i >= 0; --i)
+        if (gone[(size_t) i])
+            removeModule (patch, i);
     return patch;
 }
 
