@@ -7,16 +7,18 @@ namespace
 {
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
 constexpr int buttonSize = 28; // every button in the head and the deck
-constexpr int headHeight = 56, stripHeight = 104;
+constexpr int headHeight = 56, stripHeight = 116;
 constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
 constexpr int scrollBar = 6;
 constexpr int trayTop = blocksTop + rackHeight + scrollBar + 2;   // the cable tray, under the rack
-constexpr int modTop = trayTop + Duct::height, modHeight = 116;
+constexpr int modTop = trayTop + Duct::height, modHeight = 120;
 constexpr int globalsTop = modTop + modHeight + gap, globalsHeight = 100;
 constexpr int deckHeight = 72;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
+constexpr int trunkWidth = 20; // the modulation cables' way up, left of the rack
+constexpr int rackLeft = contentLeft + trunkWidth, rackWidth = contentWidth - trunkWidth;
 constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
 
 // Nothing global floats: every control outside a block or a source sits in a frame named
@@ -268,6 +270,7 @@ Panel::Panel (Processor& p)
     };
     duct.onFollow = [this] (int envelope, int block) { processor.setEnvelopeInput (envelope, block < 0 ? dryInput : fromBlock (block)); };
     duct.onMenu = [this] (int envelope) { showFollowMenu (envelope); };
+    duct.onDepth = [this] (int slot, Knob knob, Mover mover, float amount) { processor.setMover (slot, knob, mover, amount); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
     mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
@@ -496,7 +499,7 @@ void Panel::paint (juce::Graphics& g)
     // An empty page says what goes there and how to get it, beside the + that adds it.
     const auto emptyNote = [&] (const juce::String& title, const juce::String& body)
     {
-        auto area = juce::Rectangle<int> (contentLeft + AddTile::width + 28, panesTop + BlockPane::barHeight + 6, 420, 120);
+        auto area = juce::Rectangle<int> (rackLeft + AddTile::width + 28, panesTop + BlockPane::barHeight + 6, 420, 120);
         g.setColour (p.text);
         g.setFont (labelFont());
         g.drawText (title, area.removeFromTop (20), juce::Justification::centredLeft);
@@ -554,61 +557,87 @@ void Panel::layOutBlocks()
 
 }
 
-// The cable tray: each source's cable from its tile, along its lane, up into a socket on
-// the foot of every block it moves; and each envelope following a block, from that
-// block's foot back down to the envelope's IN socket. Only blocks in view get a riser.
+// The modulation cables. Each source's lane: in the tray under the rack (lane 0 lowest),
+// up the trunk at the rack's left (lane 0 leftmost), and along the band over the blocks
+// (lane 0 at the top), so the lanes nest at every corner. A cable leaves the band down the
+// gap left of its knob's column (the gap between blocks for the first column) and turns
+// in to a plug beside the knob. Only blocks in view get one.
 void Panel::updateDuct (const Patch& patch, int hovered)
 {
     const auto& p = paletteOf (*this);
-    const juce::Rectangle<int> tray (contentLeft, trayTop, contentWidth, Duct::height);
-    const auto footY = (float) (blocksTop + rackHeight - 1);
-    const auto viewLeft = rack.getX(), viewRight = rack.getX() + rack.getMaximumVisibleWidth();
-    const auto onScreen = [&] (const BlockPane& pane) { return pane.getX() + rack.getX() - rack.getViewPositionX(); };
-    const auto laneY = [&] (int source) { return (float) tray.getY() + 4.0f + 2.0f * (float) source; };
+    const juce::Rectangle<int> trunk (contentLeft, blocksTop, trunkWidth, trayTop - blocksTop);
+    const auto tilesRight = addSourceTile.getRight();
+    const juce::Rectangle<int> tray (contentLeft, trayTop, juce::jmax (trunkWidth, tilesRight - contentLeft), Duct::height);
+    const auto viewLeft = (float) rack.getX(), viewRight = (float) (rack.getX() + rack.getMaximumVisibleWidth());
+    const auto inView = [&] (float x) { return x >= viewLeft && x <= viewRight; };
+    const auto paneOrigin = [&] (const BlockPane& pane)
+    {
+        return juce::Point<float> ((float) (rack.getX() - rack.getViewPositionX() + pane.getX()), (float) (rack.getY() + pane.getY()));
+    };
+    const auto trunkX = [&] (int i) { return (float) trunk.getX() + 3.0f + 2.0f * (float) i; };
+    const auto bandY = [&] (int i) { return (float) blocksTop + 2.0f + 2.0f * (float) i; };
+    // Lane 0 lowest, all of them clear of the MODULATION title on the frame's rule.
+    const auto trayY = [&] (int i) { return (float) tray.getY() + 3.0f + 1.75f * (float) (maxSources - 1 - i); };
 
     std::vector<Duct::Run> runs;
+    std::vector<Duct::Plug> plugs;
     std::vector<Duct::Socket> sockets;
     for (int i = 0; i < patch.sourceCount && i < (int) tiles.size(); ++i)
     {
         const auto& tile = *tiles[(size_t) i];
-        const auto y = laneY (i);
         const juce::Point<float> out ((float) tile.getRight() - 12.0f, (float) tile.getY() - 3.0f);
 
-        // Up from the tile, along the lane, and up into each block it moves.
         Duct::Run run;
         run.colour = p.cyan;
         run.lit = i == hovered;
-        auto low = out.x, high = out.x;
-        auto any = false;
+        auto farthest = -1.0f;
         for (const auto& pane : panes)
+        {
+            const auto origin = paneOrigin (*pane);
             for (const auto& socket : pane->sockets (patch))
             {
                 if (socket.mover != moverOf (i))
                     continue;
-                any = true;
-                const auto x = (float) (onScreen (*pane) + socket.x);
-                const auto clamped = juce::jlimit ((float) viewLeft, (float) viewRight, x);
-                low = juce::jmin (low, clamped);
-                high = juce::jmax (high, clamped);
-                if (x < (float) viewLeft || x > (float) viewRight)
-                    continue; // scrolled away: the lane runs to the edge
-                run.path.startNewSubPath (x, y);
-                run.path.lineTo (x, footY);
-                run.ends.push_back ({ x, footY });
+                const auto centre = origin + socket.centre.toFloat();
+                float dropX = 0.0f;
+                if (socket.column < 0)
+                    dropX = centre.x; // folded: straight down into the strip
+                else if (socket.column == 0)
+                    dropX = origin.x - 18.0f + 2.0f * (float) (i % 4); // the gap between blocks, clear of the jacks
+                else
+                    dropX = origin.x + (float) (BlockPane::edge + socket.column * BlockPane::cellWidth) - 4.0f - 2.0f * (float) (i % 6);
+                const auto plugX = socket.column < 0 ? centre.x : centre.x - (float) socket.radius - 10.0f;
+                farthest = juce::jmax (farthest, juce::jlimit (viewLeft, viewRight, dropX));
+                if (! inView (dropX) || ! inView (plugX))
+                    continue; // scrolled away: the lane runs on to the edge
+                run.path.startNewSubPath (dropX, bandY (i));
+                run.path.lineTo (dropX, centre.y);
+                run.path.lineTo (plugX, centre.y);
+                Duct::Plug plug;
+                plug.slot = pane->slot();
+                plug.knob = socket.knob;
+                plug.mover = socket.mover;
+                plug.amount = socket.amount;
+                plug.box = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ plugX, centre.y });
+                plug.name = sourceName (patch, i);
+                plugs.push_back (plug);
             }
-        if (any)
+        }
+        if (farthest >= 0.0f)
         {
-            run.path.startNewSubPath (out.x, out.y);
-            run.path.lineTo (out.x, y);
-            run.path.startNewSubPath (low, y);
-            run.path.lineTo (high, y);
+            // Tile, tray, trunk, band.
+            run.path.startNewSubPath (out);
+            run.path.lineTo (out.x, trayY (i));
+            run.path.lineTo (trunkX (i), trayY (i));
+            run.path.lineTo (trunkX (i), bandY (i));
+            run.path.lineTo (farthest, bandY (i));
             run.ends.push_back (out);
             runs.push_back (std::move (run));
         }
 
         if (patch.source (i).kind != SourceKind::Envelope)
             continue;
-        // An envelope's IN, and the cable from the block it follows.
+        // An envelope's IN, and the cable from the OUT jack of the block it follows.
         const juce::Point<float> in ((float) tile.getX() + 30.0f, (float) tile.getY() - 3.0f);
         Duct::Socket socket;
         socket.source = i;
@@ -627,26 +656,25 @@ void Panel::updateDuct (const Patch& patch, int hovered)
                     Duct::Run from;
                     from.colour = colour;
                     from.lit = i == hovered;
-                    const auto x = juce::jlimit ((float) viewLeft, (float) viewRight, (float) (onScreen (*pane) + pane->getWidth() - 6));
-                    const auto lane = y + 1.0f;
-                    if (x > (float) viewLeft && x < (float) viewRight)
-                    {
-                        from.path.startNewSubPath (x, footY);
-                        from.ends.push_back ({ x, footY });
-                    }
+                    const auto jack = juce::Point<float> (paneOrigin (*pane).x + (float) pane->getWidth() + (float) CableBand::jackSize * 0.5f + 2.0f,
+                                                          (float) (blocksTop + CableBand::jackY - CableBand::jackSize / 2));
+                    const auto x = juce::jlimit (viewLeft, viewRight, jack.x);
+                    const auto lane = 1.0f; // beside the source's own cable
+                    if (inView (jack.x))
+                        from.path.startNewSubPath (jack);
                     else
-                    {
-                        from.path.startNewSubPath (x, lane);
-                    }
-                    from.path.lineTo (x, lane);
-                    from.path.lineTo (in.x, lane);
+                        from.path.startNewSubPath (x, bandY (i) + lane);
+                    from.path.lineTo (x, bandY (i) + lane);
+                    from.path.lineTo (trunkX (i) + lane, bandY (i) + lane);
+                    from.path.lineTo (trunkX (i) + lane, trayY (i) + lane);
+                    from.path.lineTo (in.x, trayY (i) + lane);
                     from.path.lineTo (in.x, in.y - 4.0f);
                     runs.push_back (std::move (from));
                 }
         }
         sockets.push_back (socket);
     }
-    duct.set (tray, std::move (runs), std::move (sockets));
+    duct.set (trunk, tray, std::move (runs), std::move (plugs), std::move (sockets));
 }
 
 void Panel::showFollowMenu (int envelope)
@@ -772,7 +800,7 @@ void Panel::resized()
     load.setBounds (input);
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
-    rack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
+    rack.setBounds (rackLeft, blocksTop, rackWidth, rackHeight + scrollBar + 2);
     layOutBlocks();
     layOutSources();
 

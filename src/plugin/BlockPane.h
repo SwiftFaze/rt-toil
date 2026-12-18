@@ -30,7 +30,7 @@ class BlockPane : public juce::Component
 public:
     // The grid every block follows: a cell for each knob, one more shared by all its
     // switches, at most three rows, and as few columns as that allows.
-    static constexpr int barHeight = 24, cellWidth = 100, cellHeight = 76, footHeight = 24, edge = 8;
+    static constexpr int barHeight = 24, cellWidth = 100, cellHeight = 64, footHeight = 24, edge = 8;
     static constexpr int height = barHeight + 3 * cellHeight + edge + footHeight;
     static constexpr int foldedWidth = 28, iconSize = 20;
 
@@ -42,9 +42,16 @@ public:
     void refresh (const Patch&, const Movers::Sources& movers);
     void setLit (Mover m) { lit = m; } // rings the knobs moved by the tile under the mouse
 
-    // Where the cable tray plugs into the foot, one socket per moved knob: under the
-    // knob's column, nudged by its row so knobs in one column don't share a socket.
-    struct Socket { Mover mover; int x; };
+    // Each moved knob, for the modulation cables: where it is in the pane, and its column.
+    // Folded, every one is at the top of the strip, with column -1.
+    struct Socket
+    {
+        Mover mover;
+        Knob knob;
+        float amount;
+        juce::Point<int> centre;
+        int radius, column;
+    };
     std::vector<Socket> sockets (const Patch&) const;
     int slot() const { return index; }
     Block type() const { return kind; }
@@ -114,7 +121,8 @@ class CableBand : public juce::Component,
                   public juce::TooltipClient
 {
 public:
-    static constexpr int height = 20;   // the band above the blocks where branches run
+    // The band above the blocks: the modulation lanes along the top, then the branches.
+    static constexpr int height = 36, modLanes = 18;
     static constexpr int lead = 28;     // the dry input's place before the first block
     static constexpr int gap = 32;      // between blocks: an OUT jack, a link, an IN jack
     static constexpr int jackSize = 10;

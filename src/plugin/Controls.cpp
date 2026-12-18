@@ -403,7 +403,9 @@ void MoverChip::showMenu()
         menu.addItem (newLfo, "New LFO", room);
         menu.addItem (newEnvelope, "New envelope", room);
     }
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
+    // At the mouse: on block knobs the chip isn't shown, the cable is.
+    const auto options = isShowing() ? juce::PopupMenu::Options().withTargetComponent (this) : juce::PopupMenu::Options().withMousePosition();
+    menu.showMenuAsync (options, [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
     {
         if (safe == nullptr || picked == 0)
             return;

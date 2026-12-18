@@ -230,7 +230,7 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         cell.chip->setTitle (juce::String (knob.name) + " movement");
         cell.chip->onChange = [this, k] (Mover mover, float amount) { processor.setMover (index, (Knob) k, mover, amount); };
         cell.chip->onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
-        addAndMakeVisible (*cell.chip);
+        addChildComponent (*cell.chip); // the cable shows what moves it; the chip only holds the menu
         dial.chip = cell.chip.get();
         cells.push_back (std::move (cell));
     }
@@ -267,11 +267,14 @@ std::vector<BlockPane::Socket> BlockPane::sockets (const Patch& patch) const
             continue;
         if (folded)
         {
-            out.push_back ({ m.mover[k], getWidth() / 2 });
+            out.push_back ({ m.mover[k], cell.knob, m.amount[k], { getWidth() / 2, barHeight + 14 }, 4, -1 });
             continue;
         }
-        const auto row = juce::jlimit (0, 2, (cell.dial->getY() - barHeight) / cellHeight);
-        out.push_back ({ m.mover[k], cell.dial->getBounds().getCentreX() + (row - 1) * 8 });
+        // As the dial draws it: the label along the bottom, the knob centred above.
+        auto knobArea = cell.dial->getBounds().withTrimmedBottom (16);
+        const auto radius = juce::jmin (knobArea.getWidth(), knobArea.getHeight()) / 2 - 6;
+        const auto column = (cell.dial->getX() - edge) / cellWidth;
+        out.push_back ({ m.mover[k], cell.knob, m.amount[k], knobArea.getCentre(), radius, column });
     }
     return out;
 }
@@ -331,7 +334,6 @@ void BlockPane::showFolded()
     for (auto& cell : cells)
     {
         cell.dial->setVisible (! folded);
-        cell.chip->setVisible (! folded);
     }
     for (auto& button : switches)
         button->setVisible (! folded);
@@ -394,9 +396,7 @@ void BlockPane::resized()
     };
     for (size_t i = 0; i < cells.size(); ++i)
     {
-        auto cell = cellAt ((int) i).reduced (2, 2);
-        cells[i].chip->setBounds (cell.removeFromBottom (14));
-        cells[i].dial->setBounds (cell);
+        cells[i].dial->setBounds (cellAt ((int) i).reduced (2, 2));
     }
 
     // The switches share the cell after the knobs: full width, stacked from the top of it.
@@ -407,7 +407,7 @@ void BlockPane::resized()
         const auto switchHeight = juce::jmin (22, (cellHeight - 4 - switchGap * (count - 1)) / count);
         const auto cell = cellAt ((int) cells.size()).reduced (4, 0);
         const auto stack = count * (switchHeight + switchGap) - switchGap;
-        auto y = cell.getY() + (cellHeight - 14 - stack) / 2; // level with the dials, clear of the chip row
+        auto y = cell.getY() + (cellHeight - 16 - stack) / 2; // level with the knobs, above the label row
         y = juce::jmax (cell.getY() + 2, y);
         for (auto& button : switches)
         {
@@ -545,7 +545,7 @@ void CableBand::rebuild()
     int branches = 0;
     const auto arc = [&] (juce::Point<float> a, juce::Point<float> b)
     {
-        const auto top = 3.0f + (float) (branches++ % 3) * 3.0f;
+        const auto top = (float) modLanes + 3.0f + (float) (branches++ % 3) * 3.0f;
         const auto dir = b.x >= a.x ? 1.0f : -1.0f;
         juce::Path path;
         path.startNewSubPath (a);
@@ -661,8 +661,8 @@ void CableBand::paint (juce::Graphics& g)
     g.setFont (labelFont().withHeight (9.0f));
     g.setColour (p.dim);
     const auto dry = centre ({ Kind::Dry, -1 }), mix = centre ({ Kind::Mix, -1 });
-    g.drawText ("IN", juce::Rectangle<float> (dry.x - 14.0f, 2.0f, 28.0f, 12.0f), juce::Justification::centred);
-    g.drawText ("OUT", juce::Rectangle<float> (mix.x - 14.0f, 2.0f, 28.0f, 12.0f), juce::Justification::centred);
+    g.drawText ("IN", juce::Rectangle<float> (dry.x - 14.0f, (float) height - 13.0f, 28.0f, 12.0f), juce::Justification::centred);
+    g.drawText ("OUT", juce::Rectangle<float> (mix.x - 14.0f, (float) height - 13.0f, 28.0f, 12.0f), juce::Justification::centred);
 
     // The jacks: outlined in the colour of what they carry, filled under the mouse, cyan
     // where a cable in the hand would land, and on the block being moved.
