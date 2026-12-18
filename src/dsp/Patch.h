@@ -457,6 +457,23 @@ inline void fixRoutesAfterMoving (Patch& patch, int from, int to)
     }
 }
 
+// Moves the block at from to to, the others shuffling along, with every cable kept on the
+// same blocks. The chain page also uses it to show the cables a drag will leave.
+inline void moveModule (Patch& patch, int from, int to)
+{
+    if (from == to || from < 0 || to < 0 || from >= patch.count || to >= patch.count)
+        return;
+    const auto moving = patch.module (from);
+    if (from < to)
+        for (int i = from; i < to; ++i)
+            patch.module (i) = patch.module (i + 1);
+    else
+        for (int i = from; i > to; --i)
+            patch.module (i) = patch.module (i - 1);
+    patch.module (to) = moving;
+    fixRoutesAfterMoving (patch, from, to);
+}
+
 inline void fixRoutesAfterRemoving (Patch& patch, int slot)
 {
     for (int i = 0; i < patch.count; ++i)
