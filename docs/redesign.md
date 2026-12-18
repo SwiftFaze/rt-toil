@@ -1,6 +1,6 @@
 # RT-TOIL redesign brief (2026-12-18)
 
-Status: **confirmed by Rob 2026-12-18.** No code yet.
+Status: **confirmed by Rob 2026-12-18.** Being built on `feat/redesign` in six chunks.
 
 ## 1. Job and audience
 
@@ -75,9 +75,8 @@ top rule. What a control acts on is the frame it's in.
 - **INPUT** (head, right): Live/Sample, play sample, Capture, Load.
 - **RANDOM**: REROLL and the chain lock (Range is gone, see §10).
 - **MORPH**: the five modes and Time. TIME can't be read as global any more.
-- **OUTPUT**: Transients (was Keep hits), OTT (on/off + amount), Mix, Output. OTT leaves
-  the rack: it's a master stage, always last, and now it looks like one. This settles the
-  TODO item "OTT isn't in the block list but is always on screen".
+- **OUTPUT**: Transients (was Keep hits), Mix, Output. OTT becomes a block (§10.6), which
+  settles the TODO item "OTT isn't in the block list but is always on screen".
 - **MODULATION**: the source strip and the editor for the selected source.
 
 ## 6. Blocks
@@ -214,6 +213,12 @@ What this gives today's blocks (knobs + switch cell):
 4. **Renames in §9**, all approved.
 5. **Laser and Ring:** still open, but that's a TODO decision, separate from this brief.
    Ring → Ring Mod applies if Ring stays.
+6. **OTT is a normal block** (third round, 2026-12-18): add it anywhere, any number, move,
+   bypass and patch it, and Random may include it. Its knob is Amount (one column). The
+   host parameters "OTT" and "OTT On" are removed, so drawn automation on them stops
+   working. Old saves with OTT on load with an OTT block appended (when the chain has
+   room). OUTPUT becomes Transients, Mix, Output. Built in chunk 5 with REROLL, as one
+   save-format upgrade.
 
 ## 11. Out of scope
 
