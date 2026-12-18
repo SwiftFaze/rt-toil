@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 
 namespace toil
 {
@@ -23,12 +24,13 @@ inline Frame operator* (Frame a, float g) { return { a.l * g, a.r * g }; }
 inline Frame mixFrames (Frame a, Frame b, float t) { return a + (b - a) * t; }
 
 // The kinds of module. A chain can hold any of them, the same one more than once.
+// Saves name kinds by their id, never by number, so this list can change.
 enum class Block
 {
     Cuts, Databend, Grains, Spectral, Metal, Vca, Distortion, Delay, Slow,
-    Feedback, Roll, Laser, Mouth, Sieve, Dive, Split, Code, Rewind, Spiral, Ring
+    Feedback, Roll, Sieve, Dive, Split, Code, Rewind, Spiral, Ott, Boost, Switch, Mix
 };
-inline constexpr int numBlockTypes = 20;
+inline constexpr int numBlockTypes = 21;
 inline constexpr int maxModules = 8;
 inline constexpr int maxSwitches = 3;
 
@@ -46,17 +48,18 @@ enum class Knob
     SlowSpeed, SlowLength, SlowRamp, SlowWet,
     FbAmount, FbTime, FbTone, FbDrive,
     RollChance, RollRepeats, RollCurve, RollPitch, RollFade, RollWet,
-    LaserZap, LaserPitch, LaserSweep, LaserTime, LaserFeedback, LaserWet,
-    MouthVowel, MouthTalk, MouthSize, MouthResonance, MouthWet,
     SieveKeep, SieveFlicker, SieveNoise, SieveHold, SieveWet,
     DiveDepth, DiveTime, DiveCurve, DiveSense, DiveWet,
     SplitRate, SplitChaos, SplitHaas, SplitHollow, SplitWet,
     CodeSteps, CodeHits, CodeRotate, CodeSize, CodeGate, CodeFilter,
     RewindChance, RewindLength, RewindSpin, RewindBrake, RewindWet,
     SpiralShift, SpiralFeedback, SpiralDelay, SpiralSpread, SpiralWet,
-    RingNote, RingJump, RingRate, RingGlide, RingShape, RingWet
+    OttAmount,
+    BoostGain,
+    SwitchRate, SwitchChance, SwitchFade,
+    MixBalance
 };
-inline constexpr int numKnobs = 101;
+inline constexpr int numKnobs = 90;
 
 struct BlockInfo
 {
@@ -78,18 +81,32 @@ inline constexpr std::array<BlockInfo, numBlockTypes> blockInfo {{
     { "slow",       "Slow",       39, 4, { "Stretch", nullptr, nullptr } },
     { "feedback",   "Feedback",   43, 4, { "Sync", nullptr, nullptr } },
     { "roll",       "Roll",       47, 6, { "Reverse", nullptr, nullptr } },
-    { "laser",      "Laser",      53, 6, {} },
-    { "mouth",      "Mouth",      59, 5, { "Glide", nullptr, nullptr } },
-    { "sieve",      "Sieve",      64, 5, {} },
-    { "dive",       "Dive",       69, 5, { "On beat", nullptr, nullptr } },
-    { "split",      "Split",      74, 5, {} },
-    { "code",       "Code",       79, 6, { "Invert", nullptr, nullptr } },
-    { "rewind",     "Rewind",     85, 5, {} },
-    { "spiral",     "Spiral",     90, 5, {} },
-    { "ring",       "Ring",       95, 6, {} },
+    { "sieve",      "Sieve",      53, 5, {} },
+    { "dive",       "Dive",       58, 5, { "On beat", nullptr, nullptr } },
+    { "split",      "Split",      63, 5, {} },
+    { "code",       "Code",       68, 6, { "Invert", nullptr, nullptr } },
+    { "rewind",     "Rewind",     74, 5, {} },
+    { "spiral",     "Spiral",     79, 5, {} },
+    { "ott",        "OTT",        84, 1, {} },
+    { "boost",      "Boost",      85, 1, {} },
+    { "switch",     "Switch",     86, 3, { "On hits", nullptr, nullptr } },
+    { "mix",        "Mix",        89, 1, {} },
 }};
 
+// Each kind's knobs follow straight on from the kind before's, and the last ends the list.
+constexpr bool knobsLineUp()
+{
+    for (size_t i = 1; i < blockInfo.size(); ++i)
+        if (blockInfo[i].firstKnob != blockInfo[i - 1].firstKnob + blockInfo[i - 1].knobCount)
+            return false;
+    return blockInfo[0].firstKnob == 0 && blockInfo.back().firstKnob + blockInfo.back().knobCount == numKnobs;
+}
+static_assert (knobsLineUp(), "a block's knobs don't line up with the Knob list");
+
 inline const BlockInfo& infoOf (Block b) { return blockInfo[(size_t) b]; }
+
+// Switch and Mix take a second sound as well as the usual one.
+inline constexpr bool hasSecondInput (Block b) { return b == Block::Switch || b == Block::Mix; }
 
 inline int switchCount (Block b)
 {
@@ -128,7 +145,7 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "metal_material", "Material",  0.5f,  false },
     { "metal_fm",       "FM",        0.1f,  false },
     { "metal_wet",      "Dry/Wet",   1.0f,  false },
-    { "vca_volume",     "Volume",    0.8f,  false },
+    { "vca_volume",     "Volume",    1.0f,  false },
     { "dist_mode",      "Mode",      0.0f,  false },
     { "dist_drive",     "Drive",     0.4f,  false },
     { "dist_character", "Character", 0.5f,  false },
@@ -159,17 +176,6 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "roll_pitch",     "Pitch",     0.5f,  true  },
     { "roll_fade",      "Fade",      0.2f,  false },
     { "roll_wet",       "Dry/Wet",   1.0f,  false },
-    { "laser_zap",      "Zap",       0.5f,  false },
-    { "laser_pitch",    "Pitch",     0.5f,  false },
-    { "laser_sweep",    "Sweep",     0.5f,  false },
-    { "laser_time",     "Time",      0.3f,  false },
-    { "laser_feedback", "Feedback",  0.2f,  false },
-    { "laser_wet",      "Dry/Wet",   1.0f,  false },
-    { "mouth_vowel",    "Vowel",     0.0f,  false },
-    { "mouth_talk",     "Talk",      0.5f,  false },
-    { "mouth_size",     "Size",      0.5f,  true  },
-    { "mouth_res",      "Resonance", 0.5f,  false },
-    { "mouth_wet",      "Dry/Wet",   1.0f,  false },
     { "sieve_keep",     "Keep",      0.3f,  false },
     { "sieve_flicker",  "Flicker",   0.3f,  false },
     { "sieve_noise",    "Noise",     0.0f,  false },
@@ -201,12 +207,12 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "spiral_delay",   "Delay",     0.3f,  false },
     { "spiral_spread",  "Spread",    0.0f,  false },
     { "spiral_wet",     "Dry/Wet",   0.6f,  false },
-    { "ring_note",      "Note",      0.5f,  false },
-    { "ring_jump",      "Jump",      0.4f,  false },
-    { "ring_rate",      "Rate",      0.5f,  false },
-    { "ring_glide",     "Glide",     0.1f,  false },
-    { "ring_shape",     "Shape",     0.0f,  false },
-    { "ring_wet",       "Dry/Wet",   0.8f,  false },
+    { "ott_amount",     "Amount",    0.4f,  false },
+    { "boost_gain",     "Boost",     0.25f, false },
+    { "switch_rate",    "Rate",      0.5f,  false },
+    { "switch_chance",  "Chance",    0.5f,  false },
+    { "switch_fade",    "Fade",      0.15f, false },
+    { "mix_balance",    "Balance",   0.5f,  true  },
 }};
 
 using KnobValues = std::array<float, numKnobs>;
@@ -291,7 +297,8 @@ struct Source
 // Patch cables. Each block takes its sound from the block before it, from the dry
 // input, or from any earlier block, so chains can split into branches. Blocks whose
 // output nothing takes are mixed together at the end. A Feedback block also has a
-// return: the end of the chain, or any block, even a later one.
+// return: the end of the chain, or any block, even a later one. Switch and Mix take a
+// second sound by the same rules, the dry input unless patched.
 
 using Route = uint8_t;
 inline constexpr Route previousBlock = 0; // the block before, or the dry input for the first
@@ -307,7 +314,9 @@ struct Module
     Block type = Block::Cuts;
     bool on = true;
     Route input = previousBlock; // where its sound comes from
+    Route second = dryInput;     // Switch and Mix only: where their other sound comes from
     Route from = chainEnd;       // Feedback only: what it sends back
+    bool folded = false;         // shown minimised. Not part of the sound
     KnobValues value {};
     std::array<Mover, numKnobs> mover {};
     KnobValues amount {};
@@ -329,7 +338,7 @@ struct Module
 inline bool sameModule (const Module& a, const Module& b)
 {
     if (a.type != b.type || a.on != b.on || a.switches != b.switches || a.input != b.input
-        || (a.type == Block::Feedback && a.from != b.from))
+        || (a.type == Block::Feedback && a.from != b.from) || (hasSecondInput (a.type) && a.second != b.second))
         return false;
     for (int k = a.firstKnob(); k < a.firstKnob() + a.knobCount(); ++k)
         if (a.value[(size_t) k] != b.value[(size_t) k] || a.mover[(size_t) k] != b.mover[(size_t) k]
@@ -447,11 +456,12 @@ inline void fixRoutesAfterMoving (Patch& patch, int from, int to)
     for (int i = 0; i < patch.count; ++i)
     {
         auto& m = patch.module (i);
-        if (blockOf (m.input) >= 0)
-        {
-            const auto b = moved (blockOf (m.input));
-            m.input = b < i ? fromBlock (b) : previousBlock;
-        }
+        for (auto* in : { &m.input, &m.second })
+            if (blockOf (*in) >= 0)
+            {
+                const auto b = moved (blockOf (*in));
+                *in = b < i ? fromBlock (b) : previousBlock;
+            }
         if (blockOf (m.from) >= 0)
             m.from = fromBlock (moved (blockOf (m.from)));
     }
@@ -479,10 +489,57 @@ inline void fixRoutesAfterRemoving (Patch& patch, int slot)
     for (int i = 0; i < patch.count; ++i)
     {
         auto& m = patch.module (i);
-        m.input = routeAfterRemoving (m.input, slot);
-        if (blockOf (m.input) >= i)
-            m.input = previousBlock;
+        for (auto* in : { &m.input, &m.second })
+        {
+            *in = routeAfterRemoving (*in, slot);
+            if (blockOf (*in) >= i)
+                *in = previousBlock;
+        }
         m.from = routeAfterRemoving (m.from, slot);
+    }
+}
+
+// Takes the block at slot out. Later blocks move up one, and cables that went to it go
+// back to the usual ones.
+inline void removeModule (Patch& patch, int slot)
+{
+    if (slot < 0 || slot >= patch.count)
+        return;
+    for (int i = slot; i + 1 < patch.count; ++i)
+        patch.module (i) = patch.module (i + 1);
+    --patch.count;
+    fixRoutesAfterRemoving (patch, slot);
+}
+
+// Puts a block's knobs, switches and movers back as they are on a new one. Where it sits,
+// its cables and whether it's on stay as they are.
+inline void resetModule (Patch& patch, int slot)
+{
+    if (slot < 0 || slot >= patch.count)
+        return;
+    auto& m = patch.module (slot);
+    Module fresh (m.type);
+    fresh.on = m.on;
+    fresh.input = m.input;
+    fresh.second = m.second;
+    fresh.from = m.from;
+    fresh.folded = m.folded;
+    m = fresh;
+}
+
+// Puts the blocks in a new order: order[i] is the slot whose block goes to place i. Every
+// cable stays on the same blocks; an input that would now come from a later block goes
+// back to the usual one.
+inline void reorderModules (Patch& patch, const std::array<int, maxModules>& order)
+{
+    for (int i = 0; i < patch.count; ++i)
+    {
+        // Where the block wanted at i is now, after the moves made so far.
+        int at = order[(size_t) i];
+        for (int j = 0; j < i; ++j)
+            if (order[(size_t) j] > order[(size_t) i])
+                ++at;
+        moveModule (patch, at, i);
     }
 }
 

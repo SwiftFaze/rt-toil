@@ -6,6 +6,7 @@
 
 #include "plugin/Editor.h"
 
+#include <algorithm>
 #include <iostream>
 #include <thread>
 
@@ -212,7 +213,14 @@ void checkHosted (const juce::File& pluginFile, const juce::AudioBuffer<float>& 
     check (largestDifference (render (*plugin, dry).audio, dry) == 0.0f, "Mix at zero is bit-for-bit dry through the host");
     parameter (*plugin, "Mix")->setValue (1.0f);
     render (*plugin, dry);
-    check (largestDifference (render (*plugin, dry).audio, dry) > 0.1f, "Mix at full is not");
+    // A new instance has no blocks, so a note rolls some first.
+    auto first = true;
+    const auto rolled = render (*plugin, dry, [&first] (double, juce::MidiBuffer& midi)
+    {
+        if (std::exchange (first, false))
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 1.0f), 0);
+    });
+    check (largestDifference (rolled.audio, dry) > 0.1f, "after a note rolls a sound, Mix at full is not dry");
 
     parameter (*plugin, "Keep hits")->setValue (0.83f);
     render (*plugin, dry);
@@ -241,11 +249,9 @@ Patch withSources()
 void checkEmptyStart (Processor& processor, const juce::AudioBuffer<float>& dry)
 {
     const auto start = processor.shownPatch();
-    processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.0f);
     const auto out = render (processor, dry).audio;
     check (start.count == 0 && start.sourceCount == 0 && largestDifference (out, dry) < 1.0e-5f,
            "a new instance starts with no blocks and no LFOs, and passes the sound through");
-    processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.4f);
     processor.roll();
     check (processor.shownPatch().count >= 2, "Random builds a chain from nothing");
     processor.reset();
@@ -467,20 +473,94 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     Processor older (scratch);
     older.setStateInformation (oldProject.getData(), (int) oldProject.getSize());
     runMessages (50);
-    check (older.shownPatch().count == 5 && older.locks().module[0] && older.locks().source[4] && ! older.locks().module[4]
-           && older.movement (Global::Mix).mover == moverOf (1),
-           "a project from before the chain keeps its locks and what moves Mix");
+    check (older.shownPatch().count == 6 && older.locks().module[0] && older.locks().source[4] && ! older.locks().module[4]
+           && older.movement (Global::Mix).mover == moverOf (1) && older.shownPatch().module (5).type == Block::Ott,
+           "a project from before the chain keeps its locks and what moves Mix, and gets OTT as a block");
+
+    // A project from before OTT was a block: OTT on at 60 % and moved by LFO 2, a Laser in
+    // the middle of a patched chain, and a VCA past unity.
+    juce::XmlElement withOtt ("RtToilProject");
+    withOtt.addChildElement (juce::parseXML (R"(<RtToil><PARAM id="ott" value="0.6"/><PARAM id="ott_on" value="1"/></RtToil>)").release());
+    withOtt.addChildElement (juce::parseXML (R"(<Patch number="9" format="2">
+        <Module type="cuts" on="1"/><Module type="laser" on="1"/><Module type="delay" on="1" input="2"/>
+        <Module type="vca" on="1" input="4"><Knob id="vca_volume" value="0.4"/></Module>
+        <Module type="feedback" on="1" from="4"/>
+        <Source kind="lfo"/><Source kind="lfo"/></Patch>)").release());
+    auto* ottMoved = withOtt.createNewChildElement ("Movement");
+    ottMoved->setAttribute ("of", "ott");
+    ottMoved->setAttribute ("mover", 2);
+    ottMoved->setAttribute ("amount", 0.3);
+    juce::MemoryBlock ottProject;
+    juce::AudioProcessor::copyXmlToBinary (withOtt, ottProject);
+    Processor ottEra (scratch);
+    ottEra.setStateInformation (ottProject.getData(), (int) ottProject.getSize());
+    runMessages (50);
+    const auto migrated = ottEra.shownPatch();
+    const auto& ottBlock = migrated.module (migrated.count - 1);
+    check (migrated.count == 5 && migrated.module (1).type == Block::Delay && migrated.module (1).input == fromBlock (0)
+           && migrated.module (2).type == Block::Vca && migrated.module (2).input == fromBlock (1)
+           && migrated.module (3).from == fromBlock (1),
+           "a removed block is left out of an old project, and every other cable stays on the same blocks");
+    check (std::abs (migrated.module (2).value[(size_t) Knob::VcaVolume] - 0.5f) < 1.0e-5f,
+           "an old VCA keeps its level now that full is unity");
+    check (ottBlock.type == Block::Ott && std::abs (ottBlock.value[(size_t) Knob::OttAmount] - 0.6f) < 1.0e-5f
+           && ottBlock.mover[(size_t) Knob::OttAmount] == moverOf (1) && std::abs (ottBlock.amount[(size_t) Knob::OttAmount] - 0.3f) < 1.0e-5f,
+           "OTT from an old project comes back as a block at the end, set and moved as it was");
+
+    // Folding is saved with the project.
+    auto folded = withSources();
+    folded.count = 2;
+    folded.module (0) = Module (Block::Cuts);
+    folded.module (1) = Module (Block::Mix);
+    folded.module (1).folded = true;
+    folded.module (1).second = fromBlock (0);
+    processor.recall (folded);
+    juce::MemoryBlock foldedState;
+    processor.getStateInformation (foldedState);
+    Processor reloaded (scratch);
+    reloaded.setStateInformation (foldedState.getData(), (int) foldedState.getSize());
+    runMessages (50);
+    check (reloaded.shownPatch().count == 2 && reloaded.shownPatch().module (1).folded && reloaded.shownPatch().module (1).second == fromBlock (0),
+           "a folded block, and a Mix block's second cable, come back with the project");
 }
 
 void checkSwitchesAndReset (Processor& processor)
 {
-    auto& parameters = processor.parameters();
-    parameters.getParameter (id::ott)->setValueNotifyingHost (0.6f);
-    setSwitch (processor, id::ottOn, false);
-    const auto amount = parameters.getRawParameterValue (id::ott)->load();
-    setSwitch (processor, id::ottOn, true);
-    check (std::abs (amount - 0.6f) < 1.0e-5f && parameters.getRawParameterValue (id::ott)->load() == amount,
-           "switching OTT off and on leaves its Amount where it was");
+    processor.recall (withSources());
+    processor.roll();
+    while (processor.shownPatch().count < 3)
+        processor.roll();
+    processor.setInput (2, fromBlock (0));
+    const auto chain = processor.shownPatch();
+    processor.reroll();
+    const auto rerolled = processor.shownPatch();
+    auto cablesKept = sameShape (rerolled, chain);
+    for (int i = 0; cablesKept && i < chain.count; ++i)
+        cablesKept = rerolled.module (i).input == chain.module (i).input;
+    check (cablesKept && ! sameSound (rerolled, chain), "Reroll gives the same blocks new settings, cables and all");
+
+    processor.reorder();
+    const auto reordered = processor.shownPatch();
+    std::vector<int> kindsBefore, kindsAfter;
+    for (int i = 0; i < chain.count; ++i)
+    {
+        kindsBefore.push_back ((int) rerolled.module (i).type);
+        kindsAfter.push_back ((int) reordered.module (i).type);
+    }
+    auto changedOrder = false;
+    for (int i = 0; i < chain.count; ++i)
+        changedOrder = changedOrder || ! sameModule (reordered.module (i), rerolled.module (i));
+    std::sort (kindsBefore.begin(), kindsBefore.end());
+    std::sort (kindsAfter.begin(), kindsAfter.end());
+    processor.goBack();
+    check (kindsBefore == kindsAfter && changedOrder && sameSound (processor.shownPatch(), rerolled),
+           "Reorder shuffles the same blocks, and Back puts them back");
+
+    processor.setKnob (0, (Knob) processor.shownPatch().module (0).firstKnob(), 0.987f);
+    processor.resetModule (0);
+    const auto reset0 = processor.shownPatch().module (0);
+    check (reset0.value[(size_t) reset0.firstKnob()] == knobInfo[(size_t) reset0.firstKnob()].initial,
+           "a block's reset puts its knobs back as on a new one");
 
     processor.roll();
     const auto before = processor.shownPatch();
@@ -504,7 +584,6 @@ void checkSamplesAndTakes (Processor& processor, const juce::File& scratch)
     Patch off;
     off.module (0).on = false;
     processor.recall (off);
-    processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.0f);
     processor.loadSample (toneFile, true);
     for (int i = 0; i < 100 && processor.sample() == nullptr; ++i)
         runMessages (20);
@@ -615,7 +694,6 @@ void writeDemo (const juce::File& scratch, const juce::AudioBuffer<float>& loop,
     for (int pos = 0; pos < input.getNumSamples(); pos += loop.getNumSamples())
         for (int ch = 0; ch < 2; ++ch)
             input.copyFrom (ch, pos, loop, ch, 0, juce::jmin (loop.getNumSamples(), input.getNumSamples() - pos));
-    processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.7f);
     processor.parameters().getParameter (id::morphTime)->setValueNotifyingHost (0.35f);
     double next = 0.0;
     int count = 0;
@@ -690,23 +768,25 @@ int main (int argc, char* argv[])
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-chain.png"));
 
-        // The newer blocks, patched: Mouth runs beside the chain from the dry input, and
-        // Feedback sends Laser back.
+        // The newer blocks, patched: Switch flips between Roll and the dry sound, Mix
+        // blends Code with Roll, and Feedback sends Switch back.
         auto patched = withSources();
         patched.count = 0;
-        for (const auto type : { Block::Roll, Block::Feedback, Block::Laser, Block::Mouth, Block::Code })
+        for (const auto type : { Block::Roll, Block::Feedback, Block::Switch, Block::Code, Block::Mix })
             patched.module (patched.count++) = Module (type);
         patched.module (1).from = fromBlock (2);
         patched.module (3).input = dryInput;
-        patched.module (2).mover[(size_t) Knob::LaserPitch] = moverOf (1);
-        patched.module (2).amount[(size_t) Knob::LaserPitch] = 0.6f;
+        patched.module (4).second = fromBlock (0);
+        patched.module (2).mover[(size_t) Knob::SwitchChance] = moverOf (1);
+        patched.module (2).amount[(size_t) Knob::SwitchChance] = 0.6f;
         processor.recall (patched);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-cables.png"));
         auto rest = withSources();
         rest.count = 0;
-        for (const auto type : { Block::Sieve, Block::Dive, Block::Split, Block::Rewind, Block::Spiral, Block::Ring })
+        for (const auto type : { Block::Sieve, Block::Dive, Block::Split, Block::Rewind, Block::Spiral, Block::Boost, Block::Ott })
             rest.module (rest.count++) = Module (type);
+        rest.module (1).folded = true; // one folded down, to show what that looks like
         processor.recall (rest);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-new.png"));
@@ -739,7 +819,6 @@ int main (int argc, char* argv[])
         processor.loadSample (output.getChildFile ("00 Dry.wav"), true);
         runMessages (400);
         processor.roll();
-        processor.parameters().getParameter (id::ott)->setValueNotifyingHost (0.7f);
         processor.toggleRecording();
         render (processor, dry, {}, false);
         processor.toggleRecording();

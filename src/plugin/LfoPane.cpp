@@ -5,11 +5,6 @@
 namespace toil
 {
 
-namespace
-{
-constexpr int listLines = 4;
-}
-
 LfoPane::Bar::Bar (LfoPane& p) : pane (p)
 {
     setTitle ((p.isEnvelope() ? juce::String ("Envelope ") : juce::String ("LFO ")) + juce::String (p.index + 1) + " on or off");
@@ -44,6 +39,37 @@ void LfoPane::Bar::mouseUp (const juce::MouseEvent& e)
         pane.changeEnvelope ([] (Envelope& env) { env.on = ! env.on; });
     else
         pane.changeLfo ([] (Lfo& l) { l.on = ! l.on; });
+}
+
+//==============================================================================
+
+LfoPane::Moves::Moves (LfoPane& p) : pane (p)
+{
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void LfoPane::Moves::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.setColour (isMouseOver() ? p.lineStrong : p.line);
+    g.drawRect (getLocalBounds());
+    g.setColour (isMouseOver() ? p.text : p.dim);
+    g.setFont (labelFont());
+    g.drawText (juce::String::fromUTF8 ("\xe2\x86\x92") + juce::String ((int) pane.targets.size()), getLocalBounds(),
+                juce::Justification::centred);
+}
+
+void LfoPane::Moves::mouseUp (const juce::MouseEvent& e)
+{
+    if (! contains (e.getPosition()) || pane.targets.empty())
+        return;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader ("MOVES");
+    for (const auto& target : pane.targets)
+        menu.addItem (juce::PopupMenu::Item (target.name).setEnabled (false)
+                          .setColour (target.block >= 0 ? paletteOf (*this).block[(size_t) target.block] : paletteOf (*this).text));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
 }
 
 //==============================================================================
@@ -157,7 +183,7 @@ void LfoPane::View::mouseUp (const juce::MouseEvent&)
 //==============================================================================
 
 LfoPane::LfoPane (Processor& p, int i, SourceKind k)
-    : processor (p), index (i), kind (k), bar (*this),
+    : processor (p), index (i), kind (k), bar (*this), moves (*this),
       remove (Icon::Cross, k == SourceKind::Envelope ? "Remove this envelope. What it moves stays where it is set."
                                                      : "Remove this LFO. What it moves stays where it is set."),
       view (*this),
@@ -165,6 +191,7 @@ LfoPane::LfoPane (Processor& p, int i, SourceKind k)
       lock (Icon::Unlocked, "Lock this, so Random leaves it alone")
 {
     addAndMakeVisible (bar);
+    addChildComponent (moves);
     remove.onClick = [this] { processor.removeSource (index); };
     addAndMakeVisible (remove);
     addAndMakeVisible (view);
@@ -293,7 +320,7 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
                 now.push_back ({ moduleName (patch, slot) + " " + knobInfo[(size_t) k].name, (int) m.type });
     }
     const std::pair<Global, const char*> globals[] { { Global::Mix, "Mix" }, { Global::MorphTime, "Morph time" },
-                                                     { Global::KeepHits, "Keep hits" }, { Global::Ott, "OTT" }, { Global::Range, "Range" } };
+                                                     { Global::KeepHits, "Keep hits" } };
     for (const auto& [which, label] : globals)
         if (processor.movement (which).mover == mover())
             now.push_back ({ label, -1 });
@@ -309,6 +336,9 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
     if (now != targets || wasOn != isOn())
     {
         targets = std::move (now);
+        moves.setVisible (! targets.empty());
+        moves.setTooltip ("Moves " + juce::String ((int) targets.size()) + (targets.size() == 1 ? " thing" : " things") + ". Click to see which.");
+        moves.repaint();
         bar.repaint();
         repaint();
     }
@@ -350,34 +380,6 @@ void LfoPane::paint (juce::Graphics& g)
     g.setColour (p.line);
     g.fillRect (0, getHeight() - footHeight, getWidth(), 1);
     g.drawRect (getLocalBounds());
-
-    // What it moves, one per line.
-    auto list = juce::Rectangle<int> (0, barHeight + 2 * cellHeight, getWidth(), cellHeight).reduced (10, 4);
-    g.setFont (labelFont());
-    g.setColour (p.dim);
-    g.drawText (targets.empty() ? juce::String ("MOVES NOTHING YET") : "MOVES", list.removeFromTop (16), juce::Justification::centredLeft);
-    if (targets.empty())
-    {
-        g.setFont (font (Face::Text, 13.0f));
-        g.drawFittedText ("Choose it from the + under any knob.", list.removeFromTop (36), juce::Justification::topLeft, 2, 1.0f);
-    }
-    const auto shown = (int) targets.size() > listLines ? listLines - 1 : (int) targets.size();
-    for (int i = 0; i < shown; ++i)
-    {
-        const auto& target = targets[(size_t) i];
-        auto line = list.removeFromTop (17);
-        const auto swatch = line.removeFromLeft (12).withSizeKeepingCentre (6, 6);
-        g.setColour (target.block >= 0 ? p.block[(size_t) target.block] : p.text);
-        g.fillRect (swatch);
-        g.setColour (isOn() ? p.text : p.dim);
-        g.drawFittedText (target.name.toUpperCase(), line, juce::Justification::centredLeft, 1, 0.8f);
-    }
-    if (shown < (int) targets.size())
-    {
-        g.setColour (p.dim);
-        g.drawText ("+ " + juce::String ((int) targets.size() - shown) + " MORE", list.removeFromTop (17).withTrimmedLeft (12),
-                    juce::Justification::centredLeft);
-    }
 }
 
 void LfoPane::resized()
@@ -386,16 +388,22 @@ void LfoPane::resized()
     remove.setBounds (top.removeFromRight (barHeight - 1).reduced (6));
     bar.setBounds (top);
     if (sync != nullptr)
-        sync->setBounds (getWidth() - 58 - (barHeight - 1), 4, 52, barHeight - 8);
+    {
+        sync->setBounds (getWidth() - 50 - (barHeight - 1), 4, 46, barHeight - 8);
+        top.setRight (sync->getX() - 2);
+    }
+    moves.setBounds (top.removeFromRight (34).reduced (3, 4).translated (-2, 0));
     auto foot = getLocalBounds().removeFromBottom (footHeight).reduced (8, 6);
     dice.setBounds (foot.removeFromLeft (28));
     lock.setBounds (foot.removeFromRight (28));
 
-    view.setBounds (juce::Rectangle<int> (0, barHeight, getWidth(), cellHeight).reduced (8, 8));
+    // The shape gets the room the knobs don't need.
+    const auto knobsTop = getHeight() - footHeight - cellHeight;
+    view.setBounds (juce::Rectangle<int> (0, barHeight, getWidth(), knobsTop - barHeight).reduced (8, 8));
     const auto third = getWidth() / 3;
     for (size_t d = 0; d < dials.size(); ++d)
     {
-        auto cell = juce::Rectangle<int> ((int) d * third, barHeight + cellHeight, third, cellHeight).reduced (1, 4);
+        auto cell = juce::Rectangle<int> ((int) d * third, knobsTop, third, cellHeight).reduced (1, 4);
         chips[d]->setBounds (cell.removeFromBottom (17).reduced (2, 0));
         dials[d]->setBounds (cell);
     }

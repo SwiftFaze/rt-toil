@@ -63,7 +63,7 @@ inline float metalRingSeconds (float ring) { return expLerp (0.03f, 5.0f, ring);
 inline float metalFmDepth (float fm) { return fm < 0.02f ? 0.0f : fm * fm; }
 
 //== VCA
-inline float vcaGain (float volume) { return volume < 0.005f ? 0.0f : (volume / 0.8f) * (volume / 0.8f); } // 0.8 is unity
+inline float vcaGain (float volume) { return volume < 0.005f ? 0.0f : volume * volume; } // full is unity, never more
 
 //== Distortion
 enum class DistMode { HardClip, Soft, Fold, Jfet, Bright, Ease, Crush, Acid, Sines, Stairs, Ripple };
@@ -95,20 +95,6 @@ inline int rollRepeats (float repeats) { return 2 + (int) std::round (repeats * 
 inline float rollCurve (float curve) { return std::pow (2.0f, -bipolar (curve) * 1.6f); } // exponent on time: below 1 speeds up
 inline float rollSemitones (float pitch) { return std::round (bipolar (pitch) * 12.0f); } // per repeat, up to an octave
 inline constexpr std::array<double, 4> rollBeats { 0.5, 1.0, 2.0, 4.0 };
-
-//== Laser
-inline int laserStages (float zap) { return (int) std::round (zap * 64.0f); }
-inline float laserHz (float pitch) { return expLerp (60.0f, 9000.0f, pitch); }
-inline float laserSweepOctaves (float sweep) { return sweep * 6.0f; }
-inline float laserSeconds (float time) { return expLerp (0.01f, 1.5f, time); }
-
-//== Mouth
-inline constexpr std::array<const char*, 5> vowelNames { "A", "E", "I", "O", "U" };
-inline constexpr std::array<double, 5> talkBeats { 0.0, 1.0, 0.5, 0.25, 0.125 }; // 0 holds the vowel
-inline int mouthTalk (float talk) { return std::clamp ((int) (talk * 5.0f), 0, 4); }
-inline constexpr std::array<const char*, 5> talkNames { "Still", "1/4", "1/8", "1/16", "1/32" };
-inline float mouthShift (float size) { return std::pow (2.0f, bipolar (size) * 0.8f); }
-inline float mouthQ (float resonance) { return expLerp (2.0f, 30.0f, resonance); }
 
 //== Sieve
 inline int sievePartials (float keep) { return 1 + (int) std::round (keep * keep * 79.0f); }
@@ -145,13 +131,15 @@ inline float spiralHz (float shift)
 }
 inline float spiralSeconds (float delay) { return expLerp (0.001f, 0.6f, delay); }
 
-//== Ring
-inline float ringNote (float note) { return 24.0f + std::round (note * 72.0f); } // MIDI
-inline float ringJump (float jump) { return jump < 0.03f ? 0.0f : snapSemitones (jump * 24.0f); }
-inline constexpr std::array<double, 6> ringBeats { 0.0, 2.0, 1.0, 0.5, 0.25, 0.125 }; // 0 never jumps
-inline constexpr std::array<const char*, 6> ringNames { "Still", "1/2", "1/4", "1/8", "1/16", "1/32" };
-inline int ringRate (float rate) { return std::clamp ((int) (rate * 6.0f), 0, 5); }
-inline float ringGlideSeconds (float glide) { return glide < 0.02f ? 0.0f : expLerp (0.002f, 0.5f, glide); }
+//== Boost
+inline float boostDb (float boost) { return 24.0f * boost; }
+inline float boostGain (float boost) { return std::pow (10.0f, boostDb (boost) / 20.0f); }
+
+//== Switch
+inline constexpr std::array<double, 6> switchBeats { 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625 };
+inline constexpr std::array<const char*, 6> switchNames { "1/2", "1/4", "1/8", "1/16", "1/32", "1/64" };
+inline int switchRate (float rate) { return std::clamp ((int) (rate * 6.0f), 0, 5); }
+inline float switchFadeSeconds (float fade) { return expLerp (0.0005f, 0.06f, fade); }
 
 //== LFOs
 inline float lfoHz (float rate) { return expLerp (0.05f, 30.0f, rate); }

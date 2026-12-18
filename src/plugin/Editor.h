@@ -30,15 +30,6 @@ private:
     float offset = 0.0f, speed = 0.0f;
 };
 
-// OTT's title bar, which is also its switch.
-class OttSwitch : public juce::Button
-{
-public:
-    OttSwitch();
-    bool on = false;
-    void paintButton (juce::Graphics&, bool over, bool down) override;
-};
-
 // Everything on screen, at a fixed size. The editor scales it.
 class Panel : public juce::Component,
               public juce::FileDragAndDropTarget,
@@ -109,11 +100,11 @@ private:
     AddTile addTile;
     CableBand cables;
     AddSourceTile addSourceTile;
-    OttSwitch ottSwitch;
     BlockPane* lifted = nullptr;
 
-    GlobalDial range, morphTime, keepHits, mix, output, ott;
-    MoverChip mixChip, morphTimeChip, keepHitsChip, ottChip, rangeChip;
+    OutlineButton reroll, reorder; // beside Random's job: the same blocks, rolled again or shuffled
+    GlobalDial morphTime, keepHits, mix, output;
+    MoverChip mixChip, morphTimeChip, keepHitsChip;
     Segments morph;
 
     OutlineButton record;
