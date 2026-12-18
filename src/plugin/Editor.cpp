@@ -7,14 +7,14 @@ namespace
 {
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
 constexpr int buttonSize = 28; // every button in the head and the deck
-constexpr int headHeight = 56, stripHeight = 124;
+constexpr int headHeight = 56, stripHeight = 116;
 constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
 constexpr int scrollBar = 6;
-constexpr int trayTop = blocksTop + rackHeight + scrollBar + 2;   // the cable tray, under the rack
-constexpr int modTop = trayTop + Duct::height, modHeight = 120;
-constexpr int globalsTop = modTop + modHeight + gap, globalsHeight = 100;
+constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 120;
+constexpr int trayTop = modTop + modHeight; // the cable tray, under the MODULATION strip
+constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 100;
 constexpr int deckHeight = 72;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
 constexpr int rackLeft = contentLeft, rackWidth = contentWidth;
@@ -33,10 +33,13 @@ Frames frames()
     constexpr int inputWidth = 8 + 152 + 6 + buttonSize + 6 + 100 + 6 + 76 + 8;
     f.input = { contentLeft + contentWidth - inputWidth, 14, inputWidth, headHeight - 16 };
     f.modulation = { contentLeft, modTop, contentWidth, modHeight };
-    f.random = { contentLeft, globalsTop, 8 + 2 * cellWidth + 6 + 6 + buttonSize + 8, globalsHeight };
-    f.morph = { f.random.getRight() + 12, globalsTop, 8 + 380 + 12 + cellWidth + 8, globalsHeight };
+    // The three along the bottom: the same edges as the rest, the same gap between them,
+    // MORPH taking what RANDOM and OUTPUT leave.
+    constexpr int randomWidth = 8 + 2 * cellWidth + 6 + 6 + buttonSize + 8;
     constexpr int outputWidth = 8 + 3 * cellWidth + 2 * cellGap + 8;
+    f.random = { contentLeft, globalsTop, randomWidth, globalsHeight };
     f.output = { contentLeft + contentWidth - outputWidth, globalsTop, outputWidth, globalsHeight };
+    f.morph = { f.random.getRight() + gap, globalsTop, f.output.getX() - gap - f.random.getRight() - gap, globalsHeight };
     return f;
 }
 
@@ -556,24 +559,68 @@ void Panel::layOutBlocks()
 
 }
 
-// The modulation cables come up from below, so they never meet the audio cables. Each
-// source has a lane in the tray under the rack (lane 0 highest, so no tile's riser crosses
-// another lane). Its cable leaves the tile into its lane, rises in the gap left of each
-// block it moves (the right half of the gap; the left half is for envelope inputs, which
-// drop from the OUT jack there), turns in along the space above its knob's row, and comes
-// down beside the knob into a plug. It crosses no knob, label or title. Only blocks in view
-// get one; scrolled away, the lane runs to the edge.
+// The modulation cables take the same way as the audio ones. Each source has a lane: out
+// of the bottom of its tile into the tray under the MODULATION strip, left to the margin
+// beside the RANDOM bar, up it, and right along the top of the band over the blocks,
+// above the audio cables. It comes down in the gap left of each block it moves (between
+// that gap's OUT and IN jacks), turns in above its knob's row and drops into a plug beside
+// the knob. Lanes nest at every corner: lane 0 is innermost. Where a cable has to pass
+// an audio cable, or another source's lane, it breaks and the other runs over it.
 void Panel::updateDuct (const Patch& patch, int hovered)
 {
     const auto& p = paletteOf (*this);
-    const juce::Rectangle<int> tray (contentLeft, trayTop, contentWidth, Duct::height);
+    const juce::Rectangle<int> tray (obiWidth, trayTop, contentLeft + contentWidth - obiWidth, Duct::height);
     const auto viewLeft = (float) rack.getX(), viewRight = (float) (rack.getX() + rack.getMaximumVisibleWidth());
     const auto inView = [&] (float x) { return x >= viewLeft && x <= viewRight; };
     const auto paneOrigin = [&] (const BlockPane& pane)
     {
         return juce::Point<float> ((float) (rack.getX() - rack.getViewPositionX() + pane.getX()), (float) (rack.getY() + pane.getY()));
     };
-    const auto laneY = [&] (int i) { return (float) tray.getY() + 4.0f + 3.0f * (float) i; };
+    const auto outer = [] (int i) { return (float) (maxSources - 1 - i); };
+    const auto trayY = [&] (int i) { return (float) trayTop + 3.0f + 2.0f * (float) i; };                // lane 0 top
+    const auto trunkX = [&] (int i) { return (float) obiWidth + 2.0f + 1.5f * outer (i); };             // lane 0 right
+    const auto bandY = [&] (int i) { return (float) blocksTop + 2.0f + 2.0f * outer (i); };             // lane 0 lowest
+    const auto audioAt = [&] (float x)
+    {
+        auto ys = cables.crossings (x - (float) rack.getX() + (float) rack.getViewPositionX());
+        for (auto& y : ys)
+            y += (float) blocksTop;
+        return ys;
+    };
+
+    // Where each source comes down, block by block: deeper rows further left in the gap,
+    // so no cable's turn-in crosses another's way down.
+    struct Target { const BlockPane* pane; std::vector<BlockPane::Socket> sockets; float deepest = 0.0f; float x = 0.0f; };
+    std::vector<std::vector<Target>> targets ((size_t) patch.sourceCount);
+    for (const auto& pane : panes)
+    {
+        std::vector<std::pair<int, Target>> entering;
+        for (const auto& socket : pane->sockets (patch))
+        {
+            const auto i = sourceOf (socket.mover);
+            if (i < 0 || i >= patch.sourceCount)
+                continue;
+            auto it = std::find_if (entering.begin(), entering.end(), [i] (const auto& e) { return e.first == i; });
+            if (it == entering.end())
+            {
+                entering.push_back ({ i, Target { pane.get(), {}, 0.0f, 0.0f } });
+                it = entering.end() - 1;
+            }
+            it->second.sockets.push_back (socket);
+            it->second.deepest = juce::jmax (it->second.deepest, (float) socket.rowTop);
+        }
+        std::sort (entering.begin(), entering.end(), [] (const auto& a, const auto& b) { return a.second.deepest > b.second.deepest; });
+        const auto gutterLeft = paneOrigin (*pane).x - (float) CableBand::gap;
+        for (size_t k = 0; k < entering.size(); ++k)
+        {
+            entering[k].second.x = gutterLeft + 13.5f + 1.5f * (float) (k % 5);
+            targets[(size_t) entering[k].first].push_back (entering[k].second);
+        }
+    }
+    std::vector<float> farthest ((size_t) patch.sourceCount, -1.0f);
+    for (int i = 0; i < patch.sourceCount; ++i)
+        for (const auto& t : targets[(size_t) i])
+            farthest[(size_t) i] = juce::jmax (farthest[(size_t) i], juce::jlimit (viewLeft, viewRight, t.x));
 
     std::vector<Duct::Run> runs;
     std::vector<Duct::Plug> plugs;
@@ -581,44 +628,41 @@ void Panel::updateDuct (const Patch& patch, int hovered)
     for (int i = 0; i < patch.sourceCount && i < (int) tiles.size(); ++i)
     {
         const auto& tile = *tiles[(size_t) i];
-        const juce::Point<float> out ((float) tile.getRight() - 12.0f, (float) tile.getY() - 3.0f);
-        const auto lane = laneY (i);
+        const auto tileBottom = (float) tile.getBottom() + 3.0f;
+        const auto lane = bandY (i);
 
         Duct::Run run;
         run.colour = p.cyan;
         run.lit = i == hovered;
-        auto farthest = out.x;
-        auto any = false;
-        for (const auto& pane : panes)
+        for (const auto& t : targets[(size_t) i])
         {
-            const auto origin = paneOrigin (*pane);
-            auto shared = 0; // cables of this source already into this block, to keep them apart
-            for (const auto& socket : pane->sockets (patch))
+            const auto origin = paneOrigin (*t.pane);
+            if (! inView (t.x))
+                continue; // scrolled away: the lane runs to the edge
+            // Down from the band to the deepest row, breaking under every audio cable and
+            // every lower lane that runs past.
+            const auto bottom = origin.y + t.deepest + 1.0f;
+            run.path.startNewSubPath (t.x, lane);
+            run.path.lineTo (t.x, bottom);
+            for (const auto y : audioAt (t.x))
+                if (y > lane && y < bottom)
+                    run.gaps.push_back ({ t.x, y });
+            for (int j = 0; j < patch.sourceCount; ++j)
+                if (j != i && bandY (j) > lane && farthest[(size_t) j] >= t.x)
+                    run.gaps.push_back ({ t.x, bandY (j) });
+            auto shared = 0;
+            for (const auto& socket : t.sockets)
             {
-                if (socket.mover != moverOf (i))
-                    continue;
-                any = true;
                 const auto centre = origin + socket.centre.toFloat();
-                const auto riseX = socket.column < 0 ? centre.x
-                                                     : origin.x - (float) CableBand::gap + 16.0f + 2.0f * (float) (i % 7);
-                farthest = juce::jmax (farthest, juce::jlimit (viewLeft, viewRight, riseX));
-                if (! inView (riseX) || ! inView (centre.x))
-                    continue;
                 const auto plugX = socket.column < 0 ? centre.x : centre.x - (float) socket.radius - 10.0f;
-                run.path.startNewSubPath (riseX, lane);
-                if (socket.column < 0)
-                {
-                    run.path.lineTo (riseX, centre.y); // folded: up into the strip
-                }
-                else
-                {
-                    const auto alongY = origin.y + (float) socket.rowTop + 1.0f + 2.0f * (float) (shared++ % 3);
-                    run.path.lineTo (riseX, alongY);
-                    run.path.lineTo (plugX, alongY);
-                    run.path.lineTo (plugX, centre.y);
-                }
+                if (! inView (plugX))
+                    continue;
+                const auto alongY = origin.y + (float) socket.rowTop + 1.0f + 2.0f * (float) (shared++ % 3);
+                run.path.startNewSubPath (t.x, alongY);
+                run.path.lineTo (plugX, alongY);
+                run.path.lineTo (plugX, centre.y);
                 Duct::Plug plug;
-                plug.slot = pane->slot();
+                plug.slot = t.pane->slot();
                 plug.knob = socket.knob;
                 plug.mover = socket.mover;
                 plug.amount = socket.amount;
@@ -627,19 +671,24 @@ void Panel::updateDuct (const Patch& patch, int hovered)
                 plugs.push_back (plug);
             }
         }
-        if (any)
+        if (! targets[(size_t) i].empty())
         {
+            // Tile, down to the tray, left, up the margin, along the band.
+            const juce::Point<float> out ((float) tile.getRight() - 12.0f, tileBottom);
             run.path.startNewSubPath (out);
-            run.path.lineTo (out.x, lane);
-            run.path.lineTo (farthest, lane);
+            run.path.lineTo (out.x, trayY (i));
+            run.path.lineTo (trunkX (i), trayY (i));
+            run.path.lineTo (trunkX (i), lane);
+            run.path.lineTo (farthest[(size_t) i], lane);
             run.ends.push_back (out);
             runs.push_back (std::move (run));
         }
 
         if (patch.source (i).kind != SourceKind::Envelope)
             continue;
-        // An envelope's IN, and the cable dropping from the OUT jack of the block it follows.
-        const juce::Point<float> in ((float) tile.getX() + 30.0f, (float) tile.getY() - 3.0f);
+        // An envelope's IN, and the cable the same way back from the block it follows: up
+        // from its OUT jack to the band, left, down the margin, along the tray to the tile.
+        const juce::Point<float> in ((float) tile.getX() + 12.0f, tileBottom);
         Duct::Socket socket;
         socket.source = i;
         socket.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (in);
@@ -658,13 +707,19 @@ void Panel::updateDuct (const Patch& patch, int hovered)
                     from.colour = colour;
                     from.lit = i == hovered;
                     const auto jackX = paneOrigin (*pane).x + (float) pane->getWidth() + (float) CableBand::jackSize * 0.5f + 2.0f;
-                    const auto jackBottom = (float) (blocksTop + CableBand::jackY + CableBand::jackSize / 2);
+                    const auto jackTop = (float) (blocksTop + CableBand::jackY - CableBand::jackSize / 2);
                     const auto x = juce::jlimit (viewLeft, viewRight, jackX);
-                    const auto y = lane + 1.5f; // beside the source's own lane
-                    from.path.startNewSubPath (x, inView (jackX) ? jackBottom : y);
+                    const auto y = lane + 1.0f, left = trunkX (i) - 1.0f, low = trayY (i) + 1.0f;
+                    from.path.startNewSubPath (x, inView (jackX) ? jackTop : y);
                     from.path.lineTo (x, y);
-                    from.path.lineTo (in.x, y);
-                    from.path.lineTo (in.x, in.y - 4.0f);
+                    from.path.lineTo (left, y);
+                    from.path.lineTo (left, low);
+                    from.path.lineTo (in.x, low);
+                    from.path.lineTo (in.x, in.y + 4.0f);
+                    if (inView (jackX))
+                        for (const auto ay : audioAt (x))
+                            if (ay > y && ay < jackTop)
+                                from.gaps.push_back ({ x, ay });
                     runs.push_back (std::move (from));
                 }
         }
@@ -815,9 +870,9 @@ void Panel::resized()
     reorder.setBounds (random.removeFromLeft (cellWidth));
     random.removeFromLeft (6);
     chainLock.setBounds (random.removeFromLeft (buttonSize));
-    morph.setBounds (morphArea.removeFromLeft (380).withY (knobMiddle - buttonSize / 2).withHeight (buttonSize));
-    morphArea.removeFromLeft (12);
-    moved (morphTime.dial, &morphTimeChip, morphArea.removeFromLeft (cellWidth));
+    moved (morphTime.dial, &morphTimeChip, morphArea.removeFromRight (cellWidth));
+    morphArea.removeFromRight (12);
+    morph.setBounds (morphArea.withY (knobMiddle - buttonSize / 2).withHeight (buttonSize));
 
     auto out = inside (f.output);
     const auto next = [&out]

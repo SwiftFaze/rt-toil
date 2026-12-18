@@ -213,17 +213,21 @@ What this gives today's blocks (knobs + switch cell):
 4. **Renames in §9**, all approved.
 5. **Laser and Ring:** still open, but that's a TODO decision, separate from this brief.
    Ring → Ring Mod applies if Ring stays.
-7. **Modulation cables** (2026-12-18, revised twice the same day): every cable reaches its
-   knob, neatly, and never crosses the audio cables, a knob, a label or a title. Each
-   source has a lane in the tray under the rack. Its cable leaves the tile into its lane,
-   rises in the gap left of each block it moves (right half of the gap), turns in along
-   the space above its knob's row, and comes down into a **plug** beside the knob. Drag
-   the plug up or down for depth (Shift for fine), double-click it to remove. The source
-   name under block knobs is gone. Always visible; hovering a tile brightens its cables.
-   An envelope following a block gets a cable dropping straight from that block's OUT
-   jack down the gap (left half) to the tray and its tile's IN socket. The band above the
-   blocks carries audio cables only. Mix, Keep hits, Time and LFO settings keep the name
-   under the knob and have no cable.
+7. **Modulation cables** (2026-12-18, settled after three passes): every cable reaches its
+   knob and takes the same way as the audio cables. Each source has a lane: out of the
+   bottom of its tile into the tray under the MODULATION strip, left to the margin beside
+   the RANDOM bar, up it, and right along the top of the band over the blocks, above the
+   audio cables. It comes down in the gap left of each block it moves, between that gap's
+   jacks, turns in above its knob's row and drops into a **plug** beside the knob. No
+   cable crosses a knob, label or title. Lanes nest at every corner, and where a cable
+   passes under an audio cable or another lane it breaks. Drag the plug up or down for
+   depth (Shift for fine), double-click it to remove. The source name under block knobs
+   is gone. Always visible; hovering a tile brightens its cables. An envelope following a
+   block gets a cable the same way back, from that block's OUT jack to the IN socket on
+   the bottom of its tile. Mix, Keep hits, Time and LFO settings keep the name under the
+   knob and have no cable.
+8. **Bottom frames** (2026-12-18): RANDOM, MORPH and OUTPUT share the rack's edges and the
+   same gap between them; MORPH takes the width the other two leave, Time at its right.
 6. **OTT is a normal block** (third round, 2026-12-18): add it anywhere, any number, move,
    bypass and patch it, and Random may include it. Its knob is Amount (one column). The
    host parameters "OTT" and "OTT On" are removed, so drawn automation on them stops

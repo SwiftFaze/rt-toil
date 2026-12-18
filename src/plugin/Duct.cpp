@@ -33,15 +33,13 @@ void Duct::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
 
-    // The tray under the rack: a wall along the top, rungs down from it and up from the
-    // MODULATION frame's rule, which is its floor. Like perforated trunking.
-    g.setColour (p.lineStrong);
-    g.fillRect (tray.getX(), tray.getY(), tray.getWidth(), 1);
+    // The tray between the MODULATION strip and the frames below: rungs across, like
+    // perforated trunking. The frames' rules are its walls.
     g.setColour (p.lineStrong.withMultipliedAlpha (0.5f));
-    for (auto x = tray.getX() + 8; x < tray.getRight(); x += 16)
+    for (auto x = tray.getX() + 24; x < tray.getRight(); x += 16)
     {
-        g.fillRect (x, tray.getY() + 1, 1, 3);
-        g.fillRect (x, tray.getBottom() - 3, 1, 3);
+        g.fillRect (x, tray.getY() + 1, 1, 2);
+        g.fillRect (x, tray.getBottom() - 3, 1, 2);
     }
 
     const auto anyLit = std::any_of (runs.begin(), runs.end(), [] (const Run& r) { return r.lit; });
@@ -51,7 +49,13 @@ void Duct::paint (juce::Graphics& g)
             if (run.lit != pass)
                 continue;
             g.setColour (run.colour.withMultipliedAlpha (run.lit || ! anyLit ? 1.0f : 0.35f));
-            g.strokePath (run.path, juce::PathStrokeType (run.lit ? 2.0f : 1.5f));
+            {
+                // A break wherever another cable runs over this one.
+                const juce::Graphics::ScopedSaveState saved (g);
+                for (const auto gap : run.gaps)
+                    g.excludeClipRegion (juce::Rectangle<float> (6.0f, 6.0f).withCentre (gap).getSmallestIntegerContainer());
+                g.strokePath (run.path, juce::PathStrokeType (run.lit ? 2.0f : 1.5f));
+            }
             for (const auto end : run.ends)
                 g.fillRect (juce::Rectangle<float> (6.0f, 3.0f).withCentre (end));
         }

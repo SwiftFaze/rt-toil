@@ -122,7 +122,8 @@ class CableBand : public juce::Component,
                   public juce::TooltipClient
 {
 public:
-    static constexpr int height = 20;   // the band above the blocks where branches run
+    // The band above the blocks: modulation lanes along the top, then the audio branches.
+    static constexpr int height = 36, modLanes = 18;
     static constexpr int lead = 28;     // the dry input's place before the first block
     static constexpr int gap = 32;      // between blocks: an OUT jack, a link, an IN jack
     static constexpr int jackSize = 10;
@@ -133,6 +134,8 @@ public:
     // is its slot and liftedTo where it would land: the cables show the patch as dropping
     // it there would leave it.
     void setLayout (std::vector<juce::Range<int>> panes, int liftedFrom = -1, int liftedTo = -1);
+    // Where the audio cables cross a vertical line at x, so a modulation cable can break there.
+    std::vector<float> crossings (float x) const;
     void refresh (const Patch&);
 
     void paint (juce::Graphics&) override;

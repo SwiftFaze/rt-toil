@@ -5,12 +5,13 @@
 namespace toil
 {
 
-// The modulation cables (chemin de câble). Every LFO and envelope has a lane in the tray
-// under the rack. A source's cable leaves its tile into its lane, rises in the gap left of
-// each block it moves, turns in above its knob's row and comes down into a plug beside
-// the knob. Coming from below, it never meets the audio cables above the blocks. An
-// envelope that follows a block has a cable dropping from that block's OUT jack, down the
-// gap and along the tray to the IN socket on the envelope's tile.
+// The modulation cables (chemin de câble). Every LFO and envelope has a lane. A source's
+// cable leaves the bottom of its tile into the tray under the MODULATION strip, runs left
+// to the margin, climbs it, and runs along the top of the band over the blocks with the
+// audio cables. It comes down in the gap left of each block it moves, turns in above its
+// knob's row and drops into a plug beside the knob. Where it passes under another cable
+// it breaks. An envelope that follows a block has a cable the same way back, from that
+// block's OUT jack to the IN socket on the envelope's tile.
 //
 // It is drawn over the whole panel but only takes the mouse on plugs and IN sockets.
 // A plug: drag up or down for depth, double-click to remove. An IN socket: drag onto a
@@ -19,7 +20,7 @@ class Duct : public juce::Component,
              public juce::TooltipClient
 {
 public:
-    static constexpr int height = 30; // a lane every 3px for all eight sources
+    static constexpr int height = 20; // a lane every 2px for all eight sources
 
     struct Run
     {
@@ -27,6 +28,7 @@ public:
         juce::Colour colour;
         bool lit = false;                     // its tile is under the mouse
         std::vector<juce::Point<float>> ends; // where it plugs in
+        std::vector<juce::Point<float>> gaps; // where another cable runs over it
     };
     struct Plug // where a cable meets a block knob
     {
