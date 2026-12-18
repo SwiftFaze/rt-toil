@@ -464,22 +464,30 @@ void Panel::paint (juce::Graphics& g)
 
 void Panel::layOutBlocks()
 {
-    int x = 0;
-    std::vector<juce::Range<int>> spans (panes.size());
+    // Spans go by place on screen. A block being dragged has its jack where the pane is
+    // now, and the cables show where it would land.
+    int x = 0, liftedTo = -1;
+    std::vector<juce::Range<int>> spans;
     for (const auto i : screenOrder)
     {
         auto& pane = *panes[i];
         const auto w = BlockPane::widthFor (pane.type());
-        if (&pane != lifted)
+        if (&pane == lifted)
+        {
+            liftedTo = (int) spans.size();
+            spans.push_back ({ pane.getX(), pane.getRight() });
+        }
+        else
+        {
             pane.setBounds (x, CableBand::height, w, BlockPane::height);
-        spans[i] = { x, x + w };
+            spans.push_back ({ x, x + w });
+        }
         x += w + gap;
     }
     addTile.setBounds (x, CableBand::height, AddTile::width, BlockPane::height);
     rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), rackHeight);
     cables.setBounds (0, 0, rackHolder.getWidth(), CableBand::height);
-    cables.setLayout (std::move (spans), x - gap);
-    cables.setVisible (lifted == nullptr);
+    cables.setLayout (std::move (spans), x - gap, lifted != nullptr ? lifted->slot() : -1, liftedTo);
 
     x = 0;
     for (auto& pane : lfoPanes)

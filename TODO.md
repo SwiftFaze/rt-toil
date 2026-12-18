@@ -1,10 +1,23 @@
 # RT-TOIL to-do
 
-Everything asked for so far, in the order it will be built. Updated 2026-12-15.
+Everything asked for so far, in the order it will be built. Updated 2026-12-18.
 
-## 1. Later (next)
+## 1. Next
 
-- [ ] Later: draw cables as you drag a block, instead of hiding them until it lands.
+- [ ] Metal sounds different from before, and not as good. Find what changed and bring the
+      old sound back.
+- [ ] Take Mouth out: the plugin is for glitches, and Mouth isn't one. Laser and Ring don't
+      fit either (to decide: take out, or rework). Spectral and Grains stay, they're good.
+- [ ] VCA tops out at 0 dB. Boosting goes in a block of its own.
+- [ ] A button on each block to reset it to its starting settings.
+- [ ] Blocks can be minimised.
+- [ ] OTT isn't in the block list but is always on screen. Sort that out (to decide: OTT
+      as a block in the chain, or kept apart but clearly so).
+- [ ] LFOs and envelopes: the Moves list goes somewhere else, and with nothing to move
+      there's no long description.
+- [ ] Remove the Range knob. A reroll button somewhere instead, and maybe a button to
+      reorder the blocks.
+- [ ] More things to patch with the cables (to decide which).
 
 ## 2. Waiting on Rob
 
@@ -16,6 +29,7 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-15.
 
 ## Done
 
+- [x] Cables stay on while a block is dragged, showing where they'll run once it lands.
 - [x] Design pass on the cables and new blocks: jacks clear of the IN label, cables to
       OUT at full colour, dial labels never touch. DESIGN.md and README cover them.
 - [x] Random tuned for the new blocks: 392 of 400 rolls worth hearing first time.

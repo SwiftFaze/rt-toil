@@ -301,10 +301,12 @@ CableBand::CableBand (Processor& p) : processor (p)
                 "or drag from one jack to a later one. Blocks nothing takes from are mixed at OUT.");
 }
 
-void CableBand::setLayout (std::vector<juce::Range<int>> panes, int newEnd)
+void CableBand::setLayout (std::vector<juce::Range<int>> panes, int newEnd, int liftedFrom, int liftedTo)
 {
     spans = std::move (panes);
     end = newEnd;
+    liftFrom = liftedFrom;
+    liftTo = liftedTo;
     repaint();
 }
 
@@ -347,7 +349,12 @@ void CableBand::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
     g.fillAll (p.ground);
-    if (patch.count == 0 || spans.size() < (size_t) patch.count)
+    // While a block is dragged, the cables it would leave if dropped where it is now.
+    auto drawn = patch;
+    const auto lifting = liftFrom >= 0;
+    if (lifting)
+        moveModule (drawn, liftFrom, liftTo);
+    if (drawn.count == 0 || spans.size() < (size_t) drawn.count)
         return;
 
     const auto cable = [&] (juce::Point<float> a, juce::Point<float> b, juce::Colour colour, bool dashed)
@@ -375,10 +382,10 @@ void CableBand::paint (juce::Graphics& g)
     g.setColour (p.dim);
     g.drawText ("IN", 0, 0, 16, height, juce::Justification::centredLeft);
     g.drawText ("OUT", end, 0, 30, height, juce::Justification::centredLeft);
-    std::vector<bool> taken ((size_t) patch.count, false);
-    for (int s = 0; s < patch.count; ++s)
+    std::vector<bool> taken ((size_t) drawn.count, false);
+    for (int s = 0; s < drawn.count; ++s)
     {
-        const auto& m = patch.module (s);
+        const auto& m = drawn.module (s);
         const auto to = jackPoint (s);
         if (m.input == previousBlock)
         {
@@ -396,43 +403,44 @@ void CableBand::paint (juce::Graphics& g)
         {
             const auto b = blockOf (m.input);
             taken[(size_t) b] = true;
-            cable (jackPoint (b), to, p.block[(size_t) patch.module (b).type], false);
+            cable (jackPoint (b), to, p.block[(size_t) drawn.module (b).type], false);
         }
     }
     // Blocks nothing takes from run on to the end.
-    for (int s = 0; s < patch.count; ++s)
+    for (int s = 0; s < drawn.count; ++s)
         if (! taken[(size_t) s])
         {
-            if (s == patch.count - 1)
+            if (s == drawn.count - 1)
             {
                 g.setColour (p.lineStrong);
                 g.drawLine ({ jackPoint (s), jackPoint (outJack) }, 1.0f);
             }
             else
             {
-                cable (jackPoint (s), jackPoint (outJack), p.block[(size_t) patch.module (s).type], false);
+                cable (jackPoint (s), jackPoint (outJack), p.block[(size_t) drawn.module (s).type], false);
             }
         }
     // What each Feedback block sends back, dashed.
-    for (int s = 0; s < patch.count; ++s)
+    for (int s = 0; s < drawn.count; ++s)
     {
-        const auto& m = patch.module (s);
+        const auto& m = drawn.module (s);
         if (m.type != Block::Feedback)
             continue;
         const auto b = blockOf (m.from);
         cable (b < 0 ? jackPoint (outJack) : jackPoint (b), jackPoint (s),
-               b < 0 ? p.dim : p.block[(size_t) patch.module (b).type], true);
+               b < 0 ? p.dim : p.block[(size_t) drawn.module (b).type], true);
     }
 
-    // The jacks: filled when the mouse is on them, cyan where a drag would land.
-    for (int s = 0; s < patch.count; ++s)
+    // The jacks: filled when the mouse is on them, cyan where a drag would land, and on
+    // the block being moved.
+    for (int s = 0; s < drawn.count; ++s)
     {
         const auto c = jackPoint (s);
         const auto box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (c);
-        const auto target = dragging && hover == s && s != dragFrom;
+        const auto target = (dragging && hover == s && s != dragFrom) || (lifting && s == liftTo);
         g.setColour (target ? p.cyan : hover == s ? p.text : p.ground);
         g.fillRect (box);
-        g.setColour (target ? p.cyan : p.block[(size_t) patch.module (s).type].withMultipliedAlpha (patch.module (s).on ? 1.0f : 0.45f));
+        g.setColour (target ? p.cyan : p.block[(size_t) drawn.module (s).type].withMultipliedAlpha (drawn.module (s).on ? 1.0f : 0.45f));
         g.drawRect (box, 1.5f);
     }
     if (dragging)

@@ -305,20 +305,7 @@ void Processor::moveModule (int from, int to)
 {
     if (from == to)
         return;
-    edit ([&] (Patch& p)
-    {
-        if (from >= p.count || to >= p.count)
-            return;
-        const auto moving = p.module (from);
-        if (from < to)
-            for (int i = from; i < to; ++i)
-                p.module (i) = p.module (i + 1);
-        else
-            for (int i = from; i > to; --i)
-                p.module (i) = p.module (i - 1);
-        p.module (to) = moving;
-        fixRoutesAfterMoving (p, from, to);
-    });
+    edit ([&] (Patch& p) { toil::moveModule (p, from, to); });
     lockBits = moveBits (lockBits, [from, to] (int s)
     {
         if (s == from) return to;

@@ -93,8 +93,10 @@ public:
     static constexpr int height = 18;
 
     explicit CableBand (Processor&);
-    // Where each block's pane is, by slot, and where the chain ends.
-    void setLayout (std::vector<juce::Range<int>> panes, int end);
+    // Where each block's pane is, by place on screen, and where the chain ends. While a
+    // block is dragged, liftedFrom is its slot and liftedTo where it would land: the
+    // cables show the patch as dropping it there would leave it.
+    void setLayout (std::vector<juce::Range<int>> panes, int end, int liftedFrom = -1, int liftedTo = -1);
     void refresh (const Patch&);
 
     void paint (juce::Graphics&) override;
@@ -115,7 +117,7 @@ private:
     Processor& processor;
     Patch patch;
     std::vector<juce::Range<int>> spans;
-    int end = 0, hover = noJack, dragFrom = noJack;
+    int end = 0, hover = noJack, dragFrom = noJack, liftFrom = -1, liftTo = -1;
     juce::Point<int> dragAt;
     bool dragging = false;
 };

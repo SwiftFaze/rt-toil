@@ -1639,17 +1639,18 @@ TEST (cablesFollow, "moving or removing a block keeps every cable on the same bl
     p.module (0).from = fromBlock (2);
 
     auto moved = p;
-    std::swap (moved.module (1), moved.module (2)); // block 1 to 2
-    fixRoutesAfterMoving (moved, 1, 2);
+    moveModule (moved, 1, 2);
     CHECK (moved.module (3).input == fromBlock (2) && moved.module (0).from == fromBlock (1));
 
     auto late = p;
-    const auto m3 = late.module (3); // the patched block moves before its source
-    for (int i = 3; i > 0; --i)
-        late.module (i) = late.module (i - 1);
-    late.module (0) = m3;
-    fixRoutesAfterMoving (late, 3, 0);
+    moveModule (late, 3, 0); // the patched block moves before its source
     CHECK (late.module (0).input == previousBlock);
+    CHECK (late.module (1).type == Block::Feedback && late.module (1).from == fromBlock (3));
+
+    auto same = p;
+    moveModule (same, 2, 2);
+    moveModule (same, 0, 9); // out of range: nothing moves
+    CHECK (same.module (0).type == Block::Feedback && same.module (3).input == fromBlock (1));
 
     auto removed = p;
     for (int i = 1; i + 1 < removed.count; ++i)
