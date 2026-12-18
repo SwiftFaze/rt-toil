@@ -63,6 +63,7 @@ public:
     void setFolded (int slot, bool);     // shown minimised
     void setInput (int slot, Route);     // patch a cable into a block
     void setSecond (int slot, Route);    // a Switch or Mix block's other sound
+    void setEnvelopeInput (int index, Route); // what an envelope follows: dryInput or a block
     void setReturn (int slot, Route);    // what a Feedback block sends back
 
     // Editing the LFOs and envelopes.

@@ -411,6 +411,11 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     processor.setSource (4, envelope);
     processor.setMovement (Global::Mix, { moverOf (2), 0.6f });
     processor.setFolded (1, true);
+    int follower = 0; // the first envelope
+    while (follower < processor.shownPatch().sourceCount && processor.shownPatch().source (follower).kind != SourceKind::Envelope)
+        ++follower;
+    processor.setEnvelopeInput (follower, fromBlock (0));
+    processor.setEnvelopeInput (follower, fromBlock (processor.shownPatch().count)); // past the end: ignored
     processor.getStateInformation (saved);
     Processor reopened (scratch);
     reopened.setStateInformation (saved.getData(), (int) saved.getSize());
@@ -434,7 +439,10 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     const auto locks = reopened.locks();
     check (close && b.module (1).folded && locks.module[3] && locks.source[4] && locks.chain,
            "a project brings back the chain, knobs, switches, movers, sources, what moves Mix, minimised blocks, and locks too");
+    check (follower < b.sourceCount && b.source (follower).envelope.input == fromBlock (0),
+           "an envelope following a block still follows it after reopening");
     processor.setFolded (1, false);
+    processor.setEnvelopeInput (follower, dryInput);
     processor.setModuleLocked (3, false);
     processor.setSourceLocked (4, false);
     processor.setChainLocked (false);
@@ -827,6 +835,7 @@ int main (int argc, char* argv[])
         auto gated = processor.shownPatch().source (4);
         gated.envelope.threshold = 0.4f;
         processor.setSource (4, gated);
+        processor.setEnvelopeInput (4, fromBlock (1)); // its cable from the second block
         processor.setMovement (Global::Mix, { moverOf (0), 0.5f });
         // The envelope's settings in the strip, and what LFO 1 moves ringed.
         auto& panel = dynamic_cast<Editor&> (*editor).panel;

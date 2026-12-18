@@ -12,7 +12,8 @@ constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
 constexpr int scrollBar = 6;
-constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 120;
+constexpr int trayTop = blocksTop + rackHeight + scrollBar + 2;   // the cable tray, under the rack
+constexpr int modTop = trayTop + Duct::height, modHeight = 116;
 constexpr int globalsTop = modTop + modHeight + gap, globalsHeight = 100;
 constexpr int deckHeight = 72;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
@@ -250,6 +251,23 @@ Panel::Panel (Processor& p)
     rackHolder.addAndMakeVisible (cables);
     addAndMakeVisible (rack);
     addAndMakeVisible (addSourceTile);
+    addAndMakeVisible (duct);
+    duct.blockAt = [this] (juce::Point<int> at, juce::Rectangle<int>& outline)
+    {
+        const auto view = rack.getBounds().withHeight (rackHeight);
+        for (const auto& pane : panes)
+        {
+            const auto r = pane->getBounds().translated (rack.getX() - rack.getViewPositionX(), rack.getY()).getIntersection (view);
+            if (r.contains (at))
+            {
+                outline = r;
+                return pane->slot();
+            }
+        }
+        return -1;
+    };
+    duct.onFollow = [this] (int envelope, int block) { processor.setEnvelopeInput (envelope, block < 0 ? dryInput : fromBlock (block)); };
+    duct.onMenu = [this] (int envelope) { showFollowMenu (envelope); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
     mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
@@ -312,6 +330,7 @@ void Panel::refresh()
         if (tiles[i]->isHovered())
             hovered = (int) i;
     lit = hovered >= 0 && hovered < patch.sourceCount ? moverOf (hovered) : Mover::None;
+    updateDuct (patch, hovered);
 
     for (auto& pane : panes)
     {
@@ -442,6 +461,7 @@ void Panel::rebuildPanes (const Patch& patch)
         layOutSources();
         repaint();
     }
+    duct.toFront (false); // the cables run over the blocks and tiles
 }
 
 //==============================================================================
@@ -534,6 +554,121 @@ void Panel::layOutBlocks()
 
 }
 
+// The cable tray: each source's cable from its tile, along its lane, up into a socket on
+// the foot of every block it moves; and each envelope following a block, from that
+// block's foot back down to the envelope's IN socket. Only blocks in view get a riser.
+void Panel::updateDuct (const Patch& patch, int hovered)
+{
+    const auto& p = paletteOf (*this);
+    const juce::Rectangle<int> tray (contentLeft, trayTop, contentWidth, Duct::height);
+    const auto footY = (float) (blocksTop + rackHeight - 1);
+    const auto viewLeft = rack.getX(), viewRight = rack.getX() + rack.getMaximumVisibleWidth();
+    const auto onScreen = [&] (const BlockPane& pane) { return pane.getX() + rack.getX() - rack.getViewPositionX(); };
+    const auto laneY = [&] (int source) { return (float) tray.getY() + 4.0f + 2.0f * (float) source; };
+
+    std::vector<Duct::Run> runs;
+    std::vector<Duct::Socket> sockets;
+    for (int i = 0; i < patch.sourceCount && i < (int) tiles.size(); ++i)
+    {
+        const auto& tile = *tiles[(size_t) i];
+        const auto y = laneY (i);
+        const juce::Point<float> out ((float) tile.getRight() - 12.0f, (float) tile.getY() - 3.0f);
+
+        // Up from the tile, along the lane, and up into each block it moves.
+        Duct::Run run;
+        run.colour = p.cyan;
+        run.lit = i == hovered;
+        auto low = out.x, high = out.x;
+        auto any = false;
+        for (const auto& pane : panes)
+            for (const auto& socket : pane->sockets (patch))
+            {
+                if (socket.mover != moverOf (i))
+                    continue;
+                any = true;
+                const auto x = (float) (onScreen (*pane) + socket.x);
+                const auto clamped = juce::jlimit ((float) viewLeft, (float) viewRight, x);
+                low = juce::jmin (low, clamped);
+                high = juce::jmax (high, clamped);
+                if (x < (float) viewLeft || x > (float) viewRight)
+                    continue; // scrolled away: the lane runs to the edge
+                run.path.startNewSubPath (x, y);
+                run.path.lineTo (x, footY);
+                run.ends.push_back ({ x, footY });
+            }
+        if (any)
+        {
+            run.path.startNewSubPath (out.x, out.y);
+            run.path.lineTo (out.x, y);
+            run.path.startNewSubPath (low, y);
+            run.path.lineTo (high, y);
+            run.ends.push_back (out);
+            runs.push_back (std::move (run));
+        }
+
+        if (patch.source (i).kind != SourceKind::Envelope)
+            continue;
+        // An envelope's IN, and the cable from the block it follows.
+        const juce::Point<float> in ((float) tile.getX() + 30.0f, (float) tile.getY() - 3.0f);
+        Duct::Socket socket;
+        socket.source = i;
+        socket.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (in);
+        socket.colour = juce::Colours::transparentBlack;
+        socket.tip = sourceName (patch, i) + " follows: Input. Drag onto a block to follow it.";
+        const auto b = blockOf (patch.source (i).envelope.input);
+        if (b >= 0 && b < patch.count)
+        {
+            const auto colour = p.block[(size_t) patch.module (b).type];
+            socket.colour = colour;
+            socket.tip = sourceName (patch, i) + " follows: " + moduleName (patch, b);
+            for (const auto& pane : panes)
+                if (pane->slot() == b)
+                {
+                    Duct::Run from;
+                    from.colour = colour;
+                    from.lit = i == hovered;
+                    const auto x = juce::jlimit ((float) viewLeft, (float) viewRight, (float) (onScreen (*pane) + pane->getWidth() - 6));
+                    const auto lane = y + 1.0f;
+                    if (x > (float) viewLeft && x < (float) viewRight)
+                    {
+                        from.path.startNewSubPath (x, footY);
+                        from.ends.push_back ({ x, footY });
+                    }
+                    else
+                    {
+                        from.path.startNewSubPath (x, lane);
+                    }
+                    from.path.lineTo (x, lane);
+                    from.path.lineTo (in.x, lane);
+                    from.path.lineTo (in.x, in.y - 4.0f);
+                    runs.push_back (std::move (from));
+                }
+        }
+        sockets.push_back (socket);
+    }
+    duct.set (tray, std::move (runs), std::move (sockets));
+}
+
+void Panel::showFollowMenu (int envelope)
+{
+    const auto patch = processor.shownPatch();
+    if (envelope >= patch.sourceCount)
+        return;
+    const auto current = patch.source (envelope).envelope.input;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader (sourceName (patch, envelope).toUpperCase() + " FOLLOWS");
+    menu.addItem (1, "Input", true, current == dryInput);
+    for (int b = 0; b < patch.count; ++b)
+        menu.addItem (2 + b, moduleName (patch, b), true, current == fromBlock (b));
+    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+                        [safe = juce::Component::SafePointer<Panel> (this), envelope] (int picked)
+    {
+        if (safe != nullptr && picked > 0)
+            safe->processor.setEnvelopeInput (envelope, picked == 1 ? dryInput : fromBlock (picked - 2));
+    });
+}
+
 // The tiles from the left, then the +, and the picked one's settings at the right.
 void Panel::layOutSources()
 {
@@ -614,6 +749,7 @@ void Panel::dropBlock()
 
 void Panel::resized()
 {
+    duct.setBounds (getLocalBounds());
     obi.setBounds (0, 0, obiWidth, height - chevronHeight);
     chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
 

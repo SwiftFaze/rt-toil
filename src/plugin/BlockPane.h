@@ -41,6 +41,11 @@ public:
 
     void refresh (const Patch&, const Movers::Sources& movers);
     void setLit (Mover m) { lit = m; } // rings the knobs moved by the tile under the mouse
+
+    // Where the cable tray plugs into the foot, one socket per moved knob: under the
+    // knob's column, nudged by its row so knobs in one column don't share a socket.
+    struct Socket { Mover mover; int x; };
+    std::vector<Socket> sockets (const Patch&) const;
     int slot() const { return index; }
     Block type() const { return kind; }
 

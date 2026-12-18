@@ -257,15 +257,32 @@ struct Lfo
 };
 
 // Follows the loudness of the source. Below the threshold the gate shuts and it falls to zero.
+//==============================================================================
+// Patch cables. Each block takes its sound from the block before it, from the dry
+// input, or from any earlier block, so chains can split into branches. Blocks whose
+// output nothing takes are mixed together at the end. A Feedback block also has a
+// return: the end of the chain, or any block, even a later one. Switch and Mix take a
+// second sound by the same rules, the dry input unless patched.
+
+using Route = uint8_t;
+inline constexpr Route previousBlock = 0; // the block before, or the dry input for the first
+inline constexpr Route dryInput = 1;
+inline constexpr Route chainEnd = 0;      // for a return: what comes out of the chain
+inline constexpr Route fromBlock (int slot) { return (Route) (slot + 2); }
+inline constexpr int blockOf (Route r) { return (int) r - 2; } // negative for the others
+
+//==============================================================================
+
 struct Envelope
 {
     float attack = 0.0f, release = 0.39f;
     float threshold = 0.0f; // a share of the recent peak. 0 leaves the gate open
     bool on = true;
+    Route input = dryInput; // what it follows: the dry input, or a block's output
 
     bool operator== (const Envelope& o) const
     {
-        return attack == o.attack && release == o.release && threshold == o.threshold && on == o.on;
+        return attack == o.attack && release == o.release && threshold == o.threshold && on == o.on && input == o.input;
     }
     bool operator!= (const Envelope& o) const { return ! (*this == o); }
 };
@@ -292,20 +309,6 @@ struct Source
     }
     bool operator!= (const Source& o) const { return ! (*this == o); }
 };
-
-//==============================================================================
-// Patch cables. Each block takes its sound from the block before it, from the dry
-// input, or from any earlier block, so chains can split into branches. Blocks whose
-// output nothing takes are mixed together at the end. A Feedback block also has a
-// return: the end of the chain, or any block, even a later one. Switch and Mix take a
-// second sound by the same rules, the dry input unless patched.
-
-using Route = uint8_t;
-inline constexpr Route previousBlock = 0; // the block before, or the dry input for the first
-inline constexpr Route dryInput = 1;
-inline constexpr Route chainEnd = 0;      // for a return: what comes out of the chain
-inline constexpr Route fromBlock (int slot) { return (Route) (slot + 2); }
-inline constexpr int blockOf (Route r) { return (int) r - 2; } // negative for the others
 
 //==============================================================================
 
@@ -465,6 +468,12 @@ inline void fixRoutesAfterMoving (Patch& patch, int from, int to)
         if (blockOf (m.from) >= 0)
             m.from = fromBlock (moved (blockOf (m.from)));
     }
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        auto& in = patch.sources[(size_t) i].envelope.input;
+        if (blockOf (in) >= 0)
+            in = fromBlock (moved (blockOf (in)));
+    }
 }
 
 // Moves the block at from to to, the others shuffling along, with every cable kept on the
@@ -496,6 +505,25 @@ inline void fixRoutesAfterRemoving (Patch& patch, int slot)
                 *in = previousBlock;
         }
         m.from = routeAfterRemoving (m.from, slot);
+    }
+    // An envelope following the block that went follows the dry input again.
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        auto& in = patch.sources[(size_t) i].envelope.input;
+        in = routeAfterRemoving (in, slot);
+        if (in == previousBlock)
+            in = dryInput;
+    }
+}
+
+// Envelopes following a block the chain no longer has follow the dry input again.
+inline void fixEnvelopeInputs (Patch& patch)
+{
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        auto& in = patch.sources[(size_t) i].envelope.input;
+        if (in != dryInput && (blockOf (in) < 0 || blockOf (in) >= patch.count))
+            in = dryInput;
     }
 }
 

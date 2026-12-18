@@ -254,6 +254,28 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         addAndMakeVisible (button);
 }
 
+std::vector<BlockPane::Socket> BlockPane::sockets (const Patch& patch) const
+{
+    std::vector<Socket> out;
+    if (index >= patch.count)
+        return out;
+    const auto& m = patch.module (index);
+    for (const auto& cell : cells)
+    {
+        const auto k = (size_t) cell.knob;
+        if (m.mover[k] == Mover::None || m.amount[k] <= 0.0f)
+            continue;
+        if (folded)
+        {
+            out.push_back ({ m.mover[k], getWidth() / 2 });
+            continue;
+        }
+        const auto row = juce::jlimit (0, 2, (cell.dial->getY() - barHeight) / cellHeight);
+        out.push_back ({ m.mover[k], cell.dial->getBounds().getCentreX() + (row - 1) * 8 });
+    }
+    return out;
+}
+
 void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
 {
     if (index >= patch.count)

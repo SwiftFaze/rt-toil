@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BlockPane.h"
+#include "Duct.h"
 #include "LfoPane.h"
 #include "Waves.h"
 
@@ -73,6 +74,8 @@ private:
     void rebuildPanes (const Patch&);
     void layOutBlocks();
     void layOutSources();
+    void updateDuct (const Patch&, int hovered);
+    void showFollowMenu (int envelope);
     void liftBlock (BlockPane&, int x);
     void dropBlock();
     void showFavourites();
@@ -103,6 +106,7 @@ private:
     std::vector<std::unique_ptr<SourceTile>> tiles;
     std::vector<std::unique_ptr<LfoPane>> lfoPanes;
     int pickedSource = 0, forcedTargets = -1;
+    Duct duct;
     Mover lit = Mover::None;
     std::vector<int> chainShape, sourceShape; // the kinds the panes were built for
     std::vector<bool> folds;                  // which blocks are minimised, by slot

@@ -124,14 +124,17 @@ double Movers::cycles (const Patch& patch, int i) const
     return lfoCycles (movedLfo (patch, i), beat, seconds) + drift[(size_t) i];
 }
 
-void Movers::listen (Frame source, const Patch& patch)
+void Movers::listen (Frame source, const std::array<Frame, maxModules>& blocks, int blockCount, const Patch& patch)
 {
-    const auto level = std::max (std::abs (source.l), std::abs (source.r));
+    const auto levelOf = [] (Frame f) { return std::max (std::abs (f.l), std::abs (f.r)); };
+    const auto dryLevel = levelOf (source);
     for (int i = 0; i < patch.sourceCount; ++i)
     {
         const auto& s = patch.source (i);
         if (s.kind != SourceKind::Envelope)
             continue;
+        const auto b = blockOf (s.envelope.input);
+        const auto level = b >= 0 && b < blockCount ? levelOf (blocks[(size_t) b]) : dryLevel;
         auto& f = followers[(size_t) i];
         const auto env = movedEnvelope (patch, i);
         if (env.attack != f.attack || env.release != f.release)
@@ -507,7 +510,7 @@ void Engine::process (float* left, float* right, int numSamples, const Settings&
         const auto source = sampleMode ? samplePlayer.next() : input;
         const auto position = sourceHistory.end();
         sourceHistory.write (source);
-        movers.listen (source, settings.patch);
+        movers.listen (source, chains[active].blockOutputs(), chains[active].size(), settings.patch);
 
         if (tickCounter-- <= 0)
         {

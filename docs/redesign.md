@@ -213,6 +213,14 @@ What this gives today's blocks (knobs + switch cell):
 4. **Renames in §9**, all approved.
 5. **Laser and Ring:** still open, but that's a TODO decision, separate from this brief.
    Ring → Ring Mod applies if Ring stays.
+7. **Cable tray for modulation** (2026-12-18): a tray (chemin de câble) runs between the
+   rack and the MODULATION strip, one lane per source. Each source's cable rises from its
+   tile into its lane and climbs out into a socket on the foot of each block it moves,
+   under the knob's column (the knob itself gets the ring; no cable crosses a knob).
+   Always visible; hovering a tile brightens its cables and dims the rest. The envelope
+   input uses the same tray the other way: from the followed block's foot down to the IN
+   socket on the envelope tile. Global and LFO-setting knobs keep the ring and the name
+   under the knob, with no cable.
 6. **OTT is a normal block** (third round, 2026-12-18): add it anywhere, any number, move,
    bypass and patch it, and Random may include it. Its knob is Amount (one column). The
    host parameters "OTT" and "OTT On" are removed, so drawn automation on them stops
