@@ -17,6 +17,31 @@ Nothing queued.
       is Random rolling its Dry/Wet as low as 55 %. Now it rolls 85 to 100 %. Say if it's
       still off.
 
+## 3. Redesign (`feat/redesign`, brief in docs/redesign.md)
+
+Done: one page at 1280×800, IN/OUT jacks per block, block grid and button sizes, frames
+that group what belongs together, Reroll and Reorder, envelope input, modulation cables
+on the audio cables' path into plugs beside the knobs, even RANDOM/MORPH/OUTPUT frames.
+
+Left to build:
+
+- [ ] Chunk 6, wording. Rename blocks: Code→Euclid, Spiral→Shifter, Sieve→Partials,
+      Metal→Resonator, Slow→Tape, Split→Stereo, VCA→Gain. Rename unclear knobs
+      (Keep hits→Transients and the rest). Drop the help sentences and empty-page notes;
+      tooltips only.
+- [ ] Chunk 6, docs. Rewrite DESIGN.md for the redesign: frames, block grid rules, button
+      sizes, jacks, the cable path, plugs. Update the README.
+- [ ] Mix, Keep hits, Morph time and the LFO settings still show the source name under the
+      knob instead of a cable. Decide whether cables reach them too.
+
+Waiting on Rob:
+
+- [ ] Try by hand what the screenshots can't: drag an LFO tile onto a knob, drag a plug
+      for depth, double-click a plug to remove, drag the envelope's IN socket onto a
+      block, hover a tile to light its cables.
+- [ ] Say when it's good, then merge `feat/redesign` into main, install, and delete the
+      `backup/redesign-pre-rebase` branch.
+
 ## Done
 
 - [x] Metal: Random rolls its Dry/Wet 85 to 100 % again, not from 55 %.
