@@ -5,15 +5,61 @@ namespace toil
 
 namespace
 {
-constexpr int obiWidth = 92, chevronHeight = 72, pad = 16;
-constexpr int headHeight = 68, stripHeight = 104, gap = 8, ottWidth = 92;
-constexpr int blocksTop = headHeight + stripHeight + 12;
+constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
+constexpr int buttonSize = 28; // every button in the head and the deck
+constexpr int headHeight = 56, stripHeight = 68;
+constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
-constexpr int globalsTop = blocksTop + rackHeight + 12, globalsHeight = 84;
-constexpr int deckHeight = 92;
+constexpr int scrollBar = 6;
+constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 120;
+constexpr int globalsTop = modTop + modHeight + gap, globalsHeight = 100;
+constexpr int deckHeight = 72;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
-constexpr int rackWidth = contentWidth - ottWidth - gap, scrollBar = 6;
+constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
+
+// Nothing global floats: every control outside a block or a source sits in a frame named
+// for what it acts on.
+struct Frames
+{
+    juce::Rectangle<int> input, modulation, random, morph, output;
+};
+
+Frames frames()
+{
+    Frames f;
+    constexpr int inputWidth = 8 + 152 + 6 + buttonSize + 6 + 100 + 6 + 76 + 8;
+    f.input = { contentLeft + contentWidth - inputWidth, 14, inputWidth, headHeight - 16 };
+    f.modulation = { contentLeft, modTop, contentWidth, modHeight };
+    f.random = { contentLeft, globalsTop, 8 + cellWidth + 8, globalsHeight };
+    f.morph = { f.random.getRight() + 12, globalsTop, 8 + 380 + 12 + cellWidth + 8, globalsHeight };
+    constexpr int outputWidth = 8 + 4 * cellWidth + 3 * cellGap + 8;
+    f.output = { contentLeft + contentWidth - outputWidth, globalsTop, outputWidth, globalsHeight };
+    return f;
+}
+
+// Where a frame's controls go: below its title, inside its rules.
+juce::Rectangle<int> inside (juce::Rectangle<int> frame)
+{
+    return frame.withTrimmedTop (8).withTrimmedBottom (4).reduced (8, 0);
+}
+
+// A hairline box with its name set into the top rule.
+void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
+{
+    const auto font = labelFont();
+    const auto titleWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, title));
+    const auto titleLeft = r.getX() + 10, titleRight = titleLeft + titleWidth + 8;
+    g.setColour (p.line);
+    g.fillRect (r.getX(), r.getY(), titleLeft - r.getX(), 1);
+    g.fillRect (titleRight, r.getY(), r.getRight() - titleRight, 1);
+    g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+    g.fillRect (r.getX(), r.getY(), 1, r.getHeight());
+    g.fillRect (r.getRight() - 1, r.getY(), 1, r.getHeight());
+    g.setColour (p.dim);
+    g.setFont (font);
+    g.drawText (title, titleLeft + 4, r.getY() - 6, titleWidth + 2, 12, juce::Justification::centredLeft, false);
+}
 
 // Faint print grain, so the flat areas don't look like a screen.
 juce::Image makeGrain()
@@ -114,21 +160,16 @@ OttSwitch::OttSwitch() : Button ("OTT on or off")
     setWantsKeyboardFocus (false);
 }
 
+// A power square: filled while OTT is on, hollow while it's off.
 void OttSwitch::paintButton (juce::Graphics& g, bool over, bool)
 {
     const auto& p = paletteOf (*this);
-    g.fillAll (p.raised);
-    g.setColour (p.line);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
-    const juce::Rectangle<int> marker (10, (getHeight() - 8) / 2, 8, 8);
-    g.setColour (on ? p.red : p.faint);
+    const auto marker = getLocalBounds().withSizeKeepingCentre (10, 10);
+    g.setColour (on ? p.text : over ? p.dim : p.faint);
     if (on)
         g.fillRect (marker);
     else
         g.drawRect (marker);
-    g.setColour (on || over ? p.text : p.dim);
-    g.setFont (labelFont());
-    g.drawText ("OTT", 26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
 }
 
 //==============================================================================
@@ -155,7 +196,7 @@ Panel::Panel (Processor& p)
       load ("Load", "Load a sample file. You can also drop one on the window."),
       strip (p),
       range (p, id::range, "Range"), morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
-      mix (p, id::mix, "Mix"), output (p, id::output, "Output"), ott (p, id::ott, "Amount"),
+      mix (p, id::mix, "Mix"), output (p, id::output, "Output"), ott (p, id::ott, "OTT"),
       morph (morphNames, "Morph"),
       record ("Rec", "Record what comes out as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
@@ -257,6 +298,7 @@ Panel::Panel (Processor& p)
              &range.dial, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &ott.dial, &morph,
              &record, &playTake, &folder, &wave, &dragTile })
         addAndMakeVisible (c);
+    ottSwitch.toFront (false); // it sits in the corner of OTT's dial
 
     setSize (width, height);
     setLight (processor.library.lightTheme());
@@ -416,21 +458,16 @@ void Panel::paint (juce::Graphics& g)
     g.setColour (p.lineStrong);
     for (const auto x : { contentLeft - 1, contentLeft + contentWidth })
     {
-        g.fillRect (x - 5, 9, 11, 1); // registration crosses
-        g.fillRect (x, 4, 1, 11);
+        g.fillRect (x - 5, 6, 11, 1); // registration crosses, clear of the INPUT frame
+        g.fillRect (x, 1, 1, 11);
     }
 
-    // OTT, which always comes last. Its title bar is the switch.
-    if (! lfoPage)
-    {
-        const juce::Rectangle<int> last (contentLeft + contentWidth - ottWidth, panesTop, ottWidth, BlockPane::height);
-        g.setColour (p.line);
-        g.drawRect (last);
-
-        g.setColour (p.dim);
-        g.setFont (labelFont());
-        g.drawText ("MORPH", morph.getX(), morph.getBottom(), morph.getWidth(), 22, juce::Justification::centred);
-    }
+    const auto f = frames();
+    drawFrame (g, p, f.input, "INPUT");
+    drawFrame (g, p, f.modulation, "MODULATION");
+    drawFrame (g, p, f.random, "RANDOM");
+    drawFrame (g, p, f.morph, "MORPH");
+    drawFrame (g, p, f.output, "OUTPUT");
 
     // An empty page says what goes there and how to get it, beside the + that adds it.
     const auto emptyNote = [&] (const juce::String& title, const juce::String& body)
@@ -459,7 +496,7 @@ void Panel::paint (juce::Graphics& g)
     g.setColour (p.text);
     g.setFont (font (Face::Display, 22.0f));
     g.drawText (juce::String::formatted ("%02d:%02d", (int) seconds / 60, (int) seconds % 60),
-                contentLeft + 84, height - deckHeight, 92, deckHeight, juce::Justification::centredLeft, false);
+                contentLeft + 84, height - deckHeight, 96, deckHeight, juce::Justification::centredLeft, false);
 }
 
 void Panel::layOutBlocks()
@@ -505,10 +542,6 @@ void Panel::showLfoPage (bool show)
     page.setSelected (show ? 1 : 0);
     rack.setVisible (! show);
     lfoRack.setVisible (show);
-    // The LFO page has no use for the controls that only matter to Random and morphing.
-    for (auto* c : std::initializer_list<juce::Component*> { &ottSwitch, &ott.dial, &range.dial, &morph, &morphTime.dial,
-                                                             &morphTimeChip, &keepHits.dial, &keepHitsChip, &ottChip, &range.dial, &rangeChip })
-        c->setVisible (! show);
     refresh();
     repaint();
 }
@@ -565,7 +598,8 @@ void Panel::resized()
     obi.setBounds (0, 0, obiWidth, height - chevronHeight);
     chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
 
-    constexpr auto buttonSize = 32, buttonTop = (headHeight - buttonSize) / 2;
+    const auto f = frames();
+    constexpr auto buttonTop = (headHeight - buttonSize) / 2;
     auto x = contentLeft + 326;
     for (auto* button : { &back, &forward, &star, &list, &reset })
     {
@@ -573,40 +607,58 @@ void Panel::resized()
         x += buttonSize + 6;
     }
     page.setBounds (x + 6, buttonTop, 136, buttonSize);
-    x = contentLeft + contentWidth - 384;
-    source.setBounds (x, buttonTop, 152, buttonSize);
-    playSample.setBounds (x + 160, buttonTop, buttonSize, buttonSize);
-    capture.setBounds (x + 200, buttonTop, 100, buttonSize);
-    load.setBounds (x + 308, buttonTop, 76, buttonSize);
+
+    auto input = inside (f.input);
+    source.setBounds (input.removeFromLeft (152));
+    input.removeFromLeft (6);
+    playSample.setBounds (input.removeFromLeft (buttonSize));
+    input.removeFromLeft (6);
+    capture.setBounds (input.removeFromLeft (100));
+    input.removeFromLeft (6);
+    load.setBounds (input);
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
-    rack.setBounds (contentLeft, blocksTop, rackWidth, rackHeight + scrollBar + 2);
+    rack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
     lfoRack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
     layOutBlocks();
-    ottSwitch.setBounds (contentLeft + contentWidth - ottWidth + 1, panesTop + 1, ottWidth - 2, BlockPane::barHeight - 1);
-    ott.dial.setBounds (contentLeft + contentWidth - ottWidth + 2, panesTop + BlockPane::barHeight + 4, ottWidth - 4, 84 - 8);
-    ottChip.setBounds (contentLeft + contentWidth - ottWidth + 2, panesTop + BlockPane::barHeight + 4 + 84 - 8, ottWidth - 4, 17);
 
-    const auto dial = [] (Dial& d, int left) { d.setBounds (left, globalsTop, 92, globalsHeight - 4); };
-    const auto moved = [] (Dial& d, MoverChip& chip, int left)
+    // A dial with what moves it underneath.
+    const auto moved = [] (Dial& d, MoverChip* chip, juce::Rectangle<int> cell)
     {
-        d.setBounds (left, globalsTop, 92, globalsHeight - 8);
-        chip.setBounds (left, globalsTop + globalsHeight - 8, 92, 17);
+        d.setBounds (cell.removeFromTop (dialHeight));
+        if (chip != nullptr)
+            chip->setBounds (cell.removeFromTop (chipHeight));
     };
-    moved (range.dial, rangeChip, contentLeft);
-    morph.setBounds (contentLeft + 116, globalsTop + 22, 380, 32);
-    moved (morphTime.dial, morphTimeChip, contentLeft + 508);
-    moved (keepHits.dial, keepHitsChip, contentLeft + 640);
-    moved (mix.dial, mixChip, contentLeft + contentWidth - 196);
-    dial (output.dial, contentLeft + contentWidth - 92);
+    auto random = inside (f.random);
+    moved (range.dial, &rangeChip, random.removeFromLeft (cellWidth));
 
-    const auto deckTop = height - deckHeight;
-    record.setBounds (contentLeft, deckTop + 28, 72, 36);
-    wave.setBounds (contentLeft + 184, deckTop + 12, contentWidth - 184 - 224, deckHeight - 24);
+    auto morphArea = inside (f.morph);
+    const auto knobMiddle = morphArea.getY() + (dialHeight - 16) / 2; // 16 is the dial's label
+    morph.setBounds (morphArea.removeFromLeft (380).withY (knobMiddle - buttonSize / 2).withHeight (buttonSize));
+    morphArea.removeFromLeft (12);
+    moved (morphTime.dial, &morphTimeChip, morphArea.removeFromLeft (cellWidth));
+
+    auto out = inside (f.output);
+    const auto next = [&out]
+    {
+        auto cell = out.removeFromLeft (cellWidth);
+        out.removeFromLeft (cellGap);
+        return cell;
+    };
+    moved (keepHits.dial, &keepHitsChip, next());
+    const auto ottCell = next();
+    moved (ott.dial, &ottChip, ottCell);
+    ottSwitch.setBounds (ottCell.getX(), ottCell.getY(), 20, 20);
+    moved (mix.dial, &mixChip, next());
+    moved (output.dial, nullptr, next());
+
+    const auto deckTop = height - deckHeight, deckButtonTop = deckTop + (deckHeight - buttonSize) / 2;
+    record.setBounds (contentLeft, deckButtonTop, 72, buttonSize);
+    wave.setBounds (contentLeft + 184, deckTop + 10, contentWidth - 184 - 224, deckHeight - 20);
     const auto right = contentLeft + contentWidth;
-    playTake.setBounds (right - 212, deckTop + 28, 36, 36);
-    dragTile.setBounds (right - 168, deckTop + 28, 124, 36);
-    folder.setBounds (right - 36, deckTop + 28, 36, 36);
+    playTake.setBounds (right - 212, deckButtonTop, buttonSize, buttonSize);
+    dragTile.setBounds (right - 172, deckButtonTop, 128, buttonSize);
+    folder.setBounds (right - buttonSize, deckButtonTop, buttonSize, buttonSize);
 }
 
 bool Panel::keyPressed (const juce::KeyPress& key)

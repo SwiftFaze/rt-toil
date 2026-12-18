@@ -30,7 +30,7 @@ private:
     float offset = 0.0f, speed = 0.0f;
 };
 
-// OTT's title bar, which is also its switch.
+// OTT's power square, in the corner of its dial in the OUTPUT frame.
 class OttSwitch : public juce::Button
 {
 public:
@@ -45,7 +45,7 @@ class Panel : public juce::Component,
               private juce::Timer
 {
 public:
-    static constexpr int width = 1180, height = 732;
+    static constexpr int width = 1280, height = 800;
 
     explicit Panel (Processor&);
     ~Panel() override;
