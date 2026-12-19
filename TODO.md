@@ -4,7 +4,14 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-18.
 
 ## 1. Next
 
-Nothing queued.
+From Rob's first go with the redesign (2026-12-19):
+
+- [ ] A **+** between blocks, to add one at that place in the chain, not only at the end.
+- [ ] Drag to reorder: a block should move once the mouse is past the middle of its
+      neighbour, not all the way past it. Dragging Delay past OTT now means taking the
+      mouse beyond OTT's far edge; with a wide block that feels broken.
+- [ ] Duplicate: a button that copies a block (knobs, switches, its modulation) next to
+      itself, and one that copies an LFO or envelope.
 
 ## 2. Waiting on Rob
 
@@ -35,11 +42,7 @@ Left to build:
 
 Waiting on Rob:
 
-- [ ] Try by hand what the screenshots can't: drag an LFO tile onto a knob, drag a plug
-      for depth, double-click a plug to remove, drag the envelope's IN socket onto a
-      block, hover a tile to light its cables.
-- [ ] Say when it's good, then merge `feat/redesign` into main, install, and delete the
-      `backup/redesign-pre-rebase` branch.
+- [x] Tried in Live: "pretty good". Merged into main and installed (2026-12-19).
 
 ## Done
 
