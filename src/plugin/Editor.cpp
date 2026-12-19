@@ -174,19 +174,19 @@ Panel::Panel (Processor& p)
       forward (Icon::Forward, "Next sound (Right arrow)"),
       star (Icon::Star, "Add to favourites (F)"),
       list (Icon::List, "Favourites"),
-      reset (Icon::Reset, "Clear everything: no blocks, no LFOs. Previous sound brings it back."),
+      reset (Icon::Reset, "Clear all (Left arrow undoes)"),
       source ({ "Live", "Sample" }, "Source"),
       playSample (Icon::Play, "Play the sample"),
-      capture ("Capture", "Record what's coming in, then use it as the sample"),
-      load ("Load", "Load a sample file. You can also drop one on the window."),
+      capture ("Capture", "Record input as a sample"),
+      load ("Load", "Load a sample file"),
       strip (p),
       reroll ("Reroll", "New settings, same blocks (E)"),
       reorder ("Reorder", "Same blocks, new order (O)"),
       chainLock (Icon::Unlocked, "Lock blocks"),
-      morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
+      morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Transients"),
       mix (p, id::mix, "Mix"), output (p, id::output, "Output"),
       morph (morphNames, "Morph"),
-      record ("Rec", "Record what comes out as a take"),
+      record ("Rec", "Record output as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
       wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p)
 {
@@ -210,7 +210,7 @@ Panel::Panel (Processor& p)
     list.onClick = [this] { showFavourites(); };
     reset.onClick = [this] { processor.reset(); };
 
-    source.setTooltip ("Work on what Live plays, or on a loaded sample");
+    source.setTooltip ("Live input or a sample");
     source.onPick = [this] (int picked)
     {
         if (picked == 1 && processor.sample() == nullptr)
@@ -223,18 +223,18 @@ Panel::Panel (Processor& p)
     capture.onClick = [this] { processor.toggleCapture(); };
     load.onClick = [this] { chooseSample(); };
 
-    morph.setTooltip ("How one sound turns into the next");
+    morph.setTooltip ("Transition between sounds");
     morph.onPick = [this] (int picked)
     {
         auto* parameter = processor.parameters().getParameter (id::morph);
         parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) picked));
     };
-    keepHits.dial.setTooltip ("Lets the attacks of the original through");
+    keepHits.dial.setTooltip ("Let the dry attacks through");
     reroll.onClick = [this] { processor.reroll(); refresh(); };
     reorder.onClick = [this] { processor.reorder(); refresh(); };
     chainLock.onClick = [this] { processor.setChainLocked (! processor.locks().chain); refresh(); };
-    mix.dial.setTooltip ("How much of the effect you hear. Zero is the dry sound, untouched.");
-    output.dial.setTooltip ("Level out of the plugin");
+    mix.dial.setTooltip ("Dry/wet");
+    output.dial.setTooltip ("Output level");
 
     record.live = true;
     record.onClick = [this] { processor.toggleRecording(); };
@@ -277,7 +277,7 @@ Panel::Panel (Processor& p)
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
     mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
     morphTimeChip.setTitle ("Morph time movement");
-    morphTimeChip.setTooltip ("What moves the morph time. It is read as each new sound starts.");
+    morphTimeChip.setTooltip ("Morph time modulation");
     morphTimeChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::MorphTime, { m, amount }); };
     morphTimeChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
     const auto globalChip = [this] (MoverChip& chip, Global which, const juce::String& title, const juce::String& tip)
@@ -289,7 +289,7 @@ Panel::Panel (Processor& p)
         chip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
         addAndMakeVisible (chip);
     };
-    globalChip (keepHitsChip, Global::KeepHits, "Keep hits movement", {});
+    globalChip (keepHitsChip, Global::KeepHits, "Transients modulation", {});
     for (auto* c : std::initializer_list<juce::Component*> {
              &obi, &chevrons, &back, &forward, &star, &list, &reset, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
              &reroll, &reorder, &chainLock, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &morph,
@@ -335,7 +335,6 @@ void Panel::refresh()
         if (tiles[i]->isHovered())
             hovered = (int) i;
     lit = hovered >= 0 && hovered < patch.sourceCount ? moverOf (hovered) : Mover::None;
-    updateDuct (patch, hovered);
 
     for (auto& pane : panes)
     {
@@ -357,11 +356,12 @@ void Panel::refresh()
     const auto chainLocked = processor.locks().chain;
     chainLock.setToggleState (chainLocked, juce::dontSendNotification);
     chainLock.setIcon (chainLocked ? Icon::Locked : Icon::Unlocked);
-    chainLock.setTooltip (chainLocked ? "Unlock blocks" : "Lock blocks: Random keeps them and changes only their settings");
+    chainLock.setTooltip (chainLocked ? "Unlock blocks" : "Lock blocks from Random");
     showMovement (mix, mixChip, Global::Mix, movers, names);
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
     showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
     cables.refresh (patch);
+    updateDuct (patch, hovered); // after the band, so modulation breaks where audio cables cross
 
     back.setEnabled (processor.canGoBack());
     forward.setEnabled (processor.canGoForward());
@@ -371,12 +371,12 @@ void Panel::refresh()
     source.setSelected (processor.usesSample() ? 1 : 0);
     playSample.setEnabled (processor.usesSample());
     playSample.setIcon (processor.isSamplePlaying() ? Icon::Stop : Icon::Play);
-    playSample.setTooltip (! processor.usesSample() ? "Switch the source to Sample to play one"
+    playSample.setTooltip (! processor.usesSample() ? "Choose Sample first"
                            : processor.isSamplePlaying() ? "Stop the sample" : "Play the sample");
     const auto capturing = processor.capture().isRecording();
     capture.setToggleState (capturing, juce::dontSendNotification);
     capture.setButtonText (capturing ? "Stop " + juce::String (processor.capture().seconds(), 1) + " s" : "Capture");
-    capture.setTooltip (capturing ? "Stop, and use what was captured as the sample" : "Record what's coming in, then use it as the sample");
+    capture.setTooltip (capturing ? "Stop and use as sample" : "Record input as a sample");
     strip.repaint();
 
     morph.setSelected (juce::roundToInt (processor.parameters().getRawParameterValue (id::morph)->load()));
@@ -389,7 +389,7 @@ void Panel::refresh()
     playTake.setEnabled (processor.hasTake());
     playTake.setIcon (processor.isTakePlaying() ? Icon::Stop : Icon::Play);
     playTake.setTooltip (processor.isTakePlaying() ? "Stop the take" : "Play the take");
-    record.setTooltip (processor.take().isRecording() ? "Stop recording" : "Record what comes out as a take");
+    record.setTooltip (processor.take().isRecording() ? "Stop recording" : "Record output as a take");
     dragTile.setEnabled (processor.hasTake());
     dragTile.repaint();
     wave.refresh();
@@ -498,19 +498,6 @@ void Panel::paint (juce::Graphics& g)
     drawFrame (g, p, f.morph, "MORPH");
     drawFrame (g, p, f.output, "OUTPUT");
 
-    // An empty page says what goes there and how to get it, beside the + that adds it.
-    const auto emptyNote = [&] (const juce::String& title, const juce::String& body)
-    {
-        auto area = juce::Rectangle<int> (rackLeft + AddTile::width + 28, panesTop + BlockPane::barHeight + 6, 420, 120);
-        g.setColour (p.text);
-        g.setFont (labelFont());
-        g.drawText (title, area.removeFromTop (20), juce::Justification::centredLeft);
-        g.setColour (p.dim);
-        g.setFont (font (Face::Text, 15.0f));
-        g.drawFittedText (body, area.removeFromTop (48), juce::Justification::topLeft, 3, 1.0f);
-    };
-    if (chainShape.empty())
-        emptyNote ("NO BLOCKS YET", "Add one with +, or press Random to build a whole chain. With no blocks, the sound passes through untouched.");
 
     // Deck
     const auto& take = processor.take();
@@ -693,13 +680,13 @@ void Panel::updateDuct (const Patch& patch, int hovered)
         socket.source = i;
         socket.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (in);
         socket.colour = juce::Colours::transparentBlack;
-        socket.tip = sourceName (patch, i) + " follows: Input. Drag onto a block to follow it.";
+        socket.tip = sourceName (patch, i) + " follows Input";
         const auto b = blockOf (patch.source (i).envelope.input);
         if (b >= 0 && b < patch.count)
         {
             const auto colour = p.block[(size_t) patch.module (b).type];
             socket.colour = colour;
-            socket.tip = sourceName (patch, i) + " follows: " + moduleName (patch, b);
+            socket.tip = sourceName (patch, i) + " follows " + moduleName (patch, b);
             for (const auto& pane : panes)
                 if (pane->slot() == b)
                 {

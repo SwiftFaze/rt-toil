@@ -25,13 +25,12 @@ on the audio cables' path into plugs beside the knobs, even RANDOM/MORPH/OUTPUT 
 
 Left to build:
 
-- [ ] Chunk 6, wording. Rename blocks: Code→Euclid, Spiral→Shifter, Sieve→Partials,
-      Metal→Resonator, Slow→Tape, Split→Stereo, VCA→Gain. Rename unclear knobs
-      (Keep hits→Transients and the rest). Drop the help sentences and empty-page notes;
-      tooltips only.
-- [ ] Chunk 6, docs. Rewrite DESIGN.md for the redesign: frames, block grid rules, button
-      sizes, jacks, the cable path, plugs. Update the README.
-- [ ] Mix, Keep hits, Morph time and the LFO settings still show the source name under the
+- [x] Chunk 6, wording. Blocks renamed (Euclid, Shifter, Partials, Resonator, Tape, Stereo,
+      Gain), unclear knobs renamed (Transients, Threshold, Size, Mode, Count, Sens, Flip,
+      Rate), help sentences and empty-page notes gone, tooltips cut to a few words, Add menu
+      names only. Saved ids unchanged, so old projects load.
+- [x] Chunk 6, docs. DESIGN.md rewritten for the one page; README updated.
+- [ ] Mix, Transients, Morph time and the LFO settings still show the source name under the
       knob instead of a cable. Decide whether cables reach them too.
 
 Waiting on Rob:

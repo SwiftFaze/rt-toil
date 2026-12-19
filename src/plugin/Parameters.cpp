@@ -203,7 +203,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     seconds.setSkewForCentre (1.5f);
     layout.add (std::make_unique<Float> (key (id::morphTime), "Morph time", seconds, 1.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return duration (v); })),
-                std::make_unique<Float> (key (id::keepHits), "Keep hits", unit, 0.0f, asPercent),
+                std::make_unique<Float> (key (id::keepHits), "Transients", unit, 0.0f, asPercent),
                 std::make_unique<Float> (key (id::output), "Output", juce::NormalisableRange<float> { -24.0f, 12.0f }, 0.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })));
 

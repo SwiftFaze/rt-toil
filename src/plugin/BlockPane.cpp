@@ -30,37 +30,7 @@ void showLock (IconButton& lock, bool locked, const juce::String& what)
 {
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    lock.setTooltip (locked ? "Unlock " + what + ", so Random can change it"
-                            : "Lock " + what + ", so Random leaves it alone");
-}
-
-const char* blurbOf (Block b)
-{
-    switch (b)
-    {
-        case Block::Cuts:       return "chops, repeats and reverses";
-        case Block::Databend:   return "damages it as if it were data";
-        case Block::Grains:     return "clouds of tiny pieces";
-        case Block::Spectral:   return "freezes, smears and shifts the spectrum";
-        case Block::Metal:      return "rings at a pitch, like struck metal";
-        case Block::Vca:        return "turns it down, or off";
-        case Block::Distortion: return "drives, clips and folds";
-        case Block::Delay:      return "echoes, and rings at short times";
-        case Block::Slow:       return "slows down like tape";
-        case Block::Feedback:   return "sends the end of the chain back in";
-        case Block::Roll:       return "repeats that speed up or slow down";
-        case Block::Sieve:      return "keeps only a few partials";
-        case Block::Dive:       return "pitch dives on every hit";
-        case Block::Split:      return "throws the stereo around";
-        case Block::Code:       return "gates it in a euclidean rhythm";
-        case Block::Rewind:     return "spins the record back";
-        case Block::Spiral:     return "shifts it up or down forever";
-        case Block::Ott:        return "squashes quiet and loud together";
-        case Block::Boost:      return "turns it up, to drive what follows";
-        case Block::Switch:     return "flips between two sounds";
-        case Block::Mix:        return "blends two sounds";
-    }
-    return "";
+    lock.setTooltip (locked ? "Unlock " + what : "Lock " + what + " from Random");
 }
 
 namespace
@@ -70,18 +40,18 @@ juce::String switchTip (Block type, int which)
 {
     switch (type)
     {
-        case Block::Cuts:  return "Keep the cuts on the beat";
+        case Block::Cuts:  return "Cuts on the beat";
         case Block::Vca:   return "Silence this block";
-        case Block::Feedback: return "Time in notes, on the beat";
-        case Block::Roll:  return "Play the repeats after the first backwards";
-        case Block::Switch: return "Flip on hits instead of on the beat";
-        case Block::Dive:  return "Dive on every beat instead of on every hit";
-        case Block::Code:  return "Silence the hits and let the rest through";
+        case Block::Feedback: return "Time in note values";
+        case Block::Roll:  return "Repeats after the first reversed";
+        case Block::Switch: return "Flip on hits, not beats";
+        case Block::Dive:  return "Dive on beats, not hits";
+        case Block::Code:  return "Gate the hits, pass the rest";
         case Block::Delay:
-            return which == 0 ? "Time in notes, on the beat"
-                 : which == 1 ? "Echoes bounce from side to side"
-                              : "Changing the time bends the pitch, like tape, instead of crossfading";
-        case Block::Slow:  return "Keep the pitch while slowing down. Off slows like tape, pitch and all.";
+            return which == 0 ? "Time in note values"
+                 : which == 1 ? "Echoes bounce side to side"
+                              : "Time changes bend the pitch";
+        case Block::Slow:  return "Keep the pitch when slowing";
         default:
             break;
     }
@@ -910,7 +880,7 @@ juce::String CableBand::getTooltip()
     if (const auto jack = jackAt (at))
         return nameOf (*jack);
     if (cableAt (at) >= 0)
-        return "Double-click or Delete to remove";
+        return "Double-click or Delete removes";
     return {};
 }
 
@@ -967,7 +937,7 @@ void CableBand::showMenu (int slot)
 
 AddTile::AddTile (Processor& p)
     : processor (p),
-      add (Icon::Plus, "Add a block to the end of the chain")
+      add (Icon::Plus, "Add block")
 {
     add.onClick = [this, safe = juce::Component::SafePointer<AddTile> (this)]
     {
@@ -990,7 +960,6 @@ AddTile::AddTile (Processor& p)
             {
                 juce::PopupMenu::Item item (infoOf (type).name);
                 item.setID ((int) type + 1).setEnabled (! full);
-                item.shortcutKeyDescription = blurbOf (type);
                 menu.addItem (item);
             }
         }
@@ -1007,7 +976,7 @@ void AddTile::refresh (const Patch& patch)
 {
     full = patch.count >= maxModules;
     add.setEnabled (! full);
-    add.setTooltip (full ? "The chain is full. Remove a block to add another." : "Add a block to the end of the chain");
+    add.setTooltip (full ? "Chain full" : "Add block");
 }
 
 void AddTile::paint (juce::Graphics& g)

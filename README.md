@@ -18,8 +18,8 @@ always gives a new sound, and builds the chain too, two to five blocks, the same
 than once now and then. **Reroll** (`E`) keeps the blocks and their order and rolls only
 their settings; **Reorder** (`O`) keeps the blocks and their settings and shuffles their
 order. Each block has its own dice, a reset that puts its knobs back as on a new one, and a
-lock that keeps Random away; a locked block keeps the chain as it is. The lock under **+**
-keeps the chain and rolls only the settings.
+lock that keeps Random away; a locked block keeps the chain as it is. The lock in the
+RANDOM frame keeps the chain and rolls only the settings.
 
 **Blocks.** A new instance starts empty: no blocks and no LFOs, so the sound passes
 through untouched until you add some or press Random. When there are no LFOs yet, Random
@@ -27,7 +27,8 @@ brings an LFO and an envelope with it. A chain holds up to eight, run left
 to right. **+** at the end adds one, any kind,
 as often as you like, and **×** takes one out. Click a title to switch a block on or off,
 drag it to move it along the chain, and **–** folds it down to a narrow strip (it still
-plays; the arrows open it out again). Past five, the row scrolls.
+plays; the arrows open it out again). When the chain is wider than the window, the rack
+scrolls. Everything else stays on the same page.
 
 | Block | What it does |
 |---|---|
@@ -35,19 +36,19 @@ plays; the arrows open it out again). Past five, the row scrolls.
 | Databend | Damages audio as if it were data: bits, codec, skips, tearing |
 | Grains | Breaks it into a cloud of short snippets |
 | Spectral | Freezes, smears and shifts the spectrum |
-| Metal | Rings it through a string, a drum or a metal plate. Dry/Wet blends it with what went in |
-| VCA | Volume, from silent up to unity (0 dB), and Mute. Put an LFO or envelope on Volume for gating and tremolo |
+| Resonator | Rings it through a string, a drum or a metal plate. Dry/Wet blends it with what went in |
+| Gain | Volume, from silent up to unity (0 dB), and Mute. Put an LFO or envelope on Volume for gating and tremolo |
 | Distortion | Drive into one of eleven shapes: Hard clip, Soft, Fold, JFET, Bright, Ease, Crush, Acid, Sines, Stairs, Ripple. Character changes the shape, Feedback and Bias make it uneven, Tone tilts it dark or bright, Punch brings the hits up or down. Always ends in a soft clip |
 | Delay | Up to five taps with Spread between them, Feedback, Diffusion for a wash, Wobble for drift, Tone. Sync puts the time in notes, Ping-pong bounces it, Repitch bends the pitch when the time moves instead of crossfading |
-| Slow | Slows down to a quarter speed and catches up every Length (a beat to four bars). Off is tape, lower in pitch; Stretch keeps the pitch. Ramp eases into it like a tape stop |
+| Tape | Slows down to a quarter speed and catches up every Length (a beat to four bars). Off is tape, lower in pitch; Stretch keeps the pitch. Ramp eases into it like a tape stop |
 | Feedback | Sends what comes out of the chain, or any block (pick it on its jack), back in after Time, through Tone and Drive. Sync puts Time in notes |
 | Roll | Now and then a beat becomes a roll: its first slice repeats, faster and faster (Curve right) or slower, climbing or falling by Pitch each hit. Reverse plays the repeats backwards |
-| Sieve | Keeps only the loudest partials (one to eighty), Flicker drops some at random, Noise scrambles their phase, Hold keeps the same ones for a while |
+| Partials | Keeps only the loudest partials (Count, one to eighty), Flicker drops some at random, Noise scrambles their phase, Hold keeps the same ones for a while |
 | Dive | Every hit (or every beat, with On beat) bends the pitch down or up by Depth over Time, then snaps back |
-| Split | On every step, one of: swap sides, hard left or right, mono, one side flipped, one side late (Haas) |
-| Code | A euclidean rhythm of Hits in Steps gates the sound, with a filter that jumps each step. Invert lets the gaps through instead |
+| Stereo | On every step, one of: swap sides, hard left or right, mono, one side flipped (Flip sets how often), one side late (Haas) |
+| Euclid | A euclidean rhythm of Hits in Steps, at Rate, gates the sound, with a filter that jumps each step. Invert lets the gaps through instead |
 | Rewind | Now and then the record is grabbed and spun back by Length, at Spin times the speed, then drops back in |
-| Spiral | A frequency shifter in a feedback loop, so the sound climbs or falls forever. Spread shifts the sides apart |
+| Shifter | A frequency shifter in a feedback loop, so the sound climbs or falls forever. Spread shifts the sides apart |
 | OTT | Squashes it, bringing quiet and loud closer. Random puts it last |
 | Boost | Up to +24 dB, to drive whatever comes next |
 | Switch | Flips between two sounds: its own input and a second one (the dry input unless patched). Rate sets the steps, Chance how often it flips, Fade how hard the edge is. On hits flips on hits instead of on the beat. Each bar starts on the first sound |
@@ -56,41 +57,45 @@ plays; the arrows open it out again). Past five, the row scrolls.
 Every pitch lands on 0, 3, 5, 7 or 12 semitones, or the same above the octave, up to two
 octaves either way.
 
-**Patch cables.** The strip above the blocks has a jack for each one. By default each block
-takes its sound from the one before. Click a jack to have it take the dry input instead, or
-any earlier block, or drag from one jack to a later one. Switch and Mix have a second jack,
-with a dot in it, for their other sound. Every block whose sound nothing else takes runs on
-to OUT, where they are mixed, so a chain can split into branches. Feedback blocks also say
-there what they send back, drawn dashed.
+**Patch cables.** Every block has an IN jack on its left and an OUT jack on its right. By
+default each block takes its sound from the one before. Drag from any OUT to a later IN to
+patch it from there, or from the dry **IN** at the start. Pull a cable's IN end off, or
+double-click a cable, to unplug it. Switch and Mix have a second jack, **IN 2**, for their
+other sound (the dry input until patched). Every block whose sound nothing else takes runs
+on to **OUT**, where they are mixed, so a chain can split into branches. Feedback has a
+**RTN** jack for what it sends back, drawn dashed.
 
 **Watching it.** The wave at the top shows what comes out, coloured by the block changing it
 most, with a thin lane for each place in the chain and a tick with the number wherever a new
 sound began. The coloured square on each block's title is its colour.
 
-**Movement.** Click the plus under a knob to have it moved by an LFO, or by an envelope,
-which follows the loudness. **New LFO** and **New envelope** at the foot of that menu make
-one on the spot. Drag up or down on it for how far. Mix, Morph time and Keep hits have
-one too, and so does every setting of an LFO or envelope, so one LFO can move another's
-rate. Morph time is read as each new sound starts. **LFOs** at the top (or `L`) swaps the
-blocks for the LFOs and envelopes: up to eight with **+**, and **×** takes one out,
-stilling whatever it moved. Click a title to switch it off,
-which leaves its knobs where they are set. Pick a shape by clicking it (sine, triangle, saws, square, sample & hold,
-smooth random), and set Rate, Smooth and Phase. Sync locks the rate to the beat. The
-Envelope has Attack, Release and Gate: below the gate it stays at zero. The arrow and
-number in each title (`→3`) say how many knobs it moves; click it for which. Random rolls the LFOs too, unless they're locked, but leaves them switched on
-or off as you set them, and each has its own dice.
+**Modulation.** The MODULATION strip under the rack holds up to eight LFOs and envelopes:
+**+** adds one, **×** takes it out. Drag a tile onto any knob to have it moved; a cyan
+cable runs from the tile to a plug beside the knob, along the same way round as the audio
+cables. Drag the plug up or down for depth (Shift for fine), double-click it to remove. A
+knob's right-click menu does the same, with **New LFO** and **New envelope** at its foot.
+Hover a tile to light up its cables. Click a tile to edit it on the right: shape (sine,
+triangle, saws, square, sample & hold, smooth random), Rate, Smooth, Phase and Sync for an
+LFO; Attack, Release and Threshold for an envelope, which stays at zero below the
+threshold. An envelope follows the input, or any block: drag the socket under its tile onto
+the block, and a cable runs back from that block's OUT. Mix, Transients, Morph Time and
+the settings of an LFO or envelope have a chip under the knob instead of a cable, so one
+LFO can move another's rate. Click a tile's title to switch it off, which leaves its knobs
+where they are set. Random rolls the LFOs too, unless they're locked, but leaves them
+switched on or off as you set them, and each has its own dice.
 
 **Morph.** How one sound becomes the next: Cut is instant, Fade overlaps, Slide glides the
-knobs, Shred flips between the two faster and faster, Melt blends the spectrum.
+knobs, Shred flips between the two faster and faster, Melt blends the spectrum. **Time**,
+in the same frame, sets how long it takes; it is read as each new sound starts.
 
-**Keep hits** lets the original attacks through.
+**Transients** lets the original attacks through.
 
 **Takes.** **Rec** records what comes out for as long as you like. Click the waveform to
 play it, scroll to zoom, drag to select a piece. Drag the whole take or the piece onto a
 track. Takes are 24-bit WAVs in `R:\MUSIC\SAMPLES\RT-TOIL`, or `Documents\RT-TOIL` when
 that drive isn't there. The folder button changes it.
 
-**Automating in Live.** Mix, Random, Morph, Morph time, Keep hits and Output are
+**Automating in Live.** Mix, Random, Morph, Morph time, Transients and Output are
 parameters. Projects saved when OTT was a fixed stage, with it switched on, open with an
 OTT block at the end of the chain, set as it was. The blocks' knobs aren't, since the chain can be anything; they are
 saved with the project.
@@ -119,7 +124,8 @@ build/src/plugin/toil_hostcheck_artefacts/Release/toil_hostcheck <path to RT-TOI
 
 ## Design
 
-`DESIGN.md` holds the look: colours, type, layout and the rules for using them.
+`DESIGN.md` holds the look: colours, type, layout, the block grid, button sizes, cables,
+and the rules for using them. `docs/redesign.md` records why the page is laid out as it is.
 
 ## Where things are
 

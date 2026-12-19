@@ -213,7 +213,7 @@ void LfoPane::View::paint (juce::Graphics& g)
         g.setColour (p.red);
         g.fillRect (area.getRight() - 3.0f, bottom - pane.live * (bottom - top), 3.0f, juce::jmax (1.0f, pane.live * (bottom - top)));
         g.setColour (p.dim);
-        g.drawText ("GATE " + thresholdText (threshold).toUpperCase(), label, juce::Justification::centredLeft);
+        g.drawText ("THRESHOLD " + thresholdText (threshold).toUpperCase(), label, juce::Justification::centredLeft);
     }
     else
     {
@@ -297,7 +297,7 @@ LfoPane::LfoPane (Processor& p, int i, SourceKind k)
             .valueText = [this] { return attackText ((float) dials[0]->getValue()); };
         addDial ("Release", initial.release, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.release = v; }); })
             .valueText = [this] { return releaseText ((float) dials[1]->getValue()); };
-        addDial ("Gate", initial.threshold, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.threshold = v; }); })
+        addDial ("Threshold", initial.threshold, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.threshold = v; }); })
             .valueText = [this] { return thresholdText ((float) dials[2]->getValue()); };
     }
     else

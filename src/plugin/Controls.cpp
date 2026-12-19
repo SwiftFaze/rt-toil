@@ -309,7 +309,7 @@ void Dial::paint (juce::Graphics& g)
 
 MoverChip::MoverChip()
 {
-    setTooltip ("Drag up or down for depth. Click to change.");
+    setTooltip ("Drag for depth, click for menu");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 

@@ -222,7 +222,7 @@ void checkHosted (const juce::File& pluginFile, const juce::AudioBuffer<float>& 
     });
     check (largestDifference (rolled.audio, dry) > 0.1f, "after a note rolls a sound, Mix at full is not dry");
 
-    parameter (*plugin, "Keep hits")->setValue (0.83f);
+    parameter (*plugin, "Transients")->setValue (0.83f);
     render (*plugin, dry);
     juce::MemoryBlock saved;
     plugin->getStateInformation (saved);

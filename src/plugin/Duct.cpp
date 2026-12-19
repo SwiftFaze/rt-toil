@@ -237,7 +237,7 @@ juce::String Duct::getTooltip()
     if (const auto plug = plugAt (at); plug >= 0)
     {
         const auto& p = plugs[(size_t) plug];
-        return p.name + ", " + juce::String (juce::roundToInt (p.amount * 100.0f)) + " %. Drag for depth, double-click to remove.";
+        return p.name + ", " + juce::String (juce::roundToInt (p.amount * 100.0f)) + " %. Drag for depth, double-click removes";
     }
     return {};
 }

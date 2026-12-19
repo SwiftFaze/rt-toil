@@ -20,7 +20,6 @@ Mover addSourceFor (Processor&, SourceKind);
 void showLock (IconButton&, bool locked, const juce::String& what);
 
 // What a kind of block does, in a few words, for menus and tooltips.
-const char* blurbOf (Block);
 
 // One block in the chain. Its title bar holds a power square, the name (the handle to
 // move it) and a cross to remove it. Then its knobs and switches on the block grid, and a
