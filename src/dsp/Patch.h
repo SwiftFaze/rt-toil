@@ -74,19 +74,19 @@ inline constexpr std::array<BlockInfo, numBlockTypes> blockInfo {{
     { "databend",   "Databend",   5,  4, {} },
     { "grains",     "Grains",     9,  5, {} },
     { "spectral",   "Spectral",   14, 3, {} },
-    { "metal",      "Metal",      17, 5, {} },
-    { "vca",        "VCA",        22, 1, { "Mute", nullptr, nullptr } },
+    { "metal",      "Resonator",    17, 5, {} },
+    { "vca",        "Gain",       22, 1, { "Mute", nullptr, nullptr } },
     { "distortion", "Distortion", 23, 8, {} },
     { "delay",      "Delay",      31, 8, { "Sync", "Ping-pong", "Repitch" } },
-    { "slow",       "Slow",       39, 4, { "Stretch", nullptr, nullptr } },
+    { "slow",       "Tape",       39, 4, { "Stretch", nullptr, nullptr } },
     { "feedback",   "Feedback",   43, 4, { "Sync", nullptr, nullptr } },
     { "roll",       "Roll",       47, 6, { "Reverse", nullptr, nullptr } },
-    { "sieve",      "Sieve",      53, 5, {} },
+    { "sieve",      "Partials",    53, 5, {} },
     { "dive",       "Dive",       58, 5, { "On beat", nullptr, nullptr } },
-    { "split",      "Split",      63, 5, {} },
-    { "code",       "Code",       68, 6, { "Invert", nullptr, nullptr } },
+    { "split",      "Stereo",     63, 5, {} },
+    { "code",       "Euclid",     68, 6, { "Invert", nullptr, nullptr } },
     { "rewind",     "Rewind",     74, 5, {} },
-    { "spiral",     "Spiral",     79, 5, {} },
+    { "spiral",     "Shifter",    79, 5, {} },
     { "ott",        "OTT",        84, 1, {} },
     { "boost",      "Boost",      85, 1, {} },
     { "switch",     "Switch",     86, 3, { "On hits", nullptr, nullptr } },
@@ -129,8 +129,8 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "cut_jump",       "Jump",      0.3f,  false },
     { "cut_pitch",      "Pitch",     0.1f,  false },
     { "bend_damage",    "Damage",    0.4f,  false },
-    { "bend_block_len", "Block",     0.5f,  false },
-    { "bend_type",      "Type",      0.1f,  false },
+    { "bend_block_len", "Size",      0.5f,  false },
+    { "bend_type",      "Mode",      0.1f,  false },
     { "bend_crush",     "Crush",     0.0f,  false },
     { "grain_size",     "Size",      0.5f,  false },
     { "grain_density",  "Density",   0.5f,  false },
@@ -176,7 +176,7 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "roll_pitch",     "Pitch",     0.5f,  true  },
     { "roll_fade",      "Fade",      0.2f,  false },
     { "roll_wet",       "Dry/Wet",   1.0f,  false },
-    { "sieve_keep",     "Keep",      0.3f,  false },
+    { "sieve_keep",     "Count",     0.3f,  false },
     { "sieve_flicker",  "Flicker",   0.3f,  false },
     { "sieve_noise",    "Noise",     0.0f,  false },
     { "sieve_hold",     "Hold",      0.0f,  false },
@@ -184,17 +184,17 @@ inline constexpr std::array<KnobInfo, numKnobs> knobInfo {{
     { "dive_depth",     "Depth",     0.2f,  true  },
     { "dive_time",      "Time",      0.4f,  false },
     { "dive_curve",     "Curve",     0.5f,  false },
-    { "dive_sense",     "Sense",     0.5f,  false },
+    { "dive_sense",     "Sens",      0.5f,  false },
     { "dive_wet",       "Dry/Wet",   1.0f,  false },
     { "split_rate",     "Rate",      0.5f,  false },
     { "split_chaos",    "Chaos",     0.5f,  false },
     { "split_haas",     "Haas",      0.3f,  false },
-    { "split_hollow",   "Hollow",    0.3f,  false },
+    { "split_hollow",   "Flip",      0.3f,  false },
     { "split_wet",      "Dry/Wet",   1.0f,  false },
     { "code_steps",     "Steps",     0.5f,  false },
     { "code_hits",      "Hits",      0.4f,  false },
     { "code_rotate",    "Rotate",    0.0f,  false },
-    { "code_size",      "Step",      0.5f,  false },
+    { "code_size",      "Rate",      0.5f,  false },
     { "code_gate",      "Gate",      0.6f,  false },
     { "code_filter",    "Filter",    0.0f,  false },
     { "rewind_chance",  "Chance",    0.3f,  false },
@@ -257,15 +257,32 @@ struct Lfo
 };
 
 // Follows the loudness of the source. Below the threshold the gate shuts and it falls to zero.
+//==============================================================================
+// Patch cables. Each block takes its sound from the block before it, from the dry
+// input, or from any earlier block, so chains can split into branches. Blocks whose
+// output nothing takes are mixed together at the end. A Feedback block also has a
+// return: the end of the chain, or any block, even a later one. Switch and Mix take a
+// second sound by the same rules, the dry input unless patched.
+
+using Route = uint8_t;
+inline constexpr Route previousBlock = 0; // the block before, or the dry input for the first
+inline constexpr Route dryInput = 1;
+inline constexpr Route chainEnd = 0;      // for a return: what comes out of the chain
+inline constexpr Route fromBlock (int slot) { return (Route) (slot + 2); }
+inline constexpr int blockOf (Route r) { return (int) r - 2; } // negative for the others
+
+//==============================================================================
+
 struct Envelope
 {
     float attack = 0.0f, release = 0.39f;
     float threshold = 0.0f; // a share of the recent peak. 0 leaves the gate open
     bool on = true;
+    Route input = dryInput; // what it follows: the dry input, or a block's output
 
     bool operator== (const Envelope& o) const
     {
-        return attack == o.attack && release == o.release && threshold == o.threshold && on == o.on;
+        return attack == o.attack && release == o.release && threshold == o.threshold && on == o.on && input == o.input;
     }
     bool operator!= (const Envelope& o) const { return ! (*this == o); }
 };
@@ -292,20 +309,6 @@ struct Source
     }
     bool operator!= (const Source& o) const { return ! (*this == o); }
 };
-
-//==============================================================================
-// Patch cables. Each block takes its sound from the block before it, from the dry
-// input, or from any earlier block, so chains can split into branches. Blocks whose
-// output nothing takes are mixed together at the end. A Feedback block also has a
-// return: the end of the chain, or any block, even a later one. Switch and Mix take a
-// second sound by the same rules, the dry input unless patched.
-
-using Route = uint8_t;
-inline constexpr Route previousBlock = 0; // the block before, or the dry input for the first
-inline constexpr Route dryInput = 1;
-inline constexpr Route chainEnd = 0;      // for a return: what comes out of the chain
-inline constexpr Route fromBlock (int slot) { return (Route) (slot + 2); }
-inline constexpr int blockOf (Route r) { return (int) r - 2; } // negative for the others
 
 //==============================================================================
 
@@ -465,6 +468,12 @@ inline void fixRoutesAfterMoving (Patch& patch, int from, int to)
         if (blockOf (m.from) >= 0)
             m.from = fromBlock (moved (blockOf (m.from)));
     }
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        auto& in = patch.sources[(size_t) i].envelope.input;
+        if (blockOf (in) >= 0)
+            in = fromBlock (moved (blockOf (in)));
+    }
 }
 
 // Moves the block at from to to, the others shuffling along, with every cable kept on the
@@ -496,6 +505,25 @@ inline void fixRoutesAfterRemoving (Patch& patch, int slot)
                 *in = previousBlock;
         }
         m.from = routeAfterRemoving (m.from, slot);
+    }
+    // An envelope following the block that went follows the dry input again.
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        auto& in = patch.sources[(size_t) i].envelope.input;
+        in = routeAfterRemoving (in, slot);
+        if (in == previousBlock)
+            in = dryInput;
+    }
+}
+
+// Envelopes following a block the chain no longer has follow the dry input again.
+inline void fixEnvelopeInputs (Patch& patch)
+{
+    for (int i = 0; i < patch.sourceCount; ++i)
+    {
+        auto& in = patch.sources[(size_t) i].envelope.input;
+        if (in != dryInput && (blockOf (in) < 0 || blockOf (in) >= patch.count))
+            in = dryInput;
     }
 }
 

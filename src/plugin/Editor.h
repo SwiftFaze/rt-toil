@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BlockPane.h"
+#include "Duct.h"
 #include "LfoPane.h"
 #include "Waves.h"
 
@@ -33,17 +34,19 @@ private:
 // Everything on screen, at a fixed size. The editor scales it.
 class Panel : public juce::Component,
               public juce::FileDragAndDropTarget,
+              public juce::DragAndDropContainer,
               private juce::Timer
 {
 public:
-    static constexpr int width = 1180, height = 732;
+    static constexpr int width = 1280, height = 800;
 
     explicit Panel (Processor&);
     ~Panel() override;
 
     void refresh();
     void setLight (bool);
-    void showLfoPage (bool);
+    void pickSource (int);       // shows that LFO's or envelope's settings in the strip
+    void showTargetsOf (int);    // rings what a source moves, as if its tile were hovered; -1 stops
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -53,6 +56,10 @@ public:
     void fileDragEnter (const juce::StringArray&, int, int) override { strip.setDropping (true); }
     void fileDragExit (const juce::StringArray&) override { strip.setDropping (false); }
     void filesDropped (const juce::StringArray&, int, int) override;
+
+    // While an LFO is dragged, every knob that would take it shows a faint ring.
+    void dragOperationStarted (const juce::DragAndDropTarget::SourceDetails&) override { repaint(); }
+    void dragOperationEnded (const juce::DragAndDropTarget::SourceDetails&) override { repaint(); }
 
 private:
     struct GlobalDial
@@ -66,6 +73,9 @@ private:
     void showMovement (GlobalDial&, MoverChip&, Global, const Movers::Sources&, const juce::StringArray& names);
     void rebuildPanes (const Patch&);
     void layOutBlocks();
+    void layOutSources();
+    void updateDuct (const Patch&, int hovered);
+    void showFollowMenu (int envelope);
     void liftBlock (BlockPane&, int x);
     void dropBlock();
     void showFavourites();
@@ -87,22 +97,27 @@ private:
     OutlineButton capture, load;
     SourceStrip strip;
 
-    Segments page;
-    bool lfoPage = false;
     // The chain, scrolling sideways past five modules. Panes are by slot. While one is
     // being dragged, screenOrder says where each is shown.
-    juce::Viewport rack, lfoRack;
-    juce::Component rackHolder, lfoHolder;
+    juce::Viewport rack;
+    juce::Component rackHolder;
     std::vector<std::unique_ptr<BlockPane>> panes;
+    // The MODULATION strip: a tile for each source, and the settings of the picked one.
+    std::vector<std::unique_ptr<SourceTile>> tiles;
     std::vector<std::unique_ptr<LfoPane>> lfoPanes;
+    int pickedSource = 0, forcedTargets = -1;
+    Duct duct;
+    Mover lit = Mover::None;
     std::vector<int> chainShape, sourceShape; // the kinds the panes were built for
+    std::vector<bool> folds;                  // which blocks are minimised, by slot
     std::vector<size_t> screenOrder;
     AddTile addTile;
     CableBand cables;
     AddSourceTile addSourceTile;
     BlockPane* lifted = nullptr;
 
-    OutlineButton reroll, reorder; // beside Random's job: the same blocks, rolled again or shuffled
+    OutlineButton reroll, reorder; // Random's job on the blocks you have: new settings, or a new order
+    IconButton chainLock;
     GlobalDial morphTime, keepHits, mix, output;
     MoverChip mixChip, morphTimeChip, keepHitsChip;
     Segments morph;

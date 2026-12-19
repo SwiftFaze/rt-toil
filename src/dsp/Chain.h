@@ -37,6 +37,7 @@ public:
     ModuleActivity takeActivity();
     const std::array<Block, maxModules>& types() const { return type; }
     int size() const { return count; }
+    const std::array<Frame, maxModules>& blockOutputs() const { return outputs; } // as of the last sample
 
 private:
     struct Units

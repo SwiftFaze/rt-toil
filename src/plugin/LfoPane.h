@@ -6,35 +6,72 @@
 namespace toil
 {
 
-// One LFO or envelope: its switch, how many knobs it moves (click for which), its shape
-// moving in time, its settings, a cross to take it out, and its own dice and lock. Sits
-// where the modules do, on the LFO page.
+// The MODULATION strip: a tile for each LFO and envelope, the + that adds one, and the
+// settings of the one picked, at the right.
+
+// One LFO or envelope in the strip: its power square and name, its shape moving in time,
+// and the handle that is dragged onto a knob to have it moved. Click it to edit it.
+class SourceTile : public juce::Component,
+                   public juce::SettableTooltipClient
+{
+public:
+    static constexpr int width = 72;
+
+    SourceTile (Processor&, int index, SourceKind);
+    void refresh (const Patch&, const Movers::Sources&, bool picked);
+    bool isHovered() const { return isMouseOver (true) || grip.dragging; }
+
+    std::function<void (int)> onPick;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    // Dragged onto a knob, it has this source move it.
+    struct Grip : juce::Component, juce::SettableTooltipClient
+    {
+        explicit Grip (SourceTile&);
+        void paint (juce::Graphics&) override;
+        void mouseDrag (const juce::MouseEvent&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        SourceTile& tile;
+        bool dragging = false;
+    };
+
+    bool isEnvelope() const { return kind == SourceKind::Envelope; }
+
+    Processor& processor;
+    const int index;
+    const SourceKind kind;
+    Patch patch;
+    juce::String name;
+    float live = 0.0f;
+    double cycles = 0.0;
+    bool picked = false;
+    PowerSquare power;
+    Grip grip;
+};
+
+// The settings of the LFO or envelope picked in the strip: its shape moving in time, its
+// three settings (each of which another source can move), Sync, dice, lock and a cross.
 class LfoPane : public juce::Component
 {
 public:
-    static constexpr int barHeight = 28, cellHeight = 92, footHeight = 36;
-
-    static constexpr int width = 184;
+    static constexpr int barHeight = 24, viewWidth = 180, cellWidth = 92;
+    static constexpr int width = 8 + viewWidth + 8 + 3 * cellWidth + 8;
 
     LfoPane (Processor&, int index, SourceKind);
 
     void refresh (const Patch&, const Movers::Sources&);
+    void setLit (Mover); // rings the settings moved by the tile under the mouse
 
     void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    // The title bar: click to switch it on or off.
-    struct Bar : juce::Component, juce::SettableTooltipClient
-    {
-        explicit Bar (LfoPane&);
-        void paint (juce::Graphics&) override;
-        void mouseUp (const juce::MouseEvent&) override;
-        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
-        void mouseExit (const juce::MouseEvent&) override { repaint(); }
-        LfoPane& pane;
-    };
-
     // The shape, scrolling past a red dot that is where the LFO is now. For the envelope,
     // the loudness going in, with the gate's threshold across it.
     struct View : juce::Component, juce::SettableTooltipClient
@@ -47,26 +84,6 @@ private:
         LfoPane& pane;
         std::array<float, 160> history {}; // envelope only
         size_t written = 0;
-    };
-
-    // Who it moves, by name.
-    struct Target
-    {
-        juce::String name;
-        int block; // for the colour. -1 for Mix and Morph time
-        bool operator== (const Target& o) const { return name == o.name && block == o.block; }
-    };
-
-    // "→ 3" in the title bar: how many things it moves. Click for the list. Nothing at all
-    // while it moves nothing.
-    struct Moves : juce::Component, juce::SettableTooltipClient
-    {
-        explicit Moves (LfoPane&);
-        void paint (juce::Graphics&) override;
-        void mouseUp (const juce::MouseEvent&) override;
-        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
-        void mouseExit (const juce::MouseEvent&) override { repaint(); }
-        LfoPane& pane;
     };
 
     bool isEnvelope() const { return kind == SourceKind::Envelope; }
@@ -86,9 +103,8 @@ private:
     Patch patch;
     float live = 0.0f;
     double cycles = 0.0;
-    std::vector<Target> targets;
-    Bar bar;
-    Moves moves;
+    Mover lit = Mover::None;
+    PowerSquare power;
     IconButton remove;
     View view;
     std::vector<std::unique_ptr<Dial>> dials;
@@ -97,11 +113,11 @@ private:
     IconButton dice, lock;
 };
 
-// The end of the LFO page: adds an LFO or an envelope.
+// After the tiles: adds an LFO or an envelope.
 class AddSourceTile : public juce::Component
 {
 public:
-    static constexpr int width = 64;
+    static constexpr int width = 40;
 
     explicit AddSourceTile (Processor&);
     void refresh (const Patch&);
@@ -113,5 +129,8 @@ private:
     IconButton add;
     bool full = false;
 };
+
+// Turns an LFO or envelope on or off from wherever it is shown.
+void switchSource (Processor&, int index);
 
 } // namespace toil

@@ -1021,7 +1021,7 @@ TEST (moversMove, "a mover keeps its knob inside the span shown on screen")
             for (int i = 0; i < 60000; ++i)
             {
                 for (int j = 0; j < 16; ++j)
-                    movers.listen ({ i % 3000 < 300 ? 0.5f : 0.0f, 0.0f }, patch);
+                    movers.listen ({ i % 3000 < 300 ? 0.5f : 0.0f, 0.0f }, {}, 0, patch);
                 movers.setClock (i * 16 * beatsPerSample, i * 16 / sr, patch);
                 const auto v = movedValue (0.4f, mover, 0.5f, movers.values (patch));
                 low = std::min (low, v);
@@ -1122,7 +1122,7 @@ TEST (manySources, "up to eight sources, LFOs or envelopes, each moving what it'
     low.fill (1.0f);
     for (int i = 0; i < second; ++i)
     {
-        movers.listen ({ i % 4800 < 480 ? 0.7f : 0.0f, 0.0f }, patch);
+        movers.listen ({ i % 4800 < 480 ? 0.7f : 0.0f, 0.0f }, {}, 0, patch);
         movers.setClock (i * beatsPerSample, i / sr, patch);
         const auto v = movers.values (patch);
         for (size_t m = 1; m < low.size(); ++m)
@@ -1136,6 +1136,43 @@ TEST (manySources, "up to eight sources, LFOs or envelopes, each moving what it'
     CHECK (low[(size_t) moverOf (7)] >= 0.0f);
 }
 
+TEST (envelopeInput, "an envelope follows the block it is patched to, and stays on that block when blocks move")
+{
+    Patch patch;
+    patch.count = 3;
+    for (int i = 0; i < 3; ++i)
+        patch.module (i) = Module (Block::Vca);
+    patch.sourceCount = 2;
+    patch.sources[0].kind = patch.sources[1].kind = SourceKind::Envelope;
+    patch.sources[1].envelope.input = fromBlock (1);
+    Movers movers;
+    movers.prepare (48000.0);
+    std::array<Frame, maxModules> blocks {};
+    blocks[1] = { 0.8f, 0.8f };
+    for (int i = 0; i < 4800; ++i)
+        movers.listen ({}, blocks, patch.count, patch); // a silent input, a loud block
+    const auto v = movers.values (patch);
+    CHECK (v.value[(size_t) moverOf (0)] < 0.01f);
+    CHECK (v.value[(size_t) moverOf (1)] > 0.5f);
+
+    auto moved = patch;
+    moveModule (moved, 1, 2);
+    CHECK (moved.source (1).envelope.input == fromBlock (2));
+    moveModule (moved, 0, 2);
+    CHECK (moved.source (1).envelope.input == fromBlock (1));
+    removeModule (moved, 1);
+    CHECK (moved.source (1).envelope.input == dryInput);
+
+    auto shorter = patch;
+    shorter.sources[1].envelope.input = fromBlock (2);
+    removeModule (shorter, 0);
+    CHECK (shorter.source (1).envelope.input == fromBlock (1));
+
+    // Random keeps the cable, unless the new chain is too short for it.
+    const auto rolled = makeRoll (7, patch, {});
+    CHECK (rolled.source (1).envelope.input == (rolled.count > 1 ? fromBlock (1) : dryInput));
+}
+
 TEST (switchedOff, "a switched-off LFO or envelope leaves its knobs where they are set, and Random keeps the switch")
 {
     Movers movers;
@@ -1145,7 +1182,7 @@ TEST (switchedOff, "a switched-off LFO or envelope leaves its knobs where they a
         source.lfo.on = source.envelope.on = false;
     for (int i = 0; i < 4000; ++i)
     {
-        movers.listen ({ i % 400 < 40 ? 0.8f : 0.0f, 0.0f }, patch);
+        movers.listen ({ i % 400 < 40 ? 0.8f : 0.0f, 0.0f }, {}, 0, patch);
         movers.setClock (i * 37 * beatsPerSample, i * 37 / sr, patch);
         for (int m = 1; m <= patch.sourceCount; ++m)
             CHECK (movedValue (0.3f, (Mover) m, 1.0f, movers.values (patch)) == 0.3f);
@@ -1174,7 +1211,7 @@ TEST (envelopeGate, "below the gate the envelope stays at zero, above it the env
         float quietest = 1.0f, loudest = 0.0f;
         for (int i = 0; i < second * 2; ++i)
         {
-            movers.listen ({ level (i), 0.0f }, patch);
+            movers.listen ({ level (i), 0.0f }, {}, 0, patch);
             const auto v = movers.values (patch).value[(size_t) moverOf (4)];
             if (i > second && i % 9600 > 6000)
                 quietest = std::min (quietest, v);

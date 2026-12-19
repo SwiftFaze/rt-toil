@@ -5,71 +5,167 @@
 namespace toil
 {
 
-LfoPane::Bar::Bar (LfoPane& p) : pane (p)
+void switchSource (Processor& processor, int index)
 {
-    setTitle ((p.isEnvelope() ? juce::String ("Envelope ") : juce::String ("LFO ")) + juce::String (p.index + 1) + " on or off");
-    setTooltip ("Click to turn on or off. Off leaves its knobs where they are set.");
-    setMouseCursor (juce::MouseCursor::PointingHandCursor);
-}
-
-void LfoPane::Bar::paint (juce::Graphics& g)
-{
-    const auto& p = paletteOf (*this);
-    const auto on = pane.isOn();
-    g.fillAll (p.raised);
-    g.setColour (p.line);
-    g.fillRect (0, getHeight() - 1, getWidth(), 1);
-
-    const juce::Rectangle<int> marker (10, (getHeight() - 8) / 2, 8, 8);
-    g.setColour (on ? p.text : p.faint);
-    if (on)
-        g.fillRect (marker);
-    else
-        g.drawRect (marker);
-    g.setColour (on || isMouseOver() ? p.text : p.dim);
-    g.setFont (labelFont());
-    g.drawText (pane.name.toUpperCase(), 26, 0, getWidth() - 30, getHeight(), juce::Justification::centredLeft);
-}
-
-void LfoPane::Bar::mouseUp (const juce::MouseEvent& e)
-{
-    if (! contains (e.getPosition()))
+    const auto now = processor.shownPatch();
+    if (index >= now.sourceCount)
         return;
-    if (pane.isEnvelope())
-        pane.changeEnvelope ([] (Envelope& env) { env.on = ! env.on; });
+    auto source = now.source (index);
+    if (source.kind == SourceKind::Envelope)
+        source.envelope.on = ! source.envelope.on;
     else
-        pane.changeLfo ([] (Lfo& l) { l.on = ! l.on; });
+        source.lfo.on = ! source.lfo.on;
+    processor.setSource (index, source);
+}
+
+namespace
+{
+// The drawn handle: a ring with a cross through it, a source's output.
+void drawGrip (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour colour)
+{
+    const auto c = r.getCentre();
+    const auto radius = juce::jmin (r.getWidth(), r.getHeight()) * 0.5f;
+    g.setColour (colour);
+    g.drawEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (c), 1.5f);
+    g.fillRect (juce::Rectangle<float> (radius * 1.2f, 1.5f).withCentre (c));
+    g.fillRect (juce::Rectangle<float> (1.5f, radius * 1.2f).withCentre (c));
+}
 }
 
 //==============================================================================
 
-LfoPane::Moves::Moves (LfoPane& p) : pane (p)
+SourceTile::Grip::Grip (SourceTile& t) : tile (t)
 {
-    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setTooltip ("Drag onto a knob");
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
-void LfoPane::Moves::paint (juce::Graphics& g)
+void SourceTile::Grip::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
-    g.setColour (isMouseOver() ? p.lineStrong : p.line);
-    g.drawRect (getLocalBounds());
-    g.setColour (isMouseOver() ? p.text : p.dim);
-    g.setFont (labelFont());
-    g.drawText (juce::String::fromUTF8 ("\xe2\x86\x92") + juce::String ((int) pane.targets.size()), getLocalBounds(),
-                juce::Justification::centred);
+    const auto hot = isMouseOver() || dragging;
+    if (hot)
+    {
+        g.setColour (p.cyan);
+        g.drawRect (getLocalBounds());
+    }
+    drawGrip (g, getLocalBounds().toFloat().withSizeKeepingCentre (12.0f, 12.0f), hot ? p.cyan : p.dim);
 }
 
-void LfoPane::Moves::mouseUp (const juce::MouseEvent& e)
+void SourceTile::Grip::mouseDrag (const juce::MouseEvent& e)
 {
-    if (! contains (e.getPosition()) || pane.targets.empty())
+    if (dragging || e.getDistanceFromDragStart() < 4)
         return;
-    juce::PopupMenu menu;
-    menu.setLookAndFeel (&getLookAndFeel());
-    menu.addSectionHeader ("MOVES");
-    for (const auto& target : pane.targets)
-        menu.addItem (juce::PopupMenu::Item (target.name).setEnabled (false)
-                          .setColour (target.block >= 0 ? paletteOf (*this).block[(size_t) target.block] : paletteOf (*this).text));
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+    auto* container = juce::DragAndDropContainer::findParentDragContainerFor (this);
+    if (container == nullptr)
+        return;
+    dragging = true;
+    // What's in the hand: the source's name in a cyan box.
+    const auto& p = paletteOf (*this);
+    const auto text = tile.name.toUpperCase();
+    const auto w = juce::roundToInt (juce::GlyphArrangement::getStringWidth (labelFont(), text)) + 16;
+    juce::Image image (juce::Image::ARGB, w, 20, true);
+    {
+        juce::Graphics g (image);
+        g.fillAll (p.ground);
+        g.setColour (p.cyan);
+        g.drawRect (0, 0, w, 20, 1);
+        g.setFont (labelFont());
+        g.drawText (text, 0, 0, w, 20, juce::Justification::centred);
+    }
+    container->startDragging (sourceDragDescription (tile.index), this, juce::ScaledImage (image), false);
+    repaint();
+}
+
+void SourceTile::Grip::mouseUp (const juce::MouseEvent&)
+{
+    dragging = false;
+    repaint();
+}
+
+SourceTile::SourceTile (Processor& p, int i, SourceKind k)
+    : processor (p), index (i), kind (k), grip (*this)
+{
+    setTooltip ("Click to edit");
+    power.onClick = [this] { switchSource (processor, index); };
+    addAndMakeVisible (power);
+    addAndMakeVisible (grip);
+}
+
+void SourceTile::refresh (const Patch& shown, const Movers::Sources& sources, bool isPicked)
+{
+    if (index >= shown.sourceCount)
+        return;
+    patch = shown;
+    name = sourceName (patch, index);
+    live = sources.value[(size_t) moverOf (index)];
+    if (! isEnvelope())
+        cycles = processor.display().shownLfoCycles (index);
+    picked = isPicked;
+    const auto on = patch.source (index).isOn();
+    power.show (on, {});
+    power.setTooltip (on ? "Turn off" : "Turn on");
+    repaint();
+}
+
+void SourceTile::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    const auto on = index < patch.sourceCount && patch.source (index).isOn();
+    g.fillAll (picked ? p.raised : p.ground);
+    g.setColour (picked ? p.text : isMouseOver (true) ? p.lineStrong : p.line);
+    g.drawRect (getLocalBounds());
+
+    g.setFont (labelFont());
+    g.setColour (on ? p.text : p.dim);
+    g.drawFittedText (name.toUpperCase(), 22, 0, getWidth() - 24, 22, juce::Justification::centredLeft, 1, 0.8f);
+
+    // The shape going by, or for an envelope how far it is open now.
+    const auto view = juce::Rectangle<float> (6.0f, 24.0f, (float) getWidth() - 12.0f, (float) getHeight() - 24.0f - 28.0f);
+    g.setColour (p.sunk);
+    g.fillRect (view);
+    if (index >= patch.sourceCount)
+        return;
+    if (isEnvelope())
+    {
+        const auto h = juce::jmax (1.0f, live * view.getHeight());
+        g.setColour (on ? p.dim : p.line);
+        g.fillRect (view.withTrimmedTop (view.getHeight() - h));
+        return;
+    }
+    const auto& lfo = patch.source (index).lfo;
+    const auto seed = lfoSeed (patch.number, index);
+    const auto mid = view.getCentreY(), reach = view.getHeight() * 0.4f;
+    juce::Path path;
+    for (int x = 0; x <= (int) view.getWidth(); ++x)
+    {
+        const auto at = cycles - 1.0 + 1.5 * x / view.getWidth();
+        const juce::Point<float> point { view.getX() + (float) x, mid - lfoShape (lfo.shape, at, lfo.smooth, seed) * reach };
+        if (x == 0)
+            path.startNewSubPath (point);
+        else
+            path.lineTo (point);
+    }
+    g.setColour (on ? p.text : p.dim);
+    g.strokePath (path, juce::PathStrokeType (1.5f));
+    if (on)
+    {
+        const auto nowX = view.getX() + view.getWidth() * (1.0f / 1.5f);
+        g.setColour (p.red);
+        g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre ({ nowX, mid - lfoShape (lfo.shape, cycles, lfo.smooth, seed) * reach }));
+    }
+}
+
+void SourceTile::resized()
+{
+    power.setBounds (2, 1, 20, 20);
+    grip.setBounds (getLocalBounds().removeFromBottom (26).reduced (6, 3));
+}
+
+void SourceTile::mouseUp (const juce::MouseEvent& e)
+{
+    if (contains (e.getPosition()) && onPick)
+        onPick (index);
 }
 
 //==============================================================================
@@ -78,12 +174,12 @@ LfoPane::View::View (LfoPane& p) : pane (p)
 {
     if (! pane.isEnvelope())
     {
-        setTooltip ("Click to pick the shape");
+        setTooltip ("Shape");
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
     else
     {
-        setTooltip ("The loudness of what goes in. Below the line the gate is shut and the envelope falls to zero.");
+        setTooltip ("Input level and threshold");
     }
 }
 
@@ -117,7 +213,7 @@ void LfoPane::View::paint (juce::Graphics& g)
         g.setColour (p.red);
         g.fillRect (area.getRight() - 3.0f, bottom - pane.live * (bottom - top), 3.0f, juce::jmax (1.0f, pane.live * (bottom - top)));
         g.setColour (p.dim);
-        g.drawText ("GATE " + thresholdText (threshold).toUpperCase(), label, juce::Justification::centredLeft);
+        g.drawText ("THRESHOLD " + thresholdText (threshold).toUpperCase(), label, juce::Justification::centredLeft);
     }
     else
     {
@@ -183,15 +279,14 @@ void LfoPane::View::mouseUp (const juce::MouseEvent&)
 //==============================================================================
 
 LfoPane::LfoPane (Processor& p, int i, SourceKind k)
-    : processor (p), index (i), kind (k), bar (*this), moves (*this),
-      remove (Icon::Cross, k == SourceKind::Envelope ? "Remove this envelope. What it moves stays where it is set."
-                                                     : "Remove this LFO. What it moves stays where it is set."),
+    : processor (p), index (i), kind (k),
+      remove (Icon::Cross, "Remove"),
       view (*this),
-      dice (Icon::Dice, k == SourceKind::Envelope ? juce::String ("Randomize this envelope only") : "Randomize this LFO only"),
-      lock (Icon::Unlocked, "Lock this, so Random leaves it alone")
+      dice (Icon::Dice, "Randomise"),
+      lock (Icon::Unlocked, "Lock from Random")
 {
-    addAndMakeVisible (bar);
-    addChildComponent (moves);
+    power.onClick = [this] { switchSource (processor, index); };
+    addAndMakeVisible (power);
     remove.onClick = [this] { processor.removeSource (index); };
     addAndMakeVisible (remove);
     addAndMakeVisible (view);
@@ -202,9 +297,8 @@ LfoPane::LfoPane (Processor& p, int i, SourceKind k)
             .valueText = [this] { return attackText ((float) dials[0]->getValue()); };
         addDial ("Release", initial.release, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.release = v; }); })
             .valueText = [this] { return releaseText ((float) dials[1]->getValue()); };
-        addDial ("Gate", initial.threshold, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.threshold = v; }); })
+        addDial ("Threshold", initial.threshold, [this] (float v) { changeEnvelope ([v] (Envelope& e) { e.threshold = v; }); })
             .valueText = [this] { return thresholdText ((float) dials[2]->getValue()); };
-        dials[2]->setTooltip ("How loud it has to get to open the gate, against the loudest lately. Turned down, the gate stays open.");
     }
     else
     {
@@ -219,10 +313,8 @@ LfoPane::LfoPane (Processor& p, int i, SourceKind k)
             .valueText = [this] { return juce::String (juce::roundToInt (dials[1]->getValue() * 100.0)) + " %"; };
         addDial ("Phase", 0.0f, [this] (float v) { changeLfo ([v] (Lfo& l) { l.phase = v; }); })
             .valueText = [this] { return juce::String (juce::roundToInt (dials[2]->getValue() * 360.0)) + juce::String::fromUTF8 ("\xc2\xb0"); };
-        dials[1]->setTooltip ("Softens the edges of saws, squares and sample & hold");
-        dials[2]->setTooltip ("Where in its cycle it starts");
 
-        sync = std::make_unique<OutlineButton> ("Sync", "Lock the rate to the beat");
+        sync = std::make_unique<OutlineButton> ("Sync", "Tempo sync");
         sync->onClick = [this]
         {
             const auto wanted = ! sync->getToggleState();
@@ -251,10 +343,11 @@ Dial& LfoPane::addDial (const juce::String& label, float initial, std::function<
     const auto param = (int) dials.size() - 1;
     auto& chip = *chips.emplace_back (std::make_unique<MoverChip>());
     chip.setTitle (label + " movement");
-    chip.setTooltip ("What moves the " + label.toLowerCase() + ". Click to choose another LFO or envelope, drag up or down to set how far.");
     chip.onChange = [this, param] (Mover m, float amount) { processor.setSourceMover (index, param, m, amount); };
     chip.onCreate = [this] (SourceKind k) { return addSourceFor (processor, k); };
     addAndMakeVisible (chip);
+    dial.chip = &chip;
+    dial.ownSource = index;
     return dial;
 }
 
@@ -293,11 +386,12 @@ void LfoPane::showShapes()
     });
 }
 
+void LfoPane::setLit (Mover m) { lit = m; }
+
 void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
 {
     if (index >= shown.sourceCount)
         return;
-    const auto wasOn = isOn();
     patch = shown;
     live = sources.value[(size_t) mover()];
     if (isEnvelope())
@@ -308,40 +402,10 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
     if (newName != name)
     {
         name = newName;
-        bar.repaint();
-    }
-
-    std::vector<Target> now;
-    for (int slot = 0; slot < patch.count; ++slot)
-    {
-        const auto& m = patch.module (slot);
-        for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
-            if (m.mover[(size_t) k] == mover() && m.amount[(size_t) k] > 0.0f)
-                now.push_back ({ moduleName (patch, slot) + " " + knobInfo[(size_t) k].name, (int) m.type });
-    }
-    const std::pair<Global, const char*> globals[] { { Global::Mix, "Mix" }, { Global::MorphTime, "Morph time" },
-                                                     { Global::KeepHits, "Keep hits" } };
-    for (const auto& [which, label] : globals)
-        if (processor.movement (which).mover == mover())
-            now.push_back ({ label, -1 });
-    for (int i = 0; i < patch.sourceCount; ++i)
-    {
-        const auto& s = patch.source (i);
-        const auto params = s.kind == SourceKind::Lfo ? juce::StringArray { "Rate", "Smooth", "Phase" }
-                                                      : juce::StringArray { "Attack", "Release", "Gate" };
-        for (int p = 0; p < numSourceParams; ++p)
-            if (s.mover[(size_t) p] == mover() && s.amount[(size_t) p] > 0.0f)
-                now.push_back ({ sourceName (patch, i) + " " + params[p], -1 });
-    }
-    if (now != targets || wasOn != isOn())
-    {
-        targets = std::move (now);
-        moves.setVisible (! targets.empty());
-        moves.setTooltip ("Moves " + juce::String ((int) targets.size()) + (targets.size() == 1 ? " thing" : " things") + ". Click to see which.");
-        moves.repaint();
-        bar.repaint();
         repaint();
     }
+    power.show (isOn(), {});
+    power.setTooltip (isOn() ? "Turn off" : "Turn on");
 
     const auto values = isEnvelope()
         ? std::vector<float> { envelope().attack, envelope().release, envelope().threshold }
@@ -358,6 +422,7 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
         const auto amount = own.amount[d];
         dials[d]->setMotion (knobSpan (values[d], m, amount, sources.unipolar[(size_t) m]),
                              movedValue (values[d], m, amount, sources), m != Mover::None && amount > 0.0f);
+        dials[d]->setLit (lit != Mover::None && m == lit && amount > 0.0f);
         chips[d]->setNames (names);
         chips[d]->set (m, amount);
         chips[d]->setAlpha (alpha);
@@ -369,7 +434,10 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
         sync->setAlpha (alpha);
     }
 
-    showLock (lock, processor.locks().source[(size_t) index], isEnvelope() ? "this envelope" : "this LFO");
+    const auto locked = processor.locks().source[(size_t) index];
+    lock.setToggleState (locked, juce::dontSendNotification);
+    lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
+    lock.setTooltip (locked ? "Unlock" : "Lock from Random");
     view.repaint();
 }
 
@@ -378,33 +446,44 @@ void LfoPane::paint (juce::Graphics& g)
     const auto& p = paletteOf (*this);
     g.fillAll (p.ground);
     g.setColour (p.line);
-    g.fillRect (0, getHeight() - footHeight, getWidth(), 1);
     g.drawRect (getLocalBounds());
+    g.setColour (p.raised);
+    g.fillRect (1, 1, getWidth() - 2, barHeight - 1);
+    g.setColour (p.line);
+    g.fillRect (0, barHeight, getWidth(), 1);
+    g.setColour (isOn() ? p.text : p.dim);
+    g.setFont (labelFont());
+    g.drawText (name.toUpperCase(), barHeight + 2, 0, 160, barHeight, juce::Justification::centredLeft);
 }
 
 void LfoPane::resized()
 {
+    constexpr int icon = 20;
     auto top = getLocalBounds().reduced (1).removeFromTop (barHeight - 1);
-    remove.setBounds (top.removeFromRight (barHeight - 1).reduced (6));
-    bar.setBounds (top);
+    power.setBounds (top.removeFromLeft (barHeight));
+    const auto place = [&top, icon] (juce::Component& c, int w)
+    {
+        c.setBounds (top.removeFromRight (w).withSizeKeepingCentre (w, icon));
+        top.removeFromRight (2);
+    };
+    top.removeFromRight (2);
+    place (remove, icon);
+    top.removeFromRight (6);
+    place (lock, icon);
+    place (dice, icon);
     if (sync != nullptr)
     {
-        sync->setBounds (getWidth() - 50 - (barHeight - 1), 4, 46, barHeight - 8);
-        top.setRight (sync->getX() - 2);
+        top.removeFromRight (6);
+        place (*sync, 56);
     }
-    moves.setBounds (top.removeFromRight (34).reduced (3, 4).translated (-2, 0));
-    auto foot = getLocalBounds().removeFromBottom (footHeight).reduced (8, 6);
-    dice.setBounds (foot.removeFromLeft (28));
-    lock.setBounds (foot.removeFromRight (28));
 
-    // The shape gets the room the knobs don't need.
-    const auto knobsTop = getHeight() - footHeight - cellHeight;
-    view.setBounds (juce::Rectangle<int> (0, barHeight, getWidth(), knobsTop - barHeight).reduced (8, 8));
-    const auto third = getWidth() / 3;
+    auto body = getLocalBounds().withTrimmedTop (barHeight + 1).reduced (8, 4);
+    view.setBounds (body.removeFromLeft (viewWidth));
+    body.removeFromLeft (8);
     for (size_t d = 0; d < dials.size(); ++d)
     {
-        auto cell = juce::Rectangle<int> ((int) d * third, knobsTop, third, cellHeight).reduced (1, 4);
-        chips[d]->setBounds (cell.removeFromBottom (17).reduced (2, 0));
+        auto cell = body.removeFromLeft (cellWidth);
+        chips[d]->setBounds (cell.removeFromBottom (14));
         dials[d]->setBounds (cell);
     }
 }
@@ -412,21 +491,15 @@ void LfoPane::resized()
 //==============================================================================
 
 AddSourceTile::AddSourceTile (Processor& p)
-    : processor (p), add (Icon::Plus, "Add an LFO or an envelope")
+    : processor (p), add (Icon::Plus, "Add LFO or envelope")
 {
     add.onClick = [this, safe = juce::Component::SafePointer<AddSourceTile> (this)]
     {
         juce::PopupMenu menu;
         menu.setLookAndFeel (&getLookAndFeel());
         menu.addSectionHeader ("ADD");
-        juce::PopupMenu::Item lfoItem ("LFO");
-        lfoItem.setID (1).setEnabled (! full);
-        lfoItem.shortcutKeyDescription = "a repeating shape";
-        menu.addItem (lfoItem);
-        juce::PopupMenu::Item envelopeItem ("Envelope");
-        envelopeItem.setID (2).setEnabled (! full);
-        envelopeItem.shortcutKeyDescription = "follows the loudness";
-        menu.addItem (envelopeItem);
+        menu.addItem (1, "LFO", ! full);
+        menu.addItem (2, "Envelope", ! full);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
         {
             if (safe != nullptr && picked > 0)
@@ -440,7 +513,7 @@ void AddSourceTile::refresh (const Patch& patch)
 {
     full = patch.sourceCount >= maxSources;
     add.setEnabled (! full);
-    add.setTooltip (full ? "Eight is the most. Remove one to add another." : "Add an LFO or an envelope");
+    add.setTooltip (full ? "Full" : "Add LFO or envelope");
 }
 
 void AddSourceTile::paint (juce::Graphics& g)
@@ -448,14 +521,11 @@ void AddSourceTile::paint (juce::Graphics& g)
     const auto& p = paletteOf (*this);
     g.setColour (p.line);
     g.drawRect (getLocalBounds());
-    g.setColour (p.dim);
-    g.setFont (labelFont());
-    g.drawText (full ? "FULL" : "ADD", getLocalBounds().withTrimmedTop (LfoPane::barHeight + 44).withHeight (16), juce::Justification::centred);
 }
 
 void AddSourceTile::resized()
 {
-    add.setBounds (getLocalBounds().withTrimmedTop (LfoPane::barHeight).withHeight (44).withSizeKeepingCentre (36, 36));
+    add.setBounds (getLocalBounds().withSizeKeepingCentre (28, 28));
 }
 
 } // namespace toil

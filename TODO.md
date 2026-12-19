@@ -4,7 +4,14 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-18.
 
 ## 1. Next
 
-Nothing queued.
+From Rob's first go with the redesign (2026-12-19):
+
+- [ ] A **+** between blocks, to add one at that place in the chain, not only at the end.
+- [ ] Drag to reorder: a block should move once the mouse is past the middle of its
+      neighbour, not all the way past it. Dragging Delay past OTT now means taking the
+      mouse beyond OTT's far edge; with a wide block that feels broken.
+- [ ] Duplicate: a button that copies a block (knobs, switches, its modulation) next to
+      itself, and one that copies an LFO or envelope.
 
 ## 2. Waiting on Rob
 
@@ -16,6 +23,26 @@ Nothing queued.
 - [ ] Listen to Metal against the first build. Its DSP hasn't changed since then; what had
       is Random rolling its Dry/Wet as low as 55 %. Now it rolls 85 to 100 %. Say if it's
       still off.
+
+## 3. Redesign (`feat/redesign`, brief in docs/redesign.md)
+
+Done: one page at 1280×800, IN/OUT jacks per block, block grid and button sizes, frames
+that group what belongs together, Reroll and Reorder, envelope input, modulation cables
+on the audio cables' path into plugs beside the knobs, even RANDOM/MORPH/OUTPUT frames.
+
+Left to build:
+
+- [x] Chunk 6, wording. Blocks renamed (Euclid, Shifter, Partials, Resonator, Tape, Stereo,
+      Gain), unclear knobs renamed (Transients, Threshold, Size, Mode, Count, Sens, Flip,
+      Rate), help sentences and empty-page notes gone, tooltips cut to a few words, Add menu
+      names only. Saved ids unchanged, so old projects load.
+- [x] Chunk 6, docs. DESIGN.md rewritten for the one page; README updated.
+- [ ] Mix, Transients, Morph time and the LFO settings still show the source name under the
+      knob instead of a cable. Decide whether cables reach them too.
+
+Waiting on Rob:
+
+- [x] Tried in Live: "pretty good". Merged into main and installed (2026-12-19).
 
 ## Done
 

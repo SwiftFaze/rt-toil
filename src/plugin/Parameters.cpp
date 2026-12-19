@@ -203,7 +203,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     seconds.setSkewForCentre (1.5f);
     layout.add (std::make_unique<Float> (key (id::morphTime), "Morph time", seconds, 1.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return duration (v); })),
-                std::make_unique<Float> (key (id::keepHits), "Keep hits", unit, 0.0f, asPercent),
+                std::make_unique<Float> (key (id::keepHits), "Transients", unit, 0.0f, asPercent),
                 std::make_unique<Float> (key (id::output), "Output", juce::NormalisableRange<float> { -24.0f, 12.0f }, 0.0f,
                     Attributes().withStringFromValueFunction ([] (float v, int) { return juce::String (v, 1) + " dB"; })));
 
@@ -254,6 +254,7 @@ void readEnvelope (const juce::XmlElement& e, Envelope& to)
     to.release = unitAttribute (e, "release", to.release);
     to.threshold = unitAttribute (e, "threshold", 0.0f);
     to.on = e.getBoolAttribute ("on", true);
+    to.input = (Route) juce::jlimit (0, 255, e.getIntAttribute ("input", dryInput)); // checked once the blocks are known
 }
 
 Mover moverAttribute (const juce::XmlElement& e, int sourceCount)
@@ -366,6 +367,8 @@ std::unique_ptr<juce::XmlElement> toXml (const Patch& patch)
             e->setAttribute ("release", source.envelope.release);
             e->setAttribute ("threshold", source.envelope.threshold);
             e->setAttribute ("on", source.envelope.on);
+            if (source.envelope.input != dryInput)
+                e->setAttribute ("input", (int) source.envelope.input);
         }
         for (int p = 0; p < numSourceParams; ++p)
             if (source.mover[(size_t) p] != Mover::None)
@@ -470,6 +473,7 @@ Patch patchFromXml (const juce::XmlElement& original)
     for (int i = 0; i < patch.count; ++i)
         if (blockOf (patch.module (i).from) >= patch.count)
             patch.module (i).from = chainEnd;
+    fixEnvelopeInputs (patch); // and an envelope may follow one
     for (int i = patch.count - 1; i >= 0; --i)
         if (gone[(size_t) i])
             removeModule (patch, i);

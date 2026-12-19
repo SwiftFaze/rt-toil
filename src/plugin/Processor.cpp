@@ -359,6 +359,16 @@ void Processor::setSecond (int slot, Route route)
     });
 }
 
+void Processor::setEnvelopeInput (int index, Route route)
+{
+    edit ([&] (Patch& p)
+    {
+        if (index < p.sourceCount && p.source (index).kind == SourceKind::Envelope
+            && (route == dryInput || (blockOf (route) >= 0 && blockOf (route) < p.count)))
+            p.sources[(size_t) index].envelope.input = route;
+    });
+}
+
 void Processor::setReturn (int slot, Route route)
 {
     edit ([&] (Patch& p)

@@ -222,7 +222,7 @@ void checkHosted (const juce::File& pluginFile, const juce::AudioBuffer<float>& 
     });
     check (largestDifference (rolled.audio, dry) > 0.1f, "after a note rolls a sound, Mix at full is not dry");
 
-    parameter (*plugin, "Keep hits")->setValue (0.83f);
+    parameter (*plugin, "Transients")->setValue (0.83f);
     render (*plugin, dry);
     juce::MemoryBlock saved;
     plugin->getStateInformation (saved);
@@ -383,6 +383,13 @@ void checkEditing (Processor& processor, const juce::AudioBuffer<float>& dry)
     check (std::abs (delay.value[(size_t) Knob::DelayFeedback] - 0.9f) < 1.0e-6f && delay.switches[1], "knobs and switches are set");
     const auto played = render (processor, dry).audio;
     check (isFinite (played), "a full chain of eight plays");
+    processor.setInput (0, dryInput);
+    processor.resetModule (0);
+    const auto& fresh = processor.shownPatch().module (0);
+    check (std::abs (fresh.value[(size_t) Knob::DelayFeedback] - knobInfo[(size_t) Knob::DelayFeedback].initial) < 1.0e-6f
+           && ! fresh.switches[1] && fresh.mover[(size_t) Knob::DelayTime] == Mover::None && fresh.input == dryInput,
+           "a block resets to its starting settings and keeps its cable");
+    processor.setInput (0, previousBlock);
     processor.setMovement (Global::Mix, {});
 }
 
@@ -403,6 +410,12 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     envelope.envelope.on = false;
     processor.setSource (4, envelope);
     processor.setMovement (Global::Mix, { moverOf (2), 0.6f });
+    processor.setFolded (1, true);
+    int follower = 0; // the first envelope
+    while (follower < processor.shownPatch().sourceCount && processor.shownPatch().source (follower).kind != SourceKind::Envelope)
+        ++follower;
+    processor.setEnvelopeInput (follower, fromBlock (0));
+    processor.setEnvelopeInput (follower, fromBlock (processor.shownPatch().count)); // past the end: ignored
     processor.getStateInformation (saved);
     Processor reopened (scratch);
     reopened.setStateInformation (saved.getData(), (int) saved.getSize());
@@ -413,7 +426,7 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     {
         const auto& x = a.module (i);
         const auto& y = b.module (i);
-        close = close && x.on == y.on && x.switches == y.switches;
+        close = close && x.on == y.on && x.switches == y.switches && x.folded == y.folded;
         for (int k = x.firstKnob(); k < x.firstKnob() + x.knobCount(); ++k)
             close = close && x.mover[(size_t) k] == y.mover[(size_t) k] && std::abs (x.value[(size_t) k] - y.value[(size_t) k]) < 1.0e-4f
                           && std::abs (x.amount[(size_t) k] - y.amount[(size_t) k]) < 1.0e-4f;
@@ -424,8 +437,12 @@ void checkSaving (Processor& processor, const juce::File& scratch)
     const auto mixMoved = reopened.movement (Global::Mix);
     close = close && mixMoved.mover == moverOf (2) && std::abs (mixMoved.amount - 0.6f) < 1.0e-5f;
     const auto locks = reopened.locks();
-    check (close && locks.module[3] && locks.source[4] && locks.chain,
-           "a project brings back the chain, knobs, switches, movers, sources, what moves Mix, and locks too");
+    check (close && b.module (1).folded && locks.module[3] && locks.source[4] && locks.chain,
+           "a project brings back the chain, knobs, switches, movers, sources, what moves Mix, minimised blocks, and locks too");
+    check (follower < b.sourceCount && b.source (follower).envelope.input == fromBlock (0),
+           "an envelope following a block still follows it after reopening");
+    processor.setFolded (1, false);
+    processor.setEnvelopeInput (follower, dryInput);
     processor.setModuleLocked (3, false);
     processor.setSourceLocked (4, false);
     processor.setChainLocked (false);
@@ -737,8 +754,6 @@ int main (int argc, char* argv[])
             const std::unique_ptr<juce::AudioProcessorEditor> fresh (processor.createEditorAndMakeActive());
             dynamic_cast<Editor&> (*fresh).panel.setLight (false);
             screenshot (*fresh, output.getChildFile ("ui-empty.png"));
-            dynamic_cast<Editor&> (*fresh).panel.showLfoPage (true);
-            screenshot (*fresh, output.getChildFile ("ui-empty-lfos.png"));
             processor.editorBeingDeleted (fresh.get()); // as a host does, or the next editor is this one
         }
         checkEmptyStart (processor, dry);
@@ -767,6 +782,19 @@ int main (int argc, char* argv[])
         processor.recall (all);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-chain.png"));
+
+        // The block grid: one column for Spectral and VCA, three for Delay, and a
+        // minimised Databend.
+        auto grid = withSources();
+        grid.count = 0;
+        for (const auto type : { Block::Spectral, Block::Cuts, Block::Databend, Block::Delay, Block::Vca, Block::Code })
+            grid.module (grid.count++) = Module (type);
+        grid.module (2).folded = true;
+        grid.module (4).on = false;
+        grid.module (3).switches = { true, false, true };
+        processor.recall (grid);
+        render (processor, dry, {}, false);
+        screenshot (*editor, output.getChildFile ("ui-grid.png"));
 
         // The newer blocks, patched: Switch flips between Roll and the dry sound, Mix
         // blends Code with Roll, and Feedback sends Switch back.
@@ -807,11 +835,16 @@ int main (int argc, char* argv[])
         auto gated = processor.shownPatch().source (4);
         gated.envelope.threshold = 0.4f;
         processor.setSource (4, gated);
+        processor.setEnvelopeInput (4, fromBlock (1)); // its cable from the second block
         processor.setMovement (Global::Mix, { moverOf (0), 0.5f });
-        dynamic_cast<Editor&> (*editor).panel.showLfoPage (true);
+        // The envelope's settings in the strip, and what LFO 1 moves ringed.
+        auto& panel = dynamic_cast<Editor&> (*editor).panel;
+        panel.pickSource (4);
+        panel.showTargetsOf (0);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-lfos.png"));
-        dynamic_cast<Editor&> (*editor).panel.showLfoPage (false);
+        panel.showTargetsOf (-1);
+        panel.pickSource (0);
         screenshot (*editor, output.getChildFile ("ui-mix-moved.png"));
         processor.setMovement (Global::Mix, {});
 

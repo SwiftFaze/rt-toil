@@ -5,15 +5,66 @@ namespace toil
 
 namespace
 {
-constexpr int obiWidth = 92, chevronHeight = 72, pad = 16;
-constexpr int headHeight = 68, stripHeight = 104, gap = 8;
-constexpr int blocksTop = headHeight + stripHeight + 12;
+constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
+constexpr int buttonSize = 28; // every button in the head and the deck
+constexpr int headHeight = 56, stripHeight = 116;
+constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
-constexpr int globalsTop = blocksTop + rackHeight + 12, globalsHeight = 84;
-constexpr int deckHeight = 92;
+constexpr int scrollBar = 6;
+constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 120;
+constexpr int trayTop = modTop + modHeight; // the cable tray, under the MODULATION strip
+constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 100;
+constexpr int deckHeight = 72;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
-constexpr int rackWidth = contentWidth, scrollBar = 6;
+constexpr int rackLeft = contentLeft, rackWidth = contentWidth;
+constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
+
+// Nothing global floats: every control outside a block or a source sits in a frame named
+// for what it acts on.
+struct Frames
+{
+    juce::Rectangle<int> input, modulation, random, morph, output;
+};
+
+Frames frames()
+{
+    Frames f;
+    constexpr int inputWidth = 8 + 152 + 6 + buttonSize + 6 + 100 + 6 + 76 + 8;
+    f.input = { contentLeft + contentWidth - inputWidth, 14, inputWidth, headHeight - 16 };
+    f.modulation = { contentLeft, modTop, contentWidth, modHeight };
+    // The three along the bottom: the same edges as the rest, the same gap between them,
+    // MORPH taking what RANDOM and OUTPUT leave.
+    constexpr int randomWidth = 8 + 2 * cellWidth + 6 + 6 + buttonSize + 8;
+    constexpr int outputWidth = 8 + 3 * cellWidth + 2 * cellGap + 8;
+    f.random = { contentLeft, globalsTop, randomWidth, globalsHeight };
+    f.output = { contentLeft + contentWidth - outputWidth, globalsTop, outputWidth, globalsHeight };
+    f.morph = { f.random.getRight() + gap, globalsTop, f.output.getX() - gap - f.random.getRight() - gap, globalsHeight };
+    return f;
+}
+
+// Where a frame's controls go: below its title, inside its rules.
+juce::Rectangle<int> inside (juce::Rectangle<int> frame)
+{
+    return frame.withTrimmedTop (8).withTrimmedBottom (4).reduced (8, 0);
+}
+
+// A hairline box with its name set into the top rule.
+void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
+{
+    const auto font = labelFont();
+    const auto titleWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, title));
+    const auto titleLeft = r.getX() + 10, titleRight = titleLeft + titleWidth + 8;
+    g.setColour (p.line);
+    g.fillRect (r.getX(), r.getY(), titleLeft - r.getX(), 1);
+    g.fillRect (titleRight, r.getY(), r.getRight() - titleRight, 1);
+    g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+    g.fillRect (r.getX(), r.getY(), 1, r.getHeight());
+    g.fillRect (r.getRight() - 1, r.getY(), 1, r.getHeight());
+    g.setColour (p.dim);
+    g.setFont (font);
+    g.drawText (title, titleLeft + 4, r.getY() - 6, titleWidth + 2, 12, juce::Justification::centredLeft, false);
+}
 
 // Faint print grain, so the flat areas don't look like a screen.
 juce::Image makeGrain()
@@ -123,19 +174,19 @@ Panel::Panel (Processor& p)
       forward (Icon::Forward, "Next sound (Right arrow)"),
       star (Icon::Star, "Add to favourites (F)"),
       list (Icon::List, "Favourites"),
-      reset (Icon::Reset, "Clear everything: no blocks, no LFOs. Previous sound brings it back."),
+      reset (Icon::Reset, "Clear all (Left arrow undoes)"),
       source ({ "Live", "Sample" }, "Source"),
-      page ({ "Blocks", "LFOs" }, "Page"),
       playSample (Icon::Play, "Play the sample"),
-      capture ("Capture", "Record what's coming in, then use it as the sample"),
-      load ("Load", "Load a sample file. You can also drop one on the window."),
+      capture ("Capture", "Record input as a sample"),
+      load ("Load", "Load a sample file"),
       strip (p),
-      reroll ("Reroll", "New settings for these blocks, in this order (E)"),
-      reorder ("Reorder", "These blocks, settings and all, in a new order (O)"),
-      morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Keep hits"),
+      reroll ("Reroll", "New settings, same blocks (E)"),
+      reorder ("Reorder", "Same blocks, new order (O)"),
+      chainLock (Icon::Unlocked, "Lock blocks"),
+      morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Transients"),
       mix (p, id::mix, "Mix"), output (p, id::output, "Output"),
       morph (morphNames, "Morph"),
-      record ("Rec", "Record what comes out as a take"),
+      record ("Rec", "Record output as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
       wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p)
 {
@@ -143,8 +194,6 @@ Panel::Panel (Processor& p)
     setWantsKeyboardFocus (true);
 
     obi.onClick = [this] { processor.roll(); refresh(); };
-    reroll.onClick = [this] { processor.reroll(); refresh(); };
-    reorder.onClick = [this] { processor.reorder(); refresh(); };
     chevrons.onClick = [this]
     {
         const auto light = ! processor.library.lightTheme();
@@ -161,7 +210,7 @@ Panel::Panel (Processor& p)
     list.onClick = [this] { showFavourites(); };
     reset.onClick = [this] { processor.reset(); };
 
-    source.setTooltip ("Work on what Live plays, or on a loaded sample");
+    source.setTooltip ("Live input or a sample");
     source.onPick = [this] (int picked)
     {
         if (picked == 1 && processor.sample() == nullptr)
@@ -174,15 +223,18 @@ Panel::Panel (Processor& p)
     capture.onClick = [this] { processor.toggleCapture(); };
     load.onClick = [this] { chooseSample(); };
 
-    morph.setTooltip ("How one sound turns into the next");
+    morph.setTooltip ("Transition between sounds");
     morph.onPick = [this] (int picked)
     {
         auto* parameter = processor.parameters().getParameter (id::morph);
         parameter->setValueNotifyingHost (parameter->convertTo0to1 ((float) picked));
     };
-    keepHits.dial.setTooltip ("Lets the attacks of the original through");
-    mix.dial.setTooltip ("How much of the effect you hear. Zero is the dry sound, untouched.");
-    output.dial.setTooltip ("Level out of the plugin");
+    keepHits.dial.setTooltip ("Let the dry attacks through");
+    reroll.onClick = [this] { processor.reroll(); refresh(); };
+    reorder.onClick = [this] { processor.reorder(); refresh(); };
+    chainLock.onClick = [this] { processor.setChainLocked (! processor.locks().chain); refresh(); };
+    mix.dial.setTooltip ("Dry/wet");
+    output.dial.setTooltip ("Output level");
 
     record.live = true;
     record.onClick = [this] { processor.toggleRecording(); };
@@ -195,26 +247,37 @@ Panel::Panel (Processor& p)
     };
     folder.onClick = [this] { showTakesMenu(); };
 
-    for (auto* viewport : { &rack, &lfoRack })
-    {
-        viewport->setScrollBarsShown (false, true);
-        viewport->setScrollBarThickness (scrollBar);
-        viewport->setSingleStepSizes (24, 24);
-    }
+    rack.setScrollBarsShown (false, true);
+    rack.setScrollBarThickness (scrollBar);
+    rack.setSingleStepSizes (24, 24);
     rack.setViewedComponent (&rackHolder, false);
-    lfoRack.setViewedComponent (&lfoHolder, false);
     rackHolder.addAndMakeVisible (addTile);
     rackHolder.addAndMakeVisible (cables);
-    lfoHolder.addAndMakeVisible (addSourceTile);
     addAndMakeVisible (rack);
-    addChildComponent (lfoRack);
-    page.setTooltip ("The blocks, or the LFOs and envelopes that move their knobs (L)");
-    page.onPick = [this] (int picked) { showLfoPage (picked == 1); };
+    addAndMakeVisible (addSourceTile);
+    addAndMakeVisible (duct);
+    duct.blockAt = [this] (juce::Point<int> at, juce::Rectangle<int>& outline)
+    {
+        const auto view = rack.getBounds().withHeight (rackHeight);
+        for (const auto& pane : panes)
+        {
+            const auto r = pane->getBounds().translated (rack.getX() - rack.getViewPositionX(), rack.getY()).getIntersection (view);
+            if (r.contains (at))
+            {
+                outline = r;
+                return pane->slot();
+            }
+        }
+        return -1;
+    };
+    duct.onFollow = [this] (int envelope, int block) { processor.setEnvelopeInput (envelope, block < 0 ? dryInput : fromBlock (block)); };
+    duct.onMenu = [this] (int envelope) { showFollowMenu (envelope); };
+    duct.onDepth = [this] (int slot, Knob knob, Mover mover, float amount) { processor.setMover (slot, knob, mover, amount); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
     mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
     morphTimeChip.setTitle ("Morph time movement");
-    morphTimeChip.setTooltip ("What moves the morph time. It is read as each new sound starts.");
+    morphTimeChip.setTooltip ("Morph time modulation");
     morphTimeChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::MorphTime, { m, amount }); };
     morphTimeChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
     const auto globalChip = [this] (MoverChip& chip, Global which, const juce::String& title, const juce::String& tip)
@@ -226,12 +289,16 @@ Panel::Panel (Processor& p)
         chip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
         addAndMakeVisible (chip);
     };
-    globalChip (keepHitsChip, Global::KeepHits, "Keep hits movement", {});
+    globalChip (keepHitsChip, Global::KeepHits, "Transients modulation", {});
     for (auto* c : std::initializer_list<juce::Component*> {
-             &obi, &chevrons, &back, &forward, &star, &list, &reset, &page, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
-             &reroll, &reorder, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &morph,
+             &obi, &chevrons, &back, &forward, &star, &list, &reset, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
+             &reroll, &reorder, &chainLock, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &morph,
              &record, &playTake, &folder, &wave, &dragTile })
         addAndMakeVisible (c);
+    // LFOs and envelopes can be dropped on these, as on any block knob.
+    morphTime.dial.chip = &morphTimeChip;
+    keepHits.dial.chip = &keepHitsChip;
+    mix.dial.chip = &mixChip;
 
     setSize (width, height);
     setLight (processor.library.lightTheme());
@@ -261,25 +328,40 @@ void Panel::refresh()
         shownIsFavourite = processor.library.isFavourite (shown);
     }
     rebuildPanes (patch);
-    if (lfoPage)
+
+    // The knobs moved by the source whose tile is under the mouse are ringed.
+    auto hovered = forcedTargets;
+    for (size_t i = 0; i < tiles.size(); ++i)
+        if (tiles[i]->isHovered())
+            hovered = (int) i;
+    lit = hovered >= 0 && hovered < patch.sourceCount ? moverOf (hovered) : Mover::None;
+
+    for (auto& pane : panes)
     {
-        for (auto& pane : lfoPanes)
-            pane->refresh (patch, movers);
-        addSourceTile.refresh (patch);
+        pane->setLit (lit);
+        pane->refresh (patch, movers);
     }
-    else
+    addTile.refresh (patch);
+    for (size_t i = 0; i < tiles.size(); ++i)
+        tiles[i]->refresh (patch, movers, (int) i == pickedSource);
+    if (pickedSource < (int) lfoPanes.size())
     {
-        for (auto& pane : panes)
-            pane->refresh (patch, movers);
-        addTile.refresh (patch);
+        lfoPanes[(size_t) pickedSource]->setLit (lit);
+        lfoPanes[(size_t) pickedSource]->refresh (patch, movers);
     }
+    addSourceTile.refresh (patch);
     const auto names = moverChoices (patch);
     reroll.setEnabled (patch.count > 0);
     reorder.setEnabled (patch.count > 1);
+    const auto chainLocked = processor.locks().chain;
+    chainLock.setToggleState (chainLocked, juce::dontSendNotification);
+    chainLock.setIcon (chainLocked ? Icon::Locked : Icon::Unlocked);
+    chainLock.setTooltip (chainLocked ? "Unlock blocks" : "Lock blocks from Random");
     showMovement (mix, mixChip, Global::Mix, movers, names);
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
     showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
     cables.refresh (patch);
+    updateDuct (patch, hovered); // after the band, so modulation breaks where audio cables cross
 
     back.setEnabled (processor.canGoBack());
     forward.setEnabled (processor.canGoForward());
@@ -289,12 +371,12 @@ void Panel::refresh()
     source.setSelected (processor.usesSample() ? 1 : 0);
     playSample.setEnabled (processor.usesSample());
     playSample.setIcon (processor.isSamplePlaying() ? Icon::Stop : Icon::Play);
-    playSample.setTooltip (! processor.usesSample() ? "Switch the source to Sample to play one"
+    playSample.setTooltip (! processor.usesSample() ? "Choose Sample first"
                            : processor.isSamplePlaying() ? "Stop the sample" : "Play the sample");
     const auto capturing = processor.capture().isRecording();
     capture.setToggleState (capturing, juce::dontSendNotification);
     capture.setButtonText (capturing ? "Stop " + juce::String (processor.capture().seconds(), 1) + " s" : "Capture");
-    capture.setTooltip (capturing ? "Stop, and use what was captured as the sample" : "Record what's coming in, then use it as the sample");
+    capture.setTooltip (capturing ? "Stop and use as sample" : "Record input as a sample");
     strip.repaint();
 
     morph.setSelected (juce::roundToInt (processor.parameters().getRawParameterValue (id::morph)->load()));
@@ -307,7 +389,7 @@ void Panel::refresh()
     playTake.setEnabled (processor.hasTake());
     playTake.setIcon (processor.isTakePlaying() ? Icon::Stop : Icon::Play);
     playTake.setTooltip (processor.isTakePlaying() ? "Stop the take" : "Play the take");
-    record.setTooltip (processor.take().isRecording() ? "Stop recording" : "Record what comes out as a take");
+    record.setTooltip (processor.take().isRecording() ? "Stop recording" : "Record output as a take");
     dragTile.setEnabled (processor.hasTake());
     dragTile.repaint();
     wave.refresh();
@@ -321,6 +403,7 @@ void Panel::showMovement (GlobalDial& global, MoverChip& chip, Global which, con
     const auto where = (float) global.dial.valueToProportionOfLength (global.dial.getValue());
     global.dial.setMotion (knobSpan (where, m.mover, m.amount, movers.unipolar[(size_t) m.mover]),
                            movedValue (where, m.mover, m.amount, movers), m.mover != Mover::None && m.amount > 0.0f);
+    global.dial.setLit (lit != Mover::None && m.mover == lit && m.amount > 0.0f);
     chip.setNames (names);
     chip.set (m.mover, m.amount);
 }
@@ -332,8 +415,14 @@ void Panel::rebuildPanes (const Patch& patch)
     if (lifted != nullptr)
         return;
     std::vector<int> chain, sources;
+    std::vector<bool> folded;
     for (int i = 0; i < patch.count; ++i)
+    {
         chain.push_back ((int) patch.module (i).type);
+        folded.push_back (patch.module (i).folded);
+    }
+    const auto foldsChanged = folded != folds;
+    folds = folded;
     for (int i = 0; i < patch.sourceCount; ++i)
         sources.push_back ((int) patch.source (i).kind);
 
@@ -347,22 +436,37 @@ void Panel::rebuildPanes (const Patch& patch)
             auto& pane = *panes.emplace_back (std::make_unique<BlockPane> (processor, i, patch.module (i).type));
             pane.onLift = [this] (BlockPane& lift, int x) { liftBlock (lift, x); };
             pane.onDrop = [this] { dropBlock(); };
-            pane.onFold = [this] { layOutBlocks(); };
             rackHolder.addAndMakeVisible (pane);
             screenOrder.push_back ((size_t) i);
         }
         layOutBlocks();
+        cables.toFront (false); // the jacks sit over the gaps between the panes
         repaint(); // the empty chain's note comes and goes
+    }
+    else if (foldsChanged)
+    {
+        layOutBlocks();
     }
     if (sources != sourceShape)
     {
+        // One added: show its settings. Otherwise keep the one picked, if it's still there.
+        if (! sourceShape.empty() && sources.size() > sourceShape.size())
+            pickedSource = (int) sources.size() - 1;
+        pickedSource = juce::jlimit (0, juce::jmax (0, (int) sources.size() - 1), pickedSource);
         sourceShape = sources;
+        tiles.clear();
         lfoPanes.clear();
         for (int i = 0; i < patch.sourceCount; ++i)
-            lfoHolder.addAndMakeVisible (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
-        layOutBlocks();
+        {
+            auto& tile = *tiles.emplace_back (std::make_unique<SourceTile> (processor, i, patch.source (i).kind));
+            tile.onPick = [this] (int picked) { pickSource (picked); };
+            addAndMakeVisible (tile);
+            addChildComponent (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
+        }
+        layOutSources();
         repaint();
     }
+    duct.toFront (false); // the cables run over the blocks and tiles
 }
 
 //==============================================================================
@@ -383,32 +487,17 @@ void Panel::paint (juce::Graphics& g)
     g.setColour (p.lineStrong);
     for (const auto x : { contentLeft - 1, contentLeft + contentWidth })
     {
-        g.fillRect (x - 5, 9, 11, 1); // registration crosses
-        g.fillRect (x, 4, 1, 11);
+        g.fillRect (x - 5, 6, 11, 1); // registration crosses, clear of the INPUT frame
+        g.fillRect (x, 1, 1, 11);
     }
 
-    if (! lfoPage)
-    {
-        g.setColour (p.dim);
-        g.setFont (labelFont());
-        g.drawText ("MORPH", morph.getX(), morph.getBottom(), morph.getWidth(), 22, juce::Justification::centred);
-    }
+    const auto f = frames();
+    drawFrame (g, p, f.input, "INPUT");
+    drawFrame (g, p, f.modulation, "MODULATION");
+    drawFrame (g, p, f.random, "RANDOM");
+    drawFrame (g, p, f.morph, "MORPH");
+    drawFrame (g, p, f.output, "OUTPUT");
 
-    // An empty page says what goes there and how to get it, beside the + that adds it.
-    const auto emptyNote = [&] (const juce::String& title, const juce::String& body)
-    {
-        auto area = juce::Rectangle<int> (contentLeft + AddTile::width + 28, panesTop + BlockPane::barHeight + 6, 420, 120);
-        g.setColour (p.text);
-        g.setFont (labelFont());
-        g.drawText (title, area.removeFromTop (20), juce::Justification::centredLeft);
-        g.setColour (p.dim);
-        g.setFont (font (Face::Text, 15.0f));
-        g.drawFittedText (body, area.removeFromTop (48), juce::Justification::topLeft, 3, 1.0f);
-    };
-    if (! lfoPage && chainShape.empty())
-        emptyNote ("NO BLOCKS YET", "Add one with +, or press Random to build a whole chain. With no blocks, the sound passes through untouched.");
-    if (lfoPage && sourceShape.empty())
-        emptyNote ("NO LFOS OR ENVELOPES YET", "Add one with +, or choose New LFO from the + under any knob.");
 
     // Deck
     const auto& take = processor.take();
@@ -421,19 +510,22 @@ void Panel::paint (juce::Graphics& g)
     g.setColour (p.text);
     g.setFont (font (Face::Display, 22.0f));
     g.drawText (juce::String::formatted ("%02d:%02d", (int) seconds / 60, (int) seconds % 60),
-                contentLeft + 84, height - deckHeight, 92, deckHeight, juce::Justification::centredLeft, false);
+                contentLeft + 84, height - deckHeight, 96, deckHeight, juce::Justification::centredLeft, false);
 }
 
 void Panel::layOutBlocks()
 {
     // Spans go by place on screen. A block being dragged has its jack where the pane is
     // now, and the cables show where it would land.
-    int x = 0, liftedTo = -1;
+    // From the left: the dry input, then each block with a jack gap after it, OUT, and the
+    // tile that adds a block.
+    const auto first = panes.empty() ? 0 : CableBand::lead + CableBand::gap;
+    int x = first, liftedTo = -1;
     std::vector<juce::Range<int>> spans;
     for (const auto i : screenOrder)
     {
         auto& pane = *panes[i];
-        const auto w = pane.width();
+        const auto w = BlockPane::widthFor (pane.type(), folds[i]);
         if (&pane == lifted)
         {
             liftedTo = (int) spans.size();
@@ -444,35 +536,234 @@ void Panel::layOutBlocks()
             pane.setBounds (x, CableBand::height, w, BlockPane::height);
             spans.push_back ({ x, x + w });
         }
-        x += w + gap;
+        x += w + CableBand::gap;
     }
-    addTile.setBounds (x, CableBand::height, AddTile::width, BlockPane::height);
-    rackHolder.setSize (juce::jmax (rack.getWidth(), x + AddTile::width), rackHeight);
-    cables.setBounds (0, 0, rackHolder.getWidth(), CableBand::height);
-    cables.setLayout (std::move (spans), x - gap, lifted != nullptr ? lifted->slot() : -1, liftedTo);
+    const auto addAt = panes.empty() ? 0 : x + CableBand::lead + gap;
+    addTile.setBounds (addAt, CableBand::height, AddTile::width, BlockPane::height);
+    rackHolder.setSize (juce::jmax (rack.getWidth(), addAt + AddTile::width), rackHeight);
+    cables.setBounds (0, 0, rackHolder.getWidth(), rackHeight);
+    cables.setLayout (std::move (spans), lifted != nullptr ? lifted->slot() : -1, liftedTo);
 
-    x = 0;
-    for (auto& pane : lfoPanes)
-    {
-        pane->setBounds (x, 0, LfoPane::width, rackHeight);
-        x += LfoPane::width + gap;
-    }
-    addSourceTile.setBounds (x, 0, AddSourceTile::width, rackHeight);
-    lfoHolder.setSize (juce::jmax (lfoRack.getWidth(), x + AddSourceTile::width), rackHeight);
 }
 
-void Panel::showLfoPage (bool show)
+// The modulation cables take the same way as the audio ones. Each source has a lane: out
+// of the bottom of its tile into the tray under the MODULATION strip, left to the margin
+// beside the RANDOM bar, up it, and right along the top of the band over the blocks,
+// above the audio cables. It comes down in the gap left of each block it moves (between
+// that gap's OUT and IN jacks), turns in above its knob's row and drops into a plug beside
+// the knob. Lanes nest at every corner: lane 0 is innermost. Where a cable has to pass
+// an audio cable, or another source's lane, it breaks and the other runs over it.
+void Panel::updateDuct (const Patch& patch, int hovered)
 {
-    lfoPage = show;
-    page.setSelected (show ? 1 : 0);
-    rack.setVisible (! show);
-    lfoRack.setVisible (show);
-    // The LFO page has no use for the controls that only matter to Random and morphing.
-    for (auto* c : std::initializer_list<juce::Component*> { &reroll, &reorder, &morph, &morphTime.dial,
-                                                             &morphTimeChip, &keepHits.dial, &keepHitsChip })
-        c->setVisible (! show);
+    const auto& p = paletteOf (*this);
+    const juce::Rectangle<int> tray (obiWidth, trayTop, contentLeft + contentWidth - obiWidth, Duct::height);
+    const auto viewLeft = (float) rack.getX(), viewRight = (float) (rack.getX() + rack.getMaximumVisibleWidth());
+    const auto inView = [&] (float x) { return x >= viewLeft && x <= viewRight; };
+    const auto paneOrigin = [&] (const BlockPane& pane)
+    {
+        return juce::Point<float> ((float) (rack.getX() - rack.getViewPositionX() + pane.getX()), (float) (rack.getY() + pane.getY()));
+    };
+    const auto outer = [] (int i) { return (float) (maxSources - 1 - i); };
+    const auto trayY = [&] (int i) { return (float) trayTop + 3.0f + 2.0f * (float) i; };                // lane 0 top
+    const auto trunkX = [&] (int i) { return (float) obiWidth + 2.0f + 1.5f * outer (i); };             // lane 0 right
+    const auto bandY = [&] (int i) { return (float) blocksTop + 2.0f + 2.0f * outer (i); };             // lane 0 lowest
+    const auto audioAt = [&] (float x)
+    {
+        auto ys = cables.crossings (x - (float) rack.getX() + (float) rack.getViewPositionX());
+        for (auto& y : ys)
+            y += (float) blocksTop;
+        return ys;
+    };
+
+    // Where each source comes down, block by block: deeper rows further left in the gap,
+    // so no cable's turn-in crosses another's way down.
+    struct Target { const BlockPane* pane; std::vector<BlockPane::Socket> sockets; float deepest = 0.0f; float x = 0.0f; };
+    std::vector<std::vector<Target>> targets ((size_t) patch.sourceCount);
+    for (const auto& pane : panes)
+    {
+        std::vector<std::pair<int, Target>> entering;
+        for (const auto& socket : pane->sockets (patch))
+        {
+            const auto i = sourceOf (socket.mover);
+            if (i < 0 || i >= patch.sourceCount)
+                continue;
+            auto it = std::find_if (entering.begin(), entering.end(), [i] (const auto& e) { return e.first == i; });
+            if (it == entering.end())
+            {
+                entering.push_back ({ i, Target { pane.get(), {}, 0.0f, 0.0f } });
+                it = entering.end() - 1;
+            }
+            it->second.sockets.push_back (socket);
+            it->second.deepest = juce::jmax (it->second.deepest, (float) socket.rowTop);
+        }
+        std::sort (entering.begin(), entering.end(), [] (const auto& a, const auto& b) { return a.second.deepest > b.second.deepest; });
+        const auto gutterLeft = paneOrigin (*pane).x - (float) CableBand::gap;
+        for (size_t k = 0; k < entering.size(); ++k)
+        {
+            entering[k].second.x = gutterLeft + 13.5f + 1.5f * (float) (k % 5);
+            targets[(size_t) entering[k].first].push_back (entering[k].second);
+        }
+    }
+    std::vector<float> farthest ((size_t) patch.sourceCount, -1.0f);
+    for (int i = 0; i < patch.sourceCount; ++i)
+        for (const auto& t : targets[(size_t) i])
+            farthest[(size_t) i] = juce::jmax (farthest[(size_t) i], juce::jlimit (viewLeft, viewRight, t.x));
+
+    std::vector<Duct::Run> runs;
+    std::vector<Duct::Plug> plugs;
+    std::vector<Duct::Socket> sockets;
+    for (int i = 0; i < patch.sourceCount && i < (int) tiles.size(); ++i)
+    {
+        const auto& tile = *tiles[(size_t) i];
+        const auto tileBottom = (float) tile.getBottom() + 3.0f;
+        const auto lane = bandY (i);
+
+        Duct::Run run;
+        run.colour = p.cyan;
+        run.lit = i == hovered;
+        for (const auto& t : targets[(size_t) i])
+        {
+            const auto origin = paneOrigin (*t.pane);
+            if (! inView (t.x))
+                continue; // scrolled away: the lane runs to the edge
+            // Down from the band to the deepest row, breaking under every audio cable and
+            // every lower lane that runs past.
+            const auto bottom = origin.y + t.deepest + 1.0f;
+            run.path.startNewSubPath (t.x, lane);
+            run.path.lineTo (t.x, bottom);
+            for (const auto y : audioAt (t.x))
+                if (y > lane && y < bottom)
+                    run.gaps.push_back ({ t.x, y });
+            for (int j = 0; j < patch.sourceCount; ++j)
+                if (j != i && bandY (j) > lane && farthest[(size_t) j] >= t.x)
+                    run.gaps.push_back ({ t.x, bandY (j) });
+            auto shared = 0;
+            for (const auto& socket : t.sockets)
+            {
+                const auto centre = origin + socket.centre.toFloat();
+                const auto plugX = socket.column < 0 ? centre.x : centre.x - (float) socket.radius - 10.0f;
+                if (! inView (plugX))
+                    continue;
+                const auto alongY = origin.y + (float) socket.rowTop + 1.0f + 2.0f * (float) (shared++ % 3);
+                run.path.startNewSubPath (t.x, alongY);
+                run.path.lineTo (plugX, alongY);
+                run.path.lineTo (plugX, centre.y);
+                Duct::Plug plug;
+                plug.slot = t.pane->slot();
+                plug.knob = socket.knob;
+                plug.mover = socket.mover;
+                plug.amount = socket.amount;
+                plug.box = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ plugX, centre.y });
+                plug.name = sourceName (patch, i);
+                plugs.push_back (plug);
+            }
+        }
+        if (! targets[(size_t) i].empty())
+        {
+            // Tile, down to the tray, left, up the margin, along the band.
+            const juce::Point<float> out ((float) tile.getRight() - 12.0f, tileBottom);
+            run.path.startNewSubPath (out);
+            run.path.lineTo (out.x, trayY (i));
+            run.path.lineTo (trunkX (i), trayY (i));
+            run.path.lineTo (trunkX (i), lane);
+            run.path.lineTo (farthest[(size_t) i], lane);
+            run.ends.push_back (out);
+            runs.push_back (std::move (run));
+        }
+
+        if (patch.source (i).kind != SourceKind::Envelope)
+            continue;
+        // An envelope's IN, and the cable the same way back from the block it follows: up
+        // from its OUT jack to the band, left, down the margin, along the tray to the tile.
+        const juce::Point<float> in ((float) tile.getX() + 12.0f, tileBottom);
+        Duct::Socket socket;
+        socket.source = i;
+        socket.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (in);
+        socket.colour = juce::Colours::transparentBlack;
+        socket.tip = sourceName (patch, i) + " follows Input";
+        const auto b = blockOf (patch.source (i).envelope.input);
+        if (b >= 0 && b < patch.count)
+        {
+            const auto colour = p.block[(size_t) patch.module (b).type];
+            socket.colour = colour;
+            socket.tip = sourceName (patch, i) + " follows " + moduleName (patch, b);
+            for (const auto& pane : panes)
+                if (pane->slot() == b)
+                {
+                    Duct::Run from;
+                    from.colour = colour;
+                    from.lit = i == hovered;
+                    const auto jackX = paneOrigin (*pane).x + (float) pane->getWidth() + (float) CableBand::jackSize * 0.5f + 2.0f;
+                    const auto jackTop = (float) (blocksTop + CableBand::jackY - CableBand::jackSize / 2);
+                    const auto x = juce::jlimit (viewLeft, viewRight, jackX);
+                    const auto y = lane + 1.0f, left = trunkX (i) - 1.0f, low = trayY (i) + 1.0f;
+                    from.path.startNewSubPath (x, inView (jackX) ? jackTop : y);
+                    from.path.lineTo (x, y);
+                    from.path.lineTo (left, y);
+                    from.path.lineTo (left, low);
+                    from.path.lineTo (in.x, low);
+                    from.path.lineTo (in.x, in.y + 4.0f);
+                    if (inView (jackX))
+                        for (const auto ay : audioAt (x))
+                            if (ay > y && ay < jackTop)
+                                from.gaps.push_back ({ x, ay });
+                    runs.push_back (std::move (from));
+                }
+        }
+        sockets.push_back (socket);
+    }
+    duct.set ({}, tray, std::move (runs), std::move (plugs), std::move (sockets));
+}
+
+void Panel::showFollowMenu (int envelope)
+{
+    const auto patch = processor.shownPatch();
+    if (envelope >= patch.sourceCount)
+        return;
+    const auto current = patch.source (envelope).envelope.input;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addSectionHeader (sourceName (patch, envelope).toUpperCase() + " FOLLOWS");
+    menu.addItem (1, "Input", true, current == dryInput);
+    for (int b = 0; b < patch.count; ++b)
+        menu.addItem (2 + b, moduleName (patch, b), true, current == fromBlock (b));
+    menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(),
+                        [safe = juce::Component::SafePointer<Panel> (this), envelope] (int picked)
+    {
+        if (safe != nullptr && picked > 0)
+            safe->processor.setEnvelopeInput (envelope, picked == 1 ? dryInput : fromBlock (picked - 2));
+    });
+}
+
+// The tiles from the left, then the +, and the picked one's settings at the right.
+void Panel::layOutSources()
+{
+    const auto area = inside (frames().modulation);
+    auto x = area.getX();
+    for (auto& tile : tiles)
+    {
+        tile->setBounds (x, area.getY(), SourceTile::width, area.getHeight());
+        x += SourceTile::width + 4;
+    }
+    addSourceTile.setBounds (x, area.getY(), AddSourceTile::width, area.getHeight());
+    for (size_t i = 0; i < lfoPanes.size(); ++i)
+    {
+        lfoPanes[i]->setBounds (area.getRight() - LfoPane::width, area.getY(), LfoPane::width, area.getHeight());
+        lfoPanes[i]->setVisible ((int) i == pickedSource);
+    }
+}
+
+void Panel::pickSource (int index)
+{
+    pickedSource = index;
+    layOutSources();
     refresh();
-    repaint();
+}
+
+void Panel::showTargetsOf (int index)
+{
+    forcedTargets = index;
+    refresh();
 }
 
 void Panel::liftBlock (BlockPane& pane, int x)
@@ -490,13 +781,13 @@ void Panel::liftBlock (BlockPane& pane, int x)
         if (panes[i].get() != &pane)
             others.push_back (i);
     size_t at = 0;
-    int left = 0;
+    int left = CableBand::lead + CableBand::gap;
     for (; at < others.size(); ++at)
     {
-        const auto ow = panes[others[at]]->width();
+        const auto ow = BlockPane::widthFor (panes[others[at]]->type(), folds[others[at]]);
         if (centre < left + ow / 2)
             break;
-        left += ow + gap;
+        left += ow + CableBand::gap;
     }
     others.insert (others.begin() + (std::ptrdiff_t) at, (size_t) pane.slot());
     screenOrder = others;
@@ -524,49 +815,70 @@ void Panel::dropBlock()
 
 void Panel::resized()
 {
+    duct.setBounds (getLocalBounds());
     obi.setBounds (0, 0, obiWidth, height - chevronHeight);
     chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
 
-    constexpr auto buttonSize = 32, buttonTop = (headHeight - buttonSize) / 2;
+    const auto f = frames();
+    constexpr auto buttonTop = (headHeight - buttonSize) / 2;
     auto x = contentLeft + 326;
     for (auto* button : { &back, &forward, &star, &list, &reset })
     {
         button->setBounds (x, buttonTop, buttonSize, buttonSize);
         x += buttonSize + 6;
     }
-    page.setBounds (x + 6, buttonTop, 136, buttonSize);
-    x = contentLeft + contentWidth - 384;
-    source.setBounds (x, buttonTop, 152, buttonSize);
-    playSample.setBounds (x + 160, buttonTop, buttonSize, buttonSize);
-    capture.setBounds (x + 200, buttonTop, 100, buttonSize);
-    load.setBounds (x + 308, buttonTop, 76, buttonSize);
+
+    auto input = inside (f.input);
+    source.setBounds (input.removeFromLeft (152));
+    input.removeFromLeft (6);
+    playSample.setBounds (input.removeFromLeft (buttonSize));
+    input.removeFromLeft (6);
+    capture.setBounds (input.removeFromLeft (100));
+    input.removeFromLeft (6);
+    load.setBounds (input);
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
-    rack.setBounds (contentLeft, blocksTop, rackWidth, rackHeight + scrollBar + 2);
-    lfoRack.setBounds (contentLeft, blocksTop, contentWidth, rackHeight + scrollBar + 2);
+    rack.setBounds (rackLeft, blocksTop, rackWidth, rackHeight + scrollBar + 2);
     layOutBlocks();
+    layOutSources();
 
-    const auto dial = [] (Dial& d, int left) { d.setBounds (left, globalsTop, 92, globalsHeight - 4); };
-    const auto moved = [] (Dial& d, MoverChip& chip, int left)
+    // A dial with what moves it underneath.
+    const auto moved = [] (Dial& d, MoverChip* chip, juce::Rectangle<int> cell)
     {
-        d.setBounds (left, globalsTop, 92, globalsHeight - 8);
-        chip.setBounds (left, globalsTop + globalsHeight - 8, 92, 17);
+        d.setBounds (cell.removeFromTop (dialHeight));
+        if (chip != nullptr)
+            chip->setBounds (cell.removeFromTop (chipHeight));
     };
-    reroll.setBounds (contentLeft, globalsTop + 4, 92, 32);
-    reorder.setBounds (contentLeft, globalsTop + 44, 92, 32);
-    morph.setBounds (contentLeft + 116, globalsTop + 22, 380, 32);
-    moved (morphTime.dial, morphTimeChip, contentLeft + 508);
-    moved (keepHits.dial, keepHitsChip, contentLeft + 640);
-    moved (mix.dial, mixChip, contentLeft + contentWidth - 196);
-    dial (output.dial, contentLeft + contentWidth - 92);
+    auto morphArea = inside (f.morph);
+    const auto knobMiddle = morphArea.getY() + (dialHeight - 16) / 2; // 16 is the dial's label
+    auto random = inside (f.random).withY (knobMiddle - buttonSize / 2).withHeight (buttonSize);
+    reroll.setBounds (random.removeFromLeft (cellWidth));
+    random.removeFromLeft (6);
+    reorder.setBounds (random.removeFromLeft (cellWidth));
+    random.removeFromLeft (6);
+    chainLock.setBounds (random.removeFromLeft (buttonSize));
+    moved (morphTime.dial, &morphTimeChip, morphArea.removeFromRight (cellWidth));
+    morphArea.removeFromRight (12);
+    morph.setBounds (morphArea.withY (knobMiddle - buttonSize / 2).withHeight (buttonSize));
 
-    const auto deckTop = height - deckHeight;
-    record.setBounds (contentLeft, deckTop + 28, 72, 36);
-    wave.setBounds (contentLeft + 184, deckTop + 12, contentWidth - 184 - 224, deckHeight - 24);
+    auto out = inside (f.output);
+    const auto next = [&out]
+    {
+        auto cell = out.removeFromLeft (cellWidth);
+        out.removeFromLeft (cellGap);
+        return cell;
+    };
+    moved (keepHits.dial, &keepHitsChip, next());
+    moved (mix.dial, &mixChip, next());
+    moved (output.dial, nullptr, next());
+
+    const auto deckTop = height - deckHeight, deckButtonTop = deckTop + (deckHeight - buttonSize) / 2;
+    record.setBounds (contentLeft, deckButtonTop, 72, buttonSize);
+    wave.setBounds (contentLeft + 184, deckTop + 10, contentWidth - 184 - 224, deckHeight - 20);
     const auto right = contentLeft + contentWidth;
-    playTake.setBounds (right - 212, deckTop + 28, 36, 36);
-    dragTile.setBounds (right - 168, deckTop + 28, 124, 36);
-    folder.setBounds (right - 36, deckTop + 28, 36, 36);
+    playTake.setBounds (right - 212, deckButtonTop, buttonSize, buttonSize);
+    dragTile.setBounds (right - 172, deckButtonTop, 128, buttonSize);
+    folder.setBounds (right - buttonSize, deckButtonTop, buttonSize, buttonSize);
 }
 
 bool Panel::keyPressed (const juce::KeyPress& key)
@@ -582,8 +894,6 @@ bool Panel::keyPressed (const juce::KeyPress& key)
         reorder.onClick();
     else if (letter == 'f')
         star.onClick();
-    else if (letter == 'l')
-        showLfoPage (! lfoPage);
     else if (key.isKeyCode (juce::KeyPress::leftKey))
         processor.goBack();
     else if (key.isKeyCode (juce::KeyPress::rightKey))

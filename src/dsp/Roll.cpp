@@ -277,10 +277,12 @@ void takeSources (Patch& patch, const Patch& target, const std::array<bool, maxS
         auto& s = patch.sources[i];
         const auto& to = target.sources[i];
         const auto lfoOn = s.lfo.on, envOn = s.envelope.on;
+        const auto follows = s.envelope.input; // a cable, so Random leaves it
         s.lfo = to.lfo;
         s.envelope = to.envelope;
         s.lfo.on = lfoOn;
         s.envelope.on = envOn;
+        s.envelope.input = follows;
     }
 }
 
@@ -492,6 +494,7 @@ Patch makeRoll (int number, const Patch& given, const Locks& locks)
     }
 
     takeSources (patch, target, locks.source);
+    fixEnvelopeInputs (patch);
     return patch;
 }
 

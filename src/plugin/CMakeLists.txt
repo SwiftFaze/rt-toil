@@ -14,6 +14,7 @@ juce_add_binary_data(toil_fonts NAMESPACE fonts SOURCES
 set(TOIL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BlockPane.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Controls.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Duct.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Editor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/LfoPane.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Library.cpp

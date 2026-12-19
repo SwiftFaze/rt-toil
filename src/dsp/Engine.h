@@ -73,7 +73,9 @@ public:
     void prepare (double sampleRate);
     void reset();
     void restartDrift() { drift.fill (0.0); last = {}; }
-    void listen (Frame source, const Patch&);
+    // source is the dry input; blocks what each block put out last, for envelopes that
+    // follow one.
+    void listen (Frame source, const std::array<Frame, maxModules>& blocks, int blockCount, const Patch&);
     // Moves the clock on, and with it any LFO whose rate is being moved.
     void setClock (double newBeat, double newSeconds, const Patch&);
     Sources values (const Patch&) const;

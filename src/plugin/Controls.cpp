@@ -139,8 +139,104 @@ void Dial::setMotion (KnobSpan newSpan, float now, bool isMoving)
     repaint();
 }
 
+PowerSquare::PowerSquare() : Button ("Power")
+{
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setWantsKeyboardFocus (false);
+}
+
+void PowerSquare::show (bool nowOn, juce::Colour newColour)
+{
+    if (on == nowOn && colour == newColour)
+        return;
+    on = nowOn;
+    colour = newColour;
+    repaint();
+}
+
+void PowerSquare::paintButton (juce::Graphics& g, bool over, bool)
+{
+    const auto& p = paletteOf (*this);
+    const auto marker = getLocalBounds().withSizeKeepingCentre (10, 10);
+    const auto c = colour.isTransparent() ? p.text : colour;
+    g.setColour (on ? c : over ? c : p.faint);
+    if (on)
+        g.fillRect (marker);
+    else
+        g.drawRect (marker);
+    if (over)
+    {
+        g.setColour (p.text);
+        g.drawRect (marker.expanded (3));
+    }
+}
+
+juce::String sourceDragDescription (int source) { return "source:" + juce::String (source); }
+
+int sourceFromDragDescription (const juce::var& description)
+{
+    const auto text = description.toString();
+    return text.startsWith ("source:") ? text.fromFirstOccurrenceOf (":", false, false).getIntValue() : -1;
+}
+
+void Dial::setLit (bool on)
+{
+    if (lit == on)
+        return;
+    lit = on;
+    repaint();
+}
+
+bool Dial::dropWanted() const
+{
+    if (chip == nullptr || ! isEnabled())
+        return false;
+    const auto* container = juce::DragAndDropContainer::findParentDragContainerFor (const_cast<Dial*> (this));
+    if (container == nullptr || ! container->isDragAndDropActive())
+        return false;
+    const auto source = sourceFromDragDescription (container->getCurrentDragDescription());
+    return source >= 0 && source != ownSource;
+}
+
+bool Dial::isInterestedInDragSource (const SourceDetails& details)
+{
+    const auto source = sourceFromDragDescription (details.description);
+    return chip != nullptr && isEnabled() && source >= 0 && source != ownSource;
+}
+
+void Dial::itemDragEnter (const SourceDetails&)
+{
+    dropOver = true;
+    repaint();
+}
+
+void Dial::itemDragExit (const SourceDetails&)
+{
+    dropOver = false;
+    repaint();
+}
+
+void Dial::itemDropped (const SourceDetails& details)
+{
+    dropOver = false;
+    if (onTouch)
+        onTouch();
+    chip->assign (moverOf (sourceFromDragDescription (details.description)));
+    repaint();
+}
+
 void Dial::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu())
+    {
+        if (chip != nullptr)
+        {
+            if (onTouch)
+                onTouch();
+            chip->showMenu();
+        }
+        return;
+    }
     if (onTouch)
         onTouch();
     Slider::mouseDown (e);
@@ -193,6 +289,15 @@ void Dial::paint (juce::Graphics& g)
         hand (liveValue, radius - 2.0f, radius + 6.0f, 3.0f, p.red);
     }
 
+    // A ring says this knob takes the source in the hand, or is moved by the tile under the
+    // mouse.
+    if (dropOver || lit || dropWanted())
+    {
+        g.setColour (dropOver ? p.cyan : lit ? p.cyan.withAlpha (0.8f) : p.cyan.withAlpha (0.35f));
+        const auto ring = juce::jmin (radius + 7.0f, juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 1.5f);
+        g.drawEllipse (juce::Rectangle<float> (ring * 2.0f, ring * 2.0f).withCentre (centre), dropOver ? 2.5f : 1.5f);
+    }
+
     const auto active = isMouseOverOrDragging() && isEnabled() && valueText;
     g.setFont (active ? font (Face::Mono, 11.0f) : labelFont());
     g.setColour (active ? p.text : p.dim);
@@ -204,7 +309,7 @@ void Dial::paint (juce::Graphics& g)
 
 MoverChip::MoverChip()
 {
-    setTooltip ("What moves this knob. Click to choose, drag up or down to set how far.");
+    setTooltip ("Drag for depth, click for menu");
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
@@ -230,10 +335,7 @@ void MoverChip::paint (juce::Graphics& g)
     const auto& p = paletteOf (*this);
     const auto area = getLocalBounds();
     if (mover == Mover::None)
-    {
-        drawIcon (g, Icon::Plus, area.toFloat().withSizeKeepingCentre (9.0f, 9.0f), isMouseOver() ? p.text : p.lineStrong);
         return;
-    }
     g.setFont (font (Face::Mono, 11.0f));
     g.setColour (isMouseOver() ? p.text : p.dim);
     g.drawText (dragged ? juce::String (juce::roundToInt (amount * 100.0f)) + " %" : names[(int) mover],
@@ -275,11 +377,25 @@ void MoverChip::mouseUp (const juce::MouseEvent&)
         repaint();
         return;
     }
+    showMenu();
+}
+
+void MoverChip::assign (Mover next)
+{
+    set (next, next == Mover::None ? 0.0f : amount > 0.0f ? amount : 0.4f);
+    if (onChange)
+        onChange (mover, amount);
+}
+
+void MoverChip::showMenu()
+{
     juce::PopupMenu menu;
     menu.setLookAndFeel (&getLookAndFeel());
-    menu.addSectionHeader ("MOVED BY");
-    for (int i = 0; i < names.size(); ++i)
+    menu.addSectionHeader ("MODULATION");
+    for (int i = 1; i < names.size(); ++i)
         menu.addItem (i + 1, names[i], true, i == (int) mover);
+    if (mover != Mover::None)
+        menu.addItem (1, "Remove " + names[(int) mover]);
     if (onCreate)
     {
         const auto room = names.size() - 1 < maxSources;
@@ -287,7 +403,9 @@ void MoverChip::mouseUp (const juce::MouseEvent&)
         menu.addItem (newLfo, "New LFO", room);
         menu.addItem (newEnvelope, "New envelope", room);
     }
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
+    // At the mouse: on block knobs the chip isn't shown, the cable is.
+    const auto options = isShowing() ? juce::PopupMenu::Options().withTargetComponent (this) : juce::PopupMenu::Options().withMousePosition();
+    menu.showMenuAsync (options, [safe = juce::Component::SafePointer<MoverChip> (this)] (int picked)
     {
         if (safe == nullptr || picked == 0)
             return;

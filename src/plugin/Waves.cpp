@@ -11,7 +11,7 @@ void SourceStrip::setDropping (bool isDropping)
 
 SourceStrip::SourceStrip (Processor& p) : processor (p)
 {
-    setTooltip ("What comes out, coloured by the module changing it most. The lanes show each module in the chain, the ticks each new sound.");
+    setTooltip ("Output, coloured by block");
 }
 
 void SourceStrip::paint (juce::Graphics& g)
@@ -105,19 +105,19 @@ void SourceStrip::paint (juce::Graphics& g)
     const auto note = [&] (const juce::String& text)
     {
         g.setColour (dropping ? p.text : p.dim);
-        g.setFont (font (Face::Text, 15.0f));
+        g.setFont (labelFont());
         g.drawText (text, area, juce::Justification::centred);
     };
     g.setColour (dropping ? p.cyan : p.line);
     g.drawRect (area, dropping ? 2 : 1);
     if (dropping)
-        note ("Drop to use this sample");
+        note ("DROP TO LOAD");
     else if (processor.isLoading())
-        note ("Loading the sample");
+        note ("LOADING");
     else if (empty && sample != nullptr && ! processor.isSamplePlaying())
-        note ("Press play to hear the sample");
+        note ("STOPPED");
     else if (empty && sample == nullptr)
-        note ("Play something in Live, or drop a sample here");
+        note ("NO INPUT");
 }
 
 void SourceStrip::mouseDown (const juce::MouseEvent& e)
@@ -130,7 +130,7 @@ void SourceStrip::mouseDown (const juce::MouseEvent& e)
 
 TakeWave::TakeWave (Processor& p) : processor (p)
 {
-    setTooltip ("Click to play, drag to select, scroll to zoom, drag the selection into Live");
+    setTooltip ("Click to play, drag to select, scroll to zoom");
 }
 
 void TakeWave::refresh()
@@ -168,8 +168,8 @@ void TakeWave::paint (juce::Graphics& g)
     if (take.seconds() <= 0.0)
     {
         g.setColour (p.dim);
-        g.setFont (font (Face::Text, 14.0f));
-        g.drawText ("Press Rec, then keep hitting Random", area, juce::Justification::centred);
+        g.setFont (labelFont());
+        g.drawText ("NO TAKE", area, juce::Justification::centred);
         g.setColour (p.line);
         g.drawRect (area);
         return;
@@ -292,7 +292,7 @@ void TakeWave::dragOut()
 
 DragTile::DragTile (TakeWave& w) : wave (w)
 {
-    setTooltip ("Drag from here onto a track in Live");
+    setTooltip ("Drag onto a Live track");
     setMouseCursor (juce::MouseCursor::DraggingHandCursor);
 }
 
