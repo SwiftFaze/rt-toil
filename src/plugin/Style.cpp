@@ -202,18 +202,56 @@ const Palette& paletteOf (const juce::Component& component)
     return fallback;
 }
 
-void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
+void drawRail (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& name, RailEdge edge)
 {
-    g.setColour (p.ground);
-    g.fillRect (r);
     g.setColour (p.raised);
-    g.fillRect (r.getX(), r.getY(), r.getWidth(), frameBarHeight);
-    g.setColour (p.line);
-    g.fillRect (r.getX(), r.getY() + frameBarHeight - 1, r.getWidth(), 1);
-    g.drawRect (r);
-    g.setColour (p.text);
+    g.fillRect (r);
+    g.setColour (p.lineStrong);
+    g.fillRect (r.getX(), edge == RailEdge::Top ? r.getY() : r.getBottom() - 1, r.getWidth(), 1);
+    const juce::Graphics::ScopedSaveState saved (g);
+    g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi)
+                        .translated ((float) r.getX(), (float) r.getBottom()));
+    g.setColour (p.dim);
     g.setFont (labelFont());
-    g.drawText (title, r.getX() + 10, r.getY(), r.getWidth() - 20, frameBarHeight - 1, juce::Justification::centredLeft, false);
+    g.drawText (name, 0, 0, r.getHeight(), railLabelWidth, juce::Justification::centred, false);
+}
+
+juce::Path cablePath (const std::vector<juce::Point<float>>& points, float cut)
+{
+    // Repeated points and straight-through corners would make zero-length cuts.
+    std::vector<juce::Point<float>> q;
+    for (const auto& pt : points)
+    {
+        if (! q.empty() && q.back().getDistanceFrom (pt) < 0.01f)
+            continue;
+        q.push_back (pt);
+        while (q.size() >= 3)
+        {
+            const auto a = q[q.size() - 3], b = q[q.size() - 2], c = q[q.size() - 1];
+            const auto cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+            if (std::abs (cross) > 0.01f)
+                break;
+            q.erase (q.end() - 2);
+        }
+    }
+    juce::Path path;
+    if (q.size() < 2)
+        return path;
+    const auto toward = [] (juce::Point<float> from, juce::Point<float> to, float d)
+    {
+        const auto length = from.getDistanceFrom (to);
+        return length <= 0.0f ? from : from + (to - from) * (d / length);
+    };
+    std::vector<float> cuts (q.size(), 0.0f);
+    for (size_t i = 1; i + 1 < q.size(); ++i)
+        cuts[i] = juce::jmin (cut, q[i - 1].getDistanceFrom (q[i]) * 0.5f, q[i].getDistanceFrom (q[i + 1]) * 0.5f);
+    path.startNewSubPath (q[0]);
+    for (size_t i = 1; i < q.size(); ++i)
+    {
+        path.lineTo (toward (q[i - 1], q[i], cuts[i - 1]));
+        path.lineTo (toward (q[i], q[i - 1], cuts[i]));
+    }
+    return path;
 }
 
 } // namespace toil

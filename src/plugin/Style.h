@@ -46,9 +46,14 @@ private:
 
 const Palette& paletteOf (const juce::Component&);
 
-// A frame drawn like a block: the ground, a hairline round it, and a raised title bar
-// with the name in mono.
-inline constexpr int frameBarHeight = 24;
-void drawFrame (juce::Graphics&, const Palette&, juce::Rectangle<int>, const juce::String& title);
+// A shelf round the rack: raised, no box, its name upright at the left like the obi's, and
+// a strong line along the edge that faces the rack.
+inline constexpr int railLabelWidth = 28; // the name's column
+enum class RailEdge { Top, Bottom };
+void drawRail (juce::Graphics&, const Palette&, juce::Rectangle<int>, const juce::String& name, RailEdge);
+
+// A cable through these points, every corner cut at 45 degrees (cut pixels each way, or
+// less where a leg is short).
+juce::Path cablePath (const std::vector<juce::Point<float>>&, float cut = 4.0f);
 
 } // namespace toil

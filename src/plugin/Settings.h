@@ -8,14 +8,14 @@ namespace toil
 
 // The settings page, over everything between the head and the deck: how Random builds a
 // sound, which blocks it may use, and where takes go. Every change is saved at once, for
-// every instance.
+// every instance. The gear opens and closes it, or Escape.
 class SettingsPage : public juce::Component
 {
 public:
     explicit SettingsPage (Processor&);
 
     void show();                   // reads the settings as they are now
-    std::function<void()> onClose; // the × or Escape
+    std::function<void()> onClose; // Escape
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -59,7 +59,6 @@ private:
     void refreshTakes();
 
     Processor& processor;
-    IconButton close;
     Range blocks, modulators;
     Segments movement;
     OutlineButton pickMorph, pickTime, defaults;

@@ -1,5 +1,9 @@
 #include "Editor.h"
 
+#include <map>
+#include <numeric>
+#include <tuple>
+
 namespace toil
 {
 
@@ -8,15 +12,15 @@ namespace
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
 constexpr int buttonSize = 28; // every button in the head and the deck
 constexpr int headHeight = 56, stripHeight = 100;
-constexpr int blocksTop = headHeight + stripHeight + gap;
+// The MODULATION shelf over the rack. Its bottom edge is the top wall of the duct, where
+// the sources' outlets are.
+constexpr int modTop = headHeight + stripHeight + gap, modHeight = 120;
+constexpr int blocksTop = modTop + modHeight;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
-constexpr int panesTop = blocksTop + CableBand::height;
-constexpr int scrollBar = 6;
-constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 136;
-constexpr int trayTop = modTop + modHeight; // the cable tray, under the MODULATION strip
-constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 114;
 constexpr int deckHeight = 64;
-constexpr int frameBar = frameBarHeight; // a frame's title bar, as a block's
+// RANDOM, MORPH and OUTPUT: the shelf under the rack, with air between, and 8px over the deck.
+constexpr int globalsHeight = 106, globalsTop = Panel::height - deckHeight - gap - globalsHeight;
+constexpr int mapHeight = 12, mapTop = (blocksTop + rackHeight + globalsTop - mapHeight) / 2;
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
 constexpr int rackLeft = contentLeft, rackWidth = contentWidth;
 constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
@@ -36,18 +40,18 @@ Frames frames()
     f.modulation = { contentLeft, modTop, contentWidth, modHeight };
     // The three along the bottom: the same edges as the rest, the same gap between them,
     // MORPH taking what RANDOM and OUTPUT leave.
-    constexpr int randomWidth = 8 + 2 * cellWidth + 6 + 6 + buttonSize + 8;
-    constexpr int outputWidth = 8 + 3 * cellWidth + 2 * cellGap + 8;
+    constexpr int randomWidth = railLabelWidth + 2 * cellWidth + 6 + 6 + buttonSize + 8;
+    constexpr int outputWidth = railLabelWidth + 3 * cellWidth + 2 * cellGap + 8;
     f.random = { contentLeft, globalsTop, randomWidth, globalsHeight };
     f.output = { contentLeft + contentWidth - outputWidth, globalsTop, outputWidth, globalsHeight };
     f.morph = { f.random.getRight() + gap, globalsTop, f.output.getX() - gap - f.random.getRight() - gap, globalsHeight };
     return f;
 }
 
-// Where a frame's controls go: below its title, inside its rules.
-juce::Rectangle<int> inside (juce::Rectangle<int> frame)
+// Where a shelf's controls go: right of its name, the given height centred up and down.
+juce::Rectangle<int> inside (juce::Rectangle<int> shelf, int high)
 {
-    return frame.withTrimmedTop (frameBar + 4).withTrimmedBottom (4).reduced (8, 0);
+    return shelf.withTrimmedLeft (railLabelWidth).withTrimmedRight (8).withSizeKeepingCentre (shelf.getWidth() - railLabelWidth - 8, high);
 }
 
 // INPUT, in the head, has no room for a title bar: its name is set into the top rule.
@@ -102,22 +106,69 @@ Obi::Obi() : Button ("Random")
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
+void Obi::mouseEnter (const juce::MouseEvent& e)
+{
+    Button::mouseEnter (e);
+    if (onEnter)
+        onEnter();
+}
+
+void Obi::setRoll (double elapsedMs)
+{
+    roll = elapsedMs;
+    repaint();
+}
+
 void Obi::paintButton (juce::Graphics& g, bool over, bool down)
 {
     const auto& p = paletteOf (*this);
-    g.fillAll (down ? p.text : p.red);
-    const auto ink = down ? p.ground : obiInk;
-    g.setColour (ink);
-    if (over && ! down)
-        g.drawRect (getLocalBounds().reduced (6), 2);
+    g.fillAll (down ? obiInk : p.red);
+    const auto ink = down ? p.red : obiInk;
 
     const juce::Graphics::ScopedSaveState saved (g);
     g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi).translated (0.0f, (float) getHeight()));
     const juce::Rectangle<int> along (0, 0, getHeight(), getWidth());
-    g.setFont (font (Face::Display, 58.0f));
-    g.drawText ("RANDOM", along.withTrimmedLeft (24), juce::Justification::centredLeft, false);
-    g.setFont (labelFont());
-    g.drawText ("PRESS R", along.withTrimmedRight (24), juce::Justification::centredRight, false);
+
+    // RANDOM, a letter at a time: while rolling, each spins until it lands, R first, then
+    // settles with a little bounce across the obi.
+    const auto display = font (Face::Display, 58.0f);
+    g.setFont (display);
+    g.setColour (ink);
+    const juce::String word ("RANDOM");
+    auto x = 24.0f;
+    for (int k = 0; k < word.length(); ++k)
+    {
+        const juce::String letter = juce::String::charToString (word[k]);
+        const auto width = juce::GlyphArrangement::getStringWidth (display, letter);
+        auto shown = letter;
+        auto across = 0.0f;
+        const auto lands = 110.0 + 62.0 * k;
+        if (roll < lands)
+        {
+            shown = juce::String::charToString ((juce::juce_wchar) ('A' + ((int) (roll / 38.0) + k * 11) % 26));
+            across = ((int) (roll / 38.0) + k) % 2 == 0 ? -5.0f : 5.0f;
+        }
+        else if (roll < lands + 140.0)
+        {
+            const auto t = (float) ((roll - lands) / 140.0);
+            across = 9.0f * (1.0f - t) * (1.0f - t) * std::cos (t * juce::MathConstants<float>::pi * 1.5f);
+        }
+        g.drawText (shown, juce::Rectangle<float> (x, across, width + 8.0f, (float) along.getHeight()), juce::Justification::centredLeft, false);
+        x += width;
+    }
+
+    // PRESS R, on an ink tag while the mouse is over.
+    const auto label = labelFont();
+    g.setFont (label);
+    const auto tagWidth = juce::GlyphArrangement::getStringWidth (label, "PRESS R") + 10.0f;
+    const auto tag = juce::Rectangle<float> ((float) along.getRight() - 24.0f - tagWidth + 5.0f, (float) along.getCentreY() - 9.0f, tagWidth, 18.0f);
+    if (over && ! down)
+    {
+        g.setColour (obiInk);
+        g.fillRect (tag);
+    }
+    g.setColour (over || down ? p.red : obiInk);
+    g.drawText ("PRESS R", tag, juce::Justification::centred, false);
 }
 
 constexpr float chevronTile = 22.0f;
@@ -138,11 +189,12 @@ void Chevrons::mouseEnter (const juce::MouseEvent& e)
 // Speeds up while the mouse is over, then coasts to a stop.
 void Chevrons::timerCallback()
 {
-    const auto wanted = isMouseOver() ? 0.9f : 0.0f;
+    const auto over = isMouseOver() || (crawlWhile && crawlWhile());
+    const auto wanted = over ? 0.9f : 0.0f;
     speed += (wanted - speed) * 0.12f;
     offset = std::fmod (offset + speed, chevronTile);
     repaint();
-    if (! isMouseOver() && speed < 0.01f)
+    if (! over && speed < 0.01f)
     {
         speed = 0.0f;
         stopTimer();
@@ -165,6 +217,58 @@ void Chevrons::paintButton (juce::Graphics& g, bool, bool)
 }
 
 //==============================================================================
+
+void ChainMap::set (std::vector<Segment> newSegments, int newChainWidth, juce::Range<int> newVisible)
+{
+    const auto same = newChainWidth == chainWidth && newVisible == visible && newSegments.size() == segments.size()
+                   && std::equal (newSegments.begin(), newSegments.end(), segments.begin(), [] (const Segment& a, const Segment& b)
+                                  { return a.span == b.span && a.colour == b.colour; });
+    if (same)
+        return;
+    segments = std::move (newSegments);
+    chainWidth = newChainWidth;
+    visible = newVisible;
+    repaint();
+}
+
+void ChainMap::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    const auto k = scale();
+    const auto middle = (float) getHeight() * 0.5f;
+    g.setColour (p.sunk);
+    g.fillRect (juce::Rectangle<float> (0.0f, middle - 2.0f, (float) getWidth(), 4.0f));
+    for (const auto& segment : segments)
+    {
+        g.setColour (segment.colour);
+        g.fillRect (juce::Rectangle<float> ((float) segment.span.getStart() * k, middle - 2.0f, juce::jmax (2.0f, (float) segment.span.getLength() * k), 4.0f));
+    }
+    g.setColour (p.text);
+    g.drawRect (juce::Rectangle<float> ((float) visible.getStart() * k + 0.75f, middle - 4.25f, (float) visible.getLength() * k - 1.5f, 8.5f), 1.5f);
+}
+
+void ChainMap::mouseDown (const juce::MouseEvent& e)
+{
+    const auto at = (int) ((float) e.x / scale());
+    auto viewX = visible.getStart();
+    if (! visible.contains (at))
+    {
+        // A block's segment brings that block into view; anywhere else centres there.
+        viewX = at - visible.getLength() / 2;
+        for (const auto& segment : segments)
+            if (segment.span.contains (at))
+                viewX = segment.span.getStart() - CableBand::gap - CableBand::lead;
+        if (onScroll)
+            onScroll (juce::jmax (0, viewX));
+    }
+    grabbedAt = juce::jmax (0, viewX) - at;
+}
+
+void ChainMap::mouseDrag (const juce::MouseEvent& e)
+{
+    if (onScroll)
+        onScroll (juce::jmax (0, (int) ((float) e.x / scale()) + grabbedAt));
+}
 
 Panel::GlobalDial::GlobalDial (Processor& p, const juce::String& parameter, const juce::String& label)
     : dial (label), attachment (*p.parameters().getParameter (parameter), dial)
@@ -200,7 +304,15 @@ Panel::Panel (Processor& p)
     setLookAndFeel (&look);
     setWantsKeyboardFocus (true);
 
-    obi.onClick = [this] { processor.roll(); refresh(); };
+    obi.onClick = [this]
+    {
+        processor.roll();
+        refresh();
+        startRoll();
+    };
+    obi.onEnter = [this] { chevrons.crawl(); };
+    chevrons.crawlWhile = [this] { return obi.isMouseOver(); };
+    rollFrames.tick = [this] { rollFrame(); };
     chevrons.onClick = [this]
     {
         const auto light = ! processor.library.lightTheme();
@@ -256,11 +368,13 @@ Panel::Panel (Processor& p)
     };
     folder.onClick = [this] { showTakesMenu(); };
 
-    rack.setScrollBarsShown (false, true);
-    rack.setScrollBarThickness (scrollBar);
+    // No scrollbar: the chain map under the rack, and the mouse wheel over it.
+    rack.setScrollBarsShown (false, false, false, true);
     rack.setSingleStepSizes (24, 24);
     rack.setViewedComponent (&rackHolder, false);
     rack.onScroll = [this] { refresh(); }; // so the modulation cables move with the blocks
+    chainMap.onScroll = [this] (int x) { rack.setViewPosition (x, 0); };
+    addChildComponent (chainMap);
     rackHolder.addAndMakeVisible (addTile);
     rackHolder.addAndMakeVisible (cables);
     addAndMakeVisible (rack);
@@ -268,23 +382,10 @@ Panel::Panel (Processor& p)
     addAndMakeVisible (duct);
     addChildComponent (settingsPage);
     addChildComponent (switchedOff);
-    duct.blockAt = [this] (juce::Point<int> at, juce::Rectangle<int>& outline)
-    {
-        const auto view = rack.getBounds().withHeight (rackHeight);
-        for (const auto& pane : panes)
-        {
-            const auto r = pane->getBounds().translated (rack.getX() - rack.getViewPositionX(), rack.getY()).getIntersection (view);
-            if (r.contains (at))
-            {
-                outline = r;
-                return pane->slot();
-            }
-        }
-        return -1;
-    };
     duct.onFollow = [this] (int envelope, int block) { processor.setEnvelopeInput (envelope, block < 0 ? dryInput : fromBlock (block)); };
     duct.onMenu = [this] (int envelope) { showFollowMenu (envelope); };
     duct.onDepth = [this] (int slot, Knob knob, Mover mover, float amount) { processor.setMover (slot, knob, mover, amount); };
+    duct.onChange = [this] { refresh(); };
     mixChip.setTitle ("Mix movement");
     mixChip.onChange = [this] (Mover m, float amount) { processor.setMovement (Global::Mix, { m, amount }); };
     mixChip.onCreate = [this] (SourceKind kind) { return addSourceFor (processor, kind); };
@@ -348,11 +449,18 @@ void Panel::refresh()
     }
     rebuildPanes (patch);
 
-    // The knobs moved by the source whose tile is under the mouse are ringed.
+    // The knobs moved by the source whose tile, outlet or plug is under the mouse are
+    // ringed, and its cable is lit.
     auto hovered = forcedTargets;
     for (size_t i = 0; i < tiles.size(); ++i)
         if (tiles[i]->isHovered())
             hovered = (int) i;
+    if (duct.hoveredSource() >= 0)
+        hovered = duct.hoveredSource();
+    // An LFO or envelope in the hand: its cable is lit, and over a knob it's drawn to there.
+    const auto dragged = isDragAndDropActive() ? sourceFromDragDescription (getCurrentDragDescription()) : -1;
+    if (dragged >= 0)
+        hovered = dragged;
     lit = hovered >= 0 && hovered < patch.sourceCount ? moverOf (hovered) : Mover::None;
 
     for (auto& pane : panes)
@@ -380,7 +488,15 @@ void Panel::refresh()
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
     showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
     cables.refresh (patch);
-    updateDuct (patch, hovered); // after the band, so modulation breaks where audio cables cross
+    const auto viewX = rack.getViewPositionX();
+    cables.setView ({ viewX, viewX + rack.getMaximumVisibleWidth() });
+    cables.setDimmed (hovered >= 0 || duct.followPreview().first >= 0);
+    updateDuct (patch, hovered, dragged); // after the band, so modulation breaks where audio cables cross
+    std::vector<ChainMap::Segment> segments;
+    for (const auto& pane : panes)
+        segments.push_back ({ { pane->getX(), pane->getRight() }, look.palette().block[(size_t) pane->type()] });
+    chainMap.set (std::move (segments), rackHolder.getWidth(), { viewX, viewX + rack.getMaximumVisibleWidth() });
+    chainMap.setVisible (rackHolder.getWidth() > rack.getMaximumVisibleWidth());
 
     back.setEnabled (processor.canGoBack());
     forward.setEnabled (processor.canGoForward());
@@ -413,6 +529,41 @@ void Panel::refresh()
     dragTile.repaint();
     wave.refresh();
     repaint (contentLeft, height - deckHeight, 200, deckHeight); // the clock
+}
+
+void Panel::startRoll()
+{
+    frozenRoll = -1.0;
+    rollStarted = juce::Time::getMillisecondCounterHiRes();
+    rollFrames.startTimerHz (60);
+    rollFrame();
+}
+
+void Panel::showRollAt (double ms)
+{
+    rollFrames.stopTimer();
+    frozenRoll = ms < rollLength ? ms : -1.0;
+    rollStarted = frozenRoll >= 0.0 ? 0.0 : juce::Time::getMillisecondCounterHiRes() - rollLength;
+    rollFrame();
+    repaint();
+}
+
+void Panel::rollFrame()
+{
+    const auto since = frozenRoll >= 0.0 ? frozenRoll : juce::Time::getMillisecondCounterHiRes() - rollStarted;
+    const auto done = since >= rollLength;
+    const auto ease = [] (double t) { t = juce::jlimit (0.0, 1.0, t); return (float) (1.0 - std::pow (1.0 - t, 3.0)); };
+    obi.setRoll (done ? 1.0e9 : since);
+    strip.setSweep (done || since > 560.0 ? -1.0f : ease (since / 520.0));
+    const auto grow = done ? 1.0f : ease ((since - 120.0) / 480.0);
+    cables.setGrow (grow);
+    duct.setGrow (grow);
+    repaint (contentLeft + 120, 0, 200, headHeight);
+    if (done)
+    {
+        rollFrames.stopTimer();
+        rollStarted = -1.0;
+    }
 }
 
 void Panel::showMovement (GlobalDial& global, MoverChip& chip, Global which, const Movers::Sources& movers,
@@ -511,7 +662,35 @@ void Panel::paint (juce::Graphics& g)
     g.setFont (font (Face::Display, 18.0f));
     g.drawText ("RT-TOIL", contentLeft, 0, 120, headHeight, juce::Justification::centredLeft, false);
     g.setFont (font (Face::Display, 30.0f));
-    g.drawText (catalogueNumber (shown.number), contentLeft + 124, 0, 190, headHeight, juce::Justification::centredLeft, false);
+    {
+        // While rolling, each digit spins like an odometer's and lands in turn.
+        const auto number = catalogueNumber (shown.number);
+        const auto display = font (Face::Display, 30.0f);
+        const auto since = rollStarted < 0.0 ? 1.0e9 : frozenRoll >= 0.0 ? frozenRoll : juce::Time::getMillisecondCounterHiRes() - rollStarted;
+        auto x = (float) contentLeft + 124.0f;
+        const auto digits = number.length() - 4;
+        for (int k = 0; k < number.length(); ++k)
+        {
+            const juce::String glyph = juce::String::charToString (number[k]);
+            const auto w = juce::GlyphArrangement::getStringWidth (display, glyph);
+            auto drawn = glyph;
+            auto dy = 0.0f;
+            const auto d = k - digits;
+            if (d >= 0)
+            {
+                const auto lands = 150.0 + 75.0 * d;
+                if (since < lands)
+                {
+                    drawn = juce::String ((int) (since / 30.0 + d * 3) % 10);
+                    dy = -6.0f + (float) std::fmod (since / 30.0, 1.0) * 12.0f;
+                }
+                else if (since < lands + 120.0)
+                    dy = -5.0f * (1.0f - (float) ((since - lands) / 120.0));
+            }
+            g.drawText (drawn, juce::Rectangle<float> (x, dy, w + 4.0f, (float) headHeight), juce::Justification::centredLeft, false);
+            x += w;
+        }
+    }
     g.setColour (p.lineStrong);
     for (const auto x : { contentLeft - 1, contentLeft + contentWidth })
     {
@@ -521,10 +700,10 @@ void Panel::paint (juce::Graphics& g)
 
     const auto f = frames();
     drawRuleFrame (g, p, f.input, "INPUT");
-    drawFrame (g, p, f.modulation, "MODULATION");
-    drawFrame (g, p, f.random, "RANDOM");
-    drawFrame (g, p, f.morph, "MORPH");
-    drawFrame (g, p, f.output, "OUTPUT");
+    drawRail (g, p, f.modulation, "MODULATION", RailEdge::Bottom);
+    drawRail (g, p, f.random, "RANDOM", RailEdge::Top);
+    drawRail (g, p, f.morph, "MORPH", RailEdge::Top);
+    drawRail (g, p, f.output, "OUTPUT", RailEdge::Top);
 
 
     // Deck
@@ -598,27 +777,266 @@ void Panel::layOutBlocks()
 
 }
 
-// The modulation cables take the same way as the audio ones. Each source has a lane: out
-// of the bottom of its tile into the tray under the MODULATION strip, left to the margin
-// beside the RANDOM bar, up it, and right along the top of the band over the blocks,
-// above the audio cables. It comes down in the gap left of each block it moves (between
-// that gap's OUT and IN jacks), turns in above its knob's row and drops into a plug beside
-// the knob. Lanes nest at every corner: lane 0 is innermost. Where a cable has to pass
-// an audio cable, or another source's lane, it breaks and the other runs over it.
-void Panel::updateDuct (const Patch& patch, int hovered)
+// The modulation cables, routed as the Duct describes: from each source's outlet on the
+// MODULATION shelf's edge into a track of its own along the top of the duct, along to the
+// gap beside each block it moves, down it, in along the channel above the knob's row, and
+// onto a plug beside the knob. An envelope that follows a block has a cable back from that
+// block's OUT jack. The tracks are put in the order that gives the fewest crossings.
+void Panel::updateDuct (const Patch& shownPatch, int hovered, int dragged)
 {
     const auto& p = paletteOf (*this);
-    const juce::Rectangle<int> tray (obiWidth, trayTop, contentLeft + contentWidth - obiWidth, Duct::height);
+    // While an envelope's IN is dragged over an OUT, its cable is drawn from there; while
+    // an LFO or envelope is dragged over a knob, its cable is drawn to there.
+    auto patch = shownPatch;
+    if (dragged >= 0 && dragged < patch.sourceCount)
+        for (const auto& pane : panes)
+            if (const auto knob = pane->dropTarget(); knob.has_value() && pane->slot() < patch.count)
+            {
+                auto& m = patch.module (pane->slot());
+                m.mover[(size_t) *knob] = moverOf (dragged);
+                m.amount[(size_t) *knob] = m.amount[(size_t) *knob] > 0.0f ? m.amount[(size_t) *knob] : 0.5f;
+            }
+    const auto [previewSource, previewBlock] = duct.followPreview();
+    if (previewSource >= 0 && previewSource < patch.sourceCount)
+        patch.sources[(size_t) previewSource].envelope.input = previewBlock < 0 ? dryInput : fromBlock (previewBlock);
+    const auto hoveredOut = cables.hoveredOut();
+
     const auto viewLeft = (float) rack.getX(), viewRight = (float) (rack.getX() + rack.getMaximumVisibleWidth());
     const auto inView = [&] (float x) { return x >= viewLeft && x <= viewRight; };
-    const auto paneOrigin = [&] (const BlockPane& pane)
+    const auto clampX = [&] (float x) { return juce::jlimit (viewLeft, viewRight, x); };
+    const auto shift = (float) (rack.getX() - rack.getViewPositionX()); // rack to panel, across
+    const auto edge = (float) blocksTop; // the shelf's edge: the outlets, and the duct's top wall
+    const auto jackTop = (float) (blocksTop + CableBand::jackY - CableBand::jackSize / 2);
+    const auto gapWidth = (float) CableBand::gap;
+
+    // Where each cable comes down: a drop per source, gap and side. In a gap, the cables
+    // turning left come first, shallow rows nearest their block, then those turning right,
+    // deep rows furthest from theirs, so no turn-in crosses another cable's way down.
+    struct Turn { const BlockPane* pane; BlockPane::Socket socket; float channel = 0.0f, tagX = 0.0f; };
+    struct Drop { int source; float gapLeft; bool fromLeft; int deepest = 0; float x = 0.0f; std::vector<Turn> turns; };
+    std::vector<Drop> drops;
+    for (const auto& pane : panes)
     {
-        return juce::Point<float> ((float) (rack.getX() - rack.getViewPositionX() + pane.getX()), (float) (rack.getY() + pane.getY()));
-    };
-    const auto outer = [] (int i) { return (float) (maxSources - 1 - i); };
-    const auto trayY = [&] (int i) { return (float) trayTop + 3.0f + 2.0f * (float) i; };                // lane 0 top
-    const auto trunkX = [&] (int i) { return (float) obiWidth + 2.0f + 1.5f * outer (i); };             // lane 0 right
-    const auto bandY = [&] (int i) { return (float) blocksTop + 2.0f + 2.0f * outer (i); };             // lane 0 lowest
+        const auto paneX = shift + (float) pane->getX();
+        const auto cols = BlockPane::columnsFor (pane->type());
+        for (const auto& socket : pane->sockets (patch))
+        {
+            const auto i = sourceOf (socket.mover);
+            if (i < 0 || i >= patch.sourceCount)
+                continue;
+            const auto fromLeft = socket.column < 0 || cols == 1 || (float) socket.column < (float) cols * 0.5f;
+            const auto gapLeft = fromLeft ? paneX - gapWidth : paneX + (float) pane->getWidth();
+            const auto row = socket.column < 0 ? 3 : (socket.rowTop - BlockPane::barHeight - BlockPane::edge / 2) / BlockPane::cellHeight;
+            auto it = std::find_if (drops.begin(), drops.end(), [&] (const Drop& d)
+                                    { return d.source == i && d.fromLeft == fromLeft && std::abs (d.gapLeft - gapLeft) < 0.5f; });
+            if (it == drops.end())
+            {
+                drops.push_back ({ i, gapLeft, fromLeft });
+                it = drops.end() - 1;
+            }
+            it->deepest = juce::jmax (it->deepest, row);
+            it->turns.push_back ({ pane.get(), socket });
+        }
+    }
+    {
+        std::vector<float> gaps;
+        for (const auto& d : drops)
+            if (std::none_of (gaps.begin(), gaps.end(), [&] (float g) { return std::abs (g - d.gapLeft) < 0.5f; }))
+                gaps.push_back (d.gapLeft);
+        for (const auto g : gaps)
+        {
+            std::vector<Drop*> turningLeft, turningRight;
+            for (auto& d : drops)
+                if (std::abs (d.gapLeft - g) < 0.5f)
+                    (d.fromLeft ? turningRight : turningLeft).push_back (&d);
+            std::sort (turningLeft.begin(), turningLeft.end(), [] (const Drop* a, const Drop* b)
+                       { return a->deepest != b->deepest ? a->deepest < b->deepest : a->source < b->source; });
+            std::sort (turningRight.begin(), turningRight.end(), [] (const Drop* a, const Drop* b)
+                       { return a->deepest != b->deepest ? a->deepest > b->deepest : a->source < b->source; });
+            turningLeft.insert (turningLeft.end(), turningRight.begin(), turningRight.end());
+            const auto n = (float) turningLeft.size();
+            const auto pitch = turningLeft.size() <= 3 ? 3.0f : 2.0f;
+            for (size_t k = 0; k < turningLeft.size(); ++k)
+                turningLeft[k]->x = g + gapWidth * 0.5f + ((float) k - (n - 1.0f) * 0.5f) * pitch;
+        }
+    }
+    // Along the channel above the knob's row, a little lower for each cable already in it.
+    std::map<std::tuple<const BlockPane*, int, bool>, int> inChannel;
+    for (auto& d : drops)
+    {
+        std::sort (d.turns.begin(), d.turns.end(), [] (const Turn& a, const Turn& b) { return a.socket.rowTop < b.socket.rowTop; });
+        for (auto& t : d.turns)
+        {
+            const auto origin = juce::Point<float> (shift + (float) t.pane->getX(), (float) (blocksTop + t.pane->getY()));
+            const auto m = inChannel[{ t.pane, t.socket.rowTop, d.fromLeft }]++;
+            const auto centre = origin + t.socket.centre.toFloat();
+            const auto folded = t.socket.column < 0;
+            t.channel = folded ? centre.y - 14.0f - 2.5f * (float) m : origin.y + (float) t.socket.rowTop + 1.5f + 2.5f * (float) m;
+            t.tagX = folded ? centre.x : d.fromLeft ? centre.x - (float) t.socket.radius - 11.0f : centre.x + (float) t.socket.radius + 11.0f;
+        }
+    }
+
+    // One track per cable: a source's cable to every drop, and each envelope's cable back.
+    struct Item { bool envelope; int source; float up, lo, hi; std::vector<float> downs; int block = -1; float jackX = 0.0f; };
+    std::vector<Item> items;
+    const auto outletX = [&] (int i) { return (float) tiles[(size_t) i]->getRight() - 12.0f; };
+    const auto socketX = [&] (int i) { return (float) tiles[(size_t) i]->getX() + 12.0f; };
+    const auto outJackX = [&] (const BlockPane& pane) { return shift + (float) pane.getRight() + (float) CableBand::jackSize * 0.5f + 2.0f; };
+    for (int i = 0; i < patch.sourceCount && i < (int) tiles.size(); ++i)
+    {
+        Item item { false, i, outletX (i), outletX (i), outletX (i), {} };
+        for (const auto& d : drops)
+            if (d.source == i)
+            {
+                item.lo = juce::jmin (item.lo, clampX (d.x));
+                item.hi = juce::jmax (item.hi, clampX (d.x));
+                if (inView (d.x))
+                    item.downs.push_back (d.x);
+            }
+        if (item.lo < item.hi || ! item.downs.empty())
+            items.push_back (item);
+        const auto b = patch.source (i).kind == SourceKind::Envelope ? blockOf (patch.source (i).envelope.input) : -1;
+        for (const auto& pane : panes)
+            if (b >= 0 && pane->slot() == b)
+            {
+                Item follow { true, i, socketX (i), 0.0f, 0.0f, {}, b, outJackX (*pane) };
+                follow.lo = juce::jmin (follow.up, clampX (follow.jackX));
+                follow.hi = juce::jmax (follow.up, clampX (follow.jackX));
+                if (inView (follow.jackX))
+                    follow.downs.push_back (follow.jackX);
+                items.push_back (follow);
+            }
+    }
+    {
+        // A crossing: one item's way up passing a lower track's run, or a way down passing a
+        // higher one. Every order is tried while there are few enough cables; the last answer
+        // is kept while the cables stay where they are.
+        juce::String key;
+        for (const auto& item : items)
+        {
+            key << (item.envelope ? "e" : "m") << item.source << ':' << juce::roundToInt (item.up) << ',' << juce::roundToInt (item.lo) << ',' << juce::roundToInt (item.hi);
+            for (const auto x : item.downs)
+                key << ',' << juce::roundToInt (x);
+            key << ';';
+        }
+        if (key != trackKey || trackOrder.size() != items.size())
+        {
+            trackKey = key;
+            std::vector<int> order (items.size());
+            std::iota (order.begin(), order.end(), 0);
+            std::sort (order.begin(), order.end(), [&] (int a, int b) { return items[(size_t) a].up < items[(size_t) b].up; });
+            const auto cost = [&] (const std::vector<int>& o)
+            {
+                int c = 0;
+                for (size_t ye = 0; ye < o.size(); ++ye)
+                    for (size_t yg = 0; yg < o.size(); ++yg)
+                    {
+                        if (ye == yg)
+                            continue;
+                        const auto& e = items[(size_t) o[ye]];
+                        const auto& g = items[(size_t) o[yg]];
+                        if (yg < ye && g.lo < e.up && e.up < g.hi)
+                            ++c;
+                        if (yg > ye)
+                            for (const auto d : e.downs)
+                                c += g.lo < d && d < g.hi ? 1 : 0;
+                    }
+                return c;
+            };
+            auto best = order;
+            if (order.size() <= 7)
+            {
+                auto bestCost = cost (order);
+                auto tryOrder = order;
+                std::sort (tryOrder.begin(), tryOrder.end());
+                do
+                {
+                    const auto c = cost (tryOrder);
+                    if (c < bestCost)
+                    {
+                        bestCost = c;
+                        best = tryOrder;
+                    }
+                } while (bestCost > 0 && std::next_permutation (tryOrder.begin(), tryOrder.end()));
+            }
+            trackOrder = best;
+        }
+    }
+    const auto pitch = items.size() <= 5 ? 4.0f : 16.0f / (float) (items.size() - 1);
+    std::vector<float> trackY (items.size());
+    for (size_t k = 0; k < trackOrder.size(); ++k)
+        trackY[(size_t) trackOrder[k]] = edge + 9.0f + pitch * (float) k;
+
+    std::vector<Duct::Run> runs;
+    std::vector<Duct::Plug> plugs;
+    for (size_t n = 0; n < items.size(); ++n)
+    {
+        const auto& item = items[n];
+        const auto i = item.source;
+        const auto y = trackY[n];
+        Duct::Run run;
+        run.lit = i == hovered;
+        if (! item.envelope)
+        {
+            run.colour = p.cyan;
+            run.group = i;
+            const std::vector<juce::Point<float>> head { { item.up, edge }, { item.up, y } };
+            for (const auto& d : drops)
+            {
+                if (d.source != i)
+                    continue;
+                if (! inView (d.x))
+                {
+                    // Scrolled away: the track runs to the edge and says so.
+                    const auto right = d.x > viewRight;
+                    auto line = head;
+                    line.push_back ({ right ? viewRight : viewLeft, y });
+                    run.lines.push_back (line);
+                    run.arrows.push_back ({ { right ? viewRight - 1.0f : viewLeft + 1.0f, y }, right });
+                    continue;
+                }
+                const auto tag = sourceName (patch, i).startsWith ("LFO") ? sourceName (patch, i).fromLastOccurrenceOf (" ", false, false)
+                               : "E" + sourceName (patch, i).fromFirstOccurrenceOf (" ", false, false);
+                for (const auto& t : d.turns)
+                {
+                    const auto centreY = (float) (blocksTop + t.pane->getY()) + (float) t.socket.centre.y;
+                    auto line = head;
+                    line.insert (line.end(), { { d.x, y }, { d.x, t.channel }, { t.tagX, t.channel }, { t.tagX, centreY - 5.0f } });
+                    run.lines.push_back (line);
+                    Duct::Plug plug;
+                    plug.slot = t.pane->slot();
+                    plug.knob = t.socket.knob;
+                    plug.mover = t.socket.mover;
+                    plug.amount = t.socket.amount;
+                    plug.source = i;
+                    plug.box = juce::Rectangle<float> (13.0f, 10.0f).withCentre ({ t.tagX, centreY });
+                    plug.name = sourceName (patch, i);
+                    plug.tag = tag;
+                    plugs.push_back (plug);
+                }
+            }
+        }
+        else
+        {
+            const auto colour = p.block[(size_t) patch.module (item.block).type];
+            run.colour = colour;
+            run.group = 100 + i;
+            run.lit = run.lit || hoveredOut == item.block || previewSource == i;
+            if (inView (item.jackX))
+                run.lines.push_back ({ { item.jackX, jackTop }, { item.jackX, y }, { item.up, y }, { item.up, edge } });
+            else
+            {
+                const auto right = item.jackX > viewRight;
+                run.lines.push_back ({ { right ? viewRight : viewLeft, y }, { item.up, y }, { item.up, edge } });
+                run.arrows.push_back ({ { right ? viewRight - 1.0f : viewLeft + 1.0f, y }, right });
+            }
+        }
+        for (const auto& line : run.lines)
+            run.path.addPath (cablePath (line));
+        runs.push_back (std::move (run));
+    }
+
+    // Breaks: a way down passing a sound cable's run, or another cable's track or channel.
     const auto audioAt = [&] (float x)
     {
         auto ys = cables.crossings (x - (float) rack.getX() + (float) rack.getViewPositionX());
@@ -626,146 +1044,81 @@ void Panel::updateDuct (const Patch& patch, int hovered)
             y += (float) blocksTop;
         return ys;
     };
-
-    // Where each source comes down, block by block: deeper rows further left in the gap,
-    // so no cable's turn-in crosses another's way down.
-    struct Target { const BlockPane* pane; std::vector<BlockPane::Socket> sockets; float deepest = 0.0f; float x = 0.0f; };
-    std::vector<std::vector<Target>> targets ((size_t) patch.sourceCount);
-    for (const auto& pane : panes)
-    {
-        std::vector<std::pair<int, Target>> entering;
-        for (const auto& socket : pane->sockets (patch))
-        {
-            const auto i = sourceOf (socket.mover);
-            if (i < 0 || i >= patch.sourceCount)
-                continue;
-            auto it = std::find_if (entering.begin(), entering.end(), [i] (const auto& e) { return e.first == i; });
-            if (it == entering.end())
+    for (auto& run : runs)
+        for (const auto& line : run.lines)
+            for (size_t k = 1; k < line.size(); ++k)
             {
-                entering.push_back ({ i, Target { pane.get(), {}, 0.0f, 0.0f } });
-                it = entering.end() - 1;
+                const auto a = line[k - 1], b = line[k];
+                if (std::abs (a.x - b.x) > 0.01f)
+                    continue;
+                const auto low = juce::jmin (a.y, b.y) + 1.0f, high = juce::jmax (a.y, b.y) - 1.0f;
+                const auto add = [&] (float y)
+                {
+                    if (y > low && y < high && std::none_of (run.gaps.begin(), run.gaps.end(), [&] (juce::Point<float> g) { return g.x == a.x && std::abs (g.y - y) < 0.5f; }))
+                        run.gaps.push_back ({ a.x, y });
+                };
+                for (const auto y : audioAt (a.x))
+                    add (y);
+                for (const auto& other : runs)
+                    if (other.group != run.group)
+                        for (const auto& otherLine : other.lines)
+                            for (size_t j = 1; j < otherLine.size(); ++j)
+                            {
+                                const auto c = otherLine[j - 1], d = otherLine[j];
+                                if (std::abs (c.y - d.y) < 0.01f && a.x > juce::jmin (c.x, d.x) + 1.0f && a.x < juce::jmax (c.x, d.x) - 1.0f)
+                                    add (c.y);
+                            }
             }
-            it->second.sockets.push_back (socket);
-            it->second.deepest = juce::jmax (it->second.deepest, (float) socket.rowTop);
-        }
-        std::sort (entering.begin(), entering.end(), [] (const auto& a, const auto& b) { return a.second.deepest > b.second.deepest; });
-        const auto gutterLeft = paneOrigin (*pane).x - (float) CableBand::gap;
-        for (size_t k = 0; k < entering.size(); ++k)
-        {
-            entering[k].second.x = gutterLeft + 13.5f + 1.5f * (float) (k % 5);
-            targets[(size_t) entering[k].first].push_back (entering[k].second);
-        }
-    }
-    std::vector<float> farthest ((size_t) patch.sourceCount, -1.0f);
-    for (int i = 0; i < patch.sourceCount; ++i)
-        for (const auto& t : targets[(size_t) i])
-            farthest[(size_t) i] = juce::jmax (farthest[(size_t) i], juce::jlimit (viewLeft, viewRight, t.x));
 
-    std::vector<Duct::Run> runs;
-    std::vector<Duct::Plug> plugs;
+    // Checked, not drawn: a turn-in (along a channel) never crosses another cable's way down.
+    turnCrossings = 0;
+    for (const auto& run : runs)
+        for (const auto& line : run.lines)
+            if (line.size() == 6)
+            {
+                const auto y = line[3].y, x1 = juce::jmin (line[3].x, line[4].x), x2 = juce::jmax (line[3].x, line[4].x);
+                for (const auto& other : runs)
+                    if (other.group != run.group)
+                        for (const auto& down : other.lines)
+                            if (down.size() == 6 && down[2].x > x1 + 0.5f && down[2].x < x2 - 0.5f && y > down[2].y && y < down[3].y)
+                                ++turnCrossings;
+            }
+
+    // The outlets and IN sockets on the shelf's edge, and the OUTs an IN could follow.
+    std::vector<Duct::Outlet> outlets;
     std::vector<Duct::Socket> sockets;
     for (int i = 0; i < patch.sourceCount && i < (int) tiles.size(); ++i)
     {
-        const auto& tile = *tiles[(size_t) i];
-        const auto tileBottom = (float) tile.getBottom() + 3.0f;
-        const auto lane = bandY (i);
-
-        Duct::Run run;
-        run.colour = p.cyan;
-        run.lit = i == hovered;
-        for (const auto& t : targets[(size_t) i])
-        {
-            const auto origin = paneOrigin (*t.pane);
-            if (! inView (t.x))
-                continue; // scrolled away: the lane runs to the edge
-            // Down from the band to the deepest row, breaking under every audio cable and
-            // every lower lane that runs past.
-            const auto bottom = origin.y + t.deepest + 1.0f;
-            run.inRack.startNewSubPath (t.x, lane);
-            run.inRack.lineTo (t.x, bottom);
-            for (const auto y : audioAt (t.x))
-                if (y > lane && y < bottom)
-                    run.gaps.push_back ({ t.x, y });
-            for (int j = 0; j < patch.sourceCount; ++j)
-                if (j != i && bandY (j) > lane && farthest[(size_t) j] >= t.x)
-                    run.gaps.push_back ({ t.x, bandY (j) });
-            auto shared = 0;
-            for (const auto& socket : t.sockets)
-            {
-                const auto centre = origin + socket.centre.toFloat();
-                const auto plugX = socket.column < 0 ? centre.x : centre.x - (float) socket.radius - 10.0f;
-                if (! inView (plugX))
-                    continue;
-                const auto alongY = origin.y + (float) socket.rowTop + 1.0f + 2.0f * (float) (shared++ % 3);
-                run.inRack.startNewSubPath (t.x, alongY);
-                run.inRack.lineTo (plugX, alongY);
-                run.inRack.lineTo (plugX, centre.y);
-                Duct::Plug plug;
-                plug.slot = t.pane->slot();
-                plug.knob = socket.knob;
-                plug.mover = socket.mover;
-                plug.amount = socket.amount;
-                plug.box = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ plugX, centre.y });
-                plug.name = sourceName (patch, i);
-                plugs.push_back (plug);
-            }
-        }
-        if (! targets[(size_t) i].empty())
-        {
-            // Tile, down to the tray, left, up the margin, along the band.
-            const juce::Point<float> out ((float) tile.getRight() - 12.0f, tileBottom);
-            run.path.startNewSubPath (out);
-            run.path.lineTo (out.x, trayY (i));
-            run.path.lineTo (trunkX (i), trayY (i));
-            run.path.lineTo (trunkX (i), lane);
-            run.path.lineTo (farthest[(size_t) i], lane);
-            run.ends.push_back (out);
-            runs.push_back (std::move (run));
-        }
-
+        Duct::Outlet outlet;
+        outlet.source = i;
+        outlet.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ outletX (i), edge });
+        outlet.patched = std::any_of (drops.begin(), drops.end(), [i] (const Drop& d) { return d.source == i; });
+        outlet.on = patch.source (i).isOn();
+        outlet.name = sourceName (patch, i);
+        outlets.push_back (outlet);
         if (patch.source (i).kind != SourceKind::Envelope)
             continue;
-        // An envelope's IN, and the cable the same way back from the block it follows: up
-        // from its OUT jack to the band, left, down the margin, along the tray to the tile.
-        const juce::Point<float> in ((float) tile.getX() + 12.0f, tileBottom);
         Duct::Socket socket;
         socket.source = i;
-        socket.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre (in);
+        socket.box = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ socketX (i), edge });
         socket.colour = juce::Colours::transparentBlack;
         socket.tip = sourceName (patch, i) + " follows Input";
-        const auto b = blockOf (patch.source (i).envelope.input);
-        if (b >= 0 && b < patch.count)
+        const auto b = blockOf (shownPatch.source (i).envelope.input);
+        if (b >= 0 && b < shownPatch.count)
         {
-            const auto colour = p.block[(size_t) patch.module (b).type];
-            socket.colour = colour;
-            socket.tip = sourceName (patch, i) + " follows " + moduleName (patch, b);
-            for (const auto& pane : panes)
-                if (pane->slot() == b)
-                {
-                    Duct::Run from;
-                    from.colour = colour;
-                    from.lit = i == hovered;
-                    const auto jackX = paneOrigin (*pane).x + (float) pane->getWidth() + (float) CableBand::jackSize * 0.5f + 2.0f;
-                    const auto jackTop = (float) (blocksTop + CableBand::jackY - CableBand::jackSize / 2);
-                    const auto x = juce::jlimit (viewLeft, viewRight, jackX);
-                    const auto y = lane + 1.0f, left = trunkX (i) - 1.0f, low = trayY (i) + 1.0f;
-                    from.path.startNewSubPath (x, inView (jackX) ? jackTop : y);
-                    from.path.lineTo (x, y);
-                    from.path.lineTo (left, y);
-                    from.path.lineTo (left, low);
-                    from.path.lineTo (in.x, low);
-                    from.path.lineTo (in.x, in.y + 4.0f);
-                    if (inView (jackX))
-                        for (const auto ay : audioAt (x))
-                            if (ay > y && ay < jackTop)
-                                from.gaps.push_back ({ x, ay });
-                    runs.push_back (std::move (from));
-                }
+            socket.colour = p.block[(size_t) shownPatch.module (b).type];
+            socket.tip = sourceName (patch, i) + " follows " + moduleName (shownPatch, b);
         }
         sockets.push_back (socket);
     }
+    std::vector<Duct::Jack> jacks;
+    jacks.push_back ({ -1, juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ shift + (float) CableBand::lead * 0.5f, (float) (blocksTop + CableBand::jackY) }), {} });
+    for (const auto& pane : panes)
+        jacks.push_back ({ pane->slot(), juce::Rectangle<float> (10.0f, 10.0f).withCentre ({ outJackX (*pane), (float) (blocksTop + CableBand::jackY) }),
+                          pane->getBounds().translated (rack.getX() - rack.getViewPositionX(), blocksTop) });
+
     const juce::Rectangle<int> rackView (rack.getX(), rack.getY(), rack.getMaximumVisibleWidth(), rackHeight);
-    duct.set (rackView, tray, std::move (runs), std::move (plugs), std::move (sockets));
+    duct.set (rackView, std::move (runs), std::move (plugs), std::move (outlets), std::move (sockets), std::move (jacks), cables.anyLit());
 }
 
 void Panel::showFollowMenu (int envelope)
@@ -791,7 +1144,7 @@ void Panel::showFollowMenu (int envelope)
 // The tiles from the left, then the +, and the picked one's settings at the right.
 void Panel::layOutSources()
 {
-    const auto area = inside (frames().modulation);
+    const auto area = inside (frames().modulation, modHeight - 16);
     auto x = area.getX();
     for (auto& tile : tiles)
     {
@@ -831,6 +1184,7 @@ void SwitchedOff::paint (juce::Graphics& g)
 void Panel::showSettings (bool show)
 {
     gear.setToggleState (show, juce::dontSendNotification);
+    gear.setTooltip (show ? "Close settings (Esc)" : "Settings");
     duct.setVisible (! show); // the cables are drawn over everything, so they go while it's open
     if (show)
         settingsPage.show(); // over everything, the cables too
@@ -932,7 +1286,8 @@ void Panel::resized()
     load.setBounds (input);
     strip.setBounds (contentLeft, headHeight, contentWidth, stripHeight);
 
-    rack.setBounds (rackLeft, blocksTop, rackWidth, rackHeight + scrollBar + 2);
+    rack.setBounds (rackLeft, blocksTop, rackWidth, rackHeight);
+    chainMap.setBounds (rackLeft, mapTop, rackWidth, mapHeight);
     layOutBlocks();
     layOutSources();
 
@@ -943,9 +1298,16 @@ void Panel::resized()
         if (chip != nullptr)
             chip->setBounds (cell.removeFromTop (chipHeight));
     };
-    auto morphArea = inside (f.morph);
-    const auto knobMiddle = morphArea.getY() + (dialHeight - 16) / 2; // 16 is the dial's label
-    auto random = inside (f.random).withY (knobMiddle - buttonSize / 2).withHeight (buttonSize);
+    // Each dial, with its name, centred on the shelf; what moves it, shown only when
+    // something does, hangs underneath. Buttons and segments are centred on the shelf too.
+    const auto centred = [] (juce::Rectangle<int> shelf, int high)
+    {
+        auto r = inside (shelf, dialHeight);
+        return r.withY (r.getCentreY() - high / 2).withHeight (high);
+    };
+    constexpr auto controlsHigh = dialHeight + chipHeight;
+    auto morphArea = inside (f.morph, dialHeight).withHeight (controlsHigh);
+    auto random = centred (f.random, buttonSize);
     reroll.setBounds (random.removeFromLeft (cellWidth));
     random.removeFromLeft (6);
     reorder.setBounds (random.removeFromLeft (cellWidth));
@@ -953,9 +1315,9 @@ void Panel::resized()
     chainLock.setBounds (random.removeFromLeft (buttonSize));
     moved (morphTime.dial, &morphTimeChip, morphArea.removeFromRight (cellWidth));
     morphArea.removeFromRight (12);
-    morph.setBounds (morphArea.withY (knobMiddle - buttonSize / 2).withHeight (buttonSize));
+    morph.setBounds (centred (f.morph, buttonSize).withX (morphArea.getX()).withWidth (morphArea.getWidth()));
 
-    auto out = inside (f.output);
+    auto out = inside (f.output, dialHeight).withHeight (controlsHigh);
     const auto next = [&out]
     {
         auto cell = out.removeFromLeft (cellWidth);

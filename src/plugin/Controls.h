@@ -80,6 +80,7 @@ public:
     MoverChip* chip = nullptr; // what moves it, if anything can
     int ownSource = -1;        // a source's own setting can't be moved by that source
     void setLit (bool);        // ringed while the tile of what moves it is under the mouse
+    bool isDropOver() const { return dropOver; } // an LFO or envelope in the hand is over it
 
     bool isInterestedInDragSource (const SourceDetails&) override;
     void itemDragEnter (const SourceDetails&) override;

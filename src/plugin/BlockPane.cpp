@@ -1,5 +1,7 @@
 #include "BlockPane.h"
 
+#include <map>
+
 namespace toil
 {
 
@@ -253,6 +255,14 @@ std::vector<BlockPane::Socket> BlockPane::sockets (const Patch& patch) const
     return out;
 }
 
+std::optional<Knob> BlockPane::dropTarget() const
+{
+    for (const auto& cell : cells)
+        if (cell.dial->isDropOver())
+            return cell.knob;
+    return std::nullopt;
+}
+
 void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
 {
     if (index >= patch.count)
@@ -326,6 +336,9 @@ void BlockPane::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
     g.fillAll (folded ? p.raised : p.ground);
+    // The foot is raised like the title bar: a lid, a face and a base.
+    g.setColour (p.raised);
+    g.fillRect (0, getHeight() - footHeight, getWidth(), footHeight);
     g.setColour (p.line);
     g.fillRect (0, getHeight() - footHeight, getWidth(), 1);
     g.drawRect (getLocalBounds());
@@ -374,7 +387,8 @@ void BlockPane::resized()
     };
     for (size_t i = 0; i < cells.size(); ++i)
     {
-        cells[i].dial->setBounds (cellAt ((int) i).reduced (2, 2));
+        // 2px down, leaving a channel along the top of each row for the cables that turn in.
+        cells[i].dial->setBounds (cellAt ((int) i).reduced (2, 2).translated (0, 2));
     }
 
     // The switches share the cell after the knobs: full width, stacked from the top of it.
@@ -411,16 +425,24 @@ void CableBand::setLayout (std::vector<juce::Range<int>> panes, int liftedFrom, 
     rebuild();
 }
 
+void CableBand::setView (juce::Range<int> visible)
+{
+    if (visible == view)
+        return;
+    view = visible;
+    repaint();
+}
+
 std::vector<float> CableBand::crossings (float x) const
 {
     std::vector<float> ys;
     for (const auto& cable : cables)
-    {
-        juce::PathFlatteningIterator it (cable.path);
-        while (it.next())
-            if (it.x1 != it.x2 && (it.x1 - x) * (it.x2 - x) <= 0.0f)
-                ys.push_back (it.y1 + (it.y2 - it.y1) * (x - it.x1) / (it.x2 - it.x1));
-    }
+        for (size_t i = 1; i < cable.points.size(); ++i)
+        {
+            const auto a = cable.points[i - 1], b = cable.points[i];
+            if (std::abs (a.y - b.y) < 0.01f && x > juce::jmin (a.x, b.x) && x < juce::jmax (a.x, b.x))
+                ys.push_back (a.y);
+        }
     return ys;
 }
 
@@ -441,6 +463,51 @@ void CableBand::refresh (const Patch& shown)
     }
 }
 
+void CableBand::setDimmed (bool dim)
+{
+    if (dim == dimmed)
+        return;
+    dimmed = dim;
+    repaint();
+}
+
+void CableBand::setGrow (float g)
+{
+    if (g == grow)
+        return;
+    grow = g;
+    repaint();
+}
+
+int CableBand::trackClashes() const
+{
+    int clashes = 0;
+    for (size_t a = 0; a < cables.size(); ++a)
+        for (size_t b = a + 1; b < cables.size(); ++b)
+        {
+            const auto& p = cables[a];
+            const auto& q = cables[b];
+            if (p.track < 0 || p.track != q.track || p.from == q.from)
+                continue;
+            const auto pLo = juce::jmin (p.points.front().x, p.points.back().x), pHi = juce::jmax (p.points.front().x, p.points.back().x);
+            const auto qLo = juce::jmin (q.points.front().x, q.points.back().x), qHi = juce::jmax (q.points.front().x, q.points.back().x);
+            clashes += pLo < qHi && qLo < pHi ? 1 : 0;
+        }
+    return clashes;
+}
+
+bool CableBand::anyLit() const
+{
+    return dragging || hoverCable >= 0 || (hover.has_value() && ! dragging);
+}
+
+int CableBand::hoveredOut() const
+{
+    if (dragging || ! hover.has_value())
+        return -1;
+    return hover->kind == Kind::Out ? hover->slot : hover->kind == Kind::Dry ? -2 : -1;
+}
+
 juce::Point<float> CableBand::centre (Jack jack) const
 {
     const auto y = (float) jackY;
@@ -448,15 +515,11 @@ juce::Point<float> CableBand::centre (Jack jack) const
     switch (jack.kind)
     {
         case Kind::Dry: return { (float) lead * 0.5f, y };
-        case Kind::In:  return { (float) spans[(size_t) jack.slot].getStart() - half, y };
+        case Kind::In:
+        case Kind::In2:
+        case Kind::Rtn: return { (float) spans[(size_t) jack.slot].getStart() - half, y };
         case Kind::Out: return { (float) spans[(size_t) jack.slot].getEnd() + half, y };
         case Kind::Mix: return { (float) spans.back().getEnd() + (float) gap + (float) lead * 0.5f, y };
-        case Kind::Rtn:
-        {
-            const auto span = spans[(size_t) jack.slot];
-            return { (float) juce::jmax (span.getStart() + 14, span.getEnd() - 20), (float) height - 7.0f };
-        }
-        case Kind::In2: return { (float) spans[(size_t) jack.slot].getStart() + 8.0f, (float) height - 7.0f };
     }
     return {};
 }
@@ -471,10 +534,6 @@ std::vector<CableBand::Jack> CableBand::jacks() const
     {
         all.push_back ({ Kind::In, s });
         all.push_back ({ Kind::Out, s });
-        if (drawn.module (s).type == Block::Feedback)
-            all.push_back ({ Kind::Rtn, s });
-        if (hasSecondInput (drawn.module (s).type))
-            all.push_back ({ Kind::In2, s });
     }
     all.push_back ({ Kind::Mix, -1 });
     return all;
@@ -512,70 +571,128 @@ int CableBand::cableAt (juce::Point<int> at) const
     return -1;
 }
 
-int CableBand::cableInto (Jack jack) const
+int CableBand::cableInto (int slot, float nearX) const
 {
+    auto best = -1;
+    auto bestDistance = 1.0e9f;
     for (int i = 0; i < (int) cables.size(); ++i)
-        if (cables[(size_t) i].removable && cables[(size_t) i].to == jack)
-            return i;
-    return -1;
+    {
+        const auto& cable = cables[(size_t) i];
+        if (! cable.removable || ! cable.to.isInput() || cable.to.slot != slot)
+            continue;
+        const auto d = std::abs (cable.landX - nearX);
+        if (d < bestDistance)
+        {
+            bestDistance = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+std::optional<CableBand::Jack> CableBand::inputFor (const Patch& q, Jack source, int slot)
+{
+    if (slot < 0 || slot >= q.count || ! source.isSource())
+        return std::nullopt;
+    const auto& m = q.module (slot);
+    const auto feedback = m.type == Block::Feedback;
+    if (source.kind == Kind::Mix || (source.kind == Kind::Out && source.slot >= slot))
+        return feedback ? std::optional<Jack> (Jack { Kind::Rtn, slot }) : std::nullopt; // only a return comes back
+    if (hasSecondInput (m.type))
+    {
+        // Its second sound, unless the cable already is that: then its input.
+        const auto route = source.kind == Kind::Dry ? dryInput : fromBlock (source.slot);
+        const auto second = m.second == previousBlock ? (slot == 0 ? dryInput : fromBlock (slot - 1)) : m.second;
+        if (route != second)
+            return Jack { Kind::In2, slot };
+    }
+    return Jack { Kind::In, slot };
+}
+
+void CableBand::plugInto (Patch& q, Jack source, Jack input)
+{
+    if (input.slot < 0 || input.slot >= q.count)
+        return;
+    auto& m = q.module (input.slot);
+    const auto s = input.slot;
+    if (input.kind == Kind::In)
+        m.input = source.kind == Kind::Dry ? (s == 0 ? previousBlock : dryInput)
+                : source.slot == s - 1 ? previousBlock : fromBlock (source.slot);
+    else if (input.kind == Kind::In2)
+        m.second = source.kind == Kind::Dry ? dryInput : fromBlock (source.slot);
+    else if (input.kind == Kind::Rtn)
+        m.from = source.kind == Kind::Mix ? chainEnd : fromBlock (source.slot);
+}
+
+void CableBand::unplugFrom (Patch& q, Jack input)
+{
+    if (input.slot < 0 || input.slot >= q.count)
+        return;
+    auto& m = q.module (input.slot);
+    if (input.kind == Kind::In)
+        m.input = previousBlock;
+    else if (input.kind == Kind::In2)
+        m.second = dryInput;
+    else if (input.kind == Kind::Rtn)
+        m.from = chainEnd;
+}
+
+Patch CableBand::base() const
+{
+    auto q = patch;
+    if (liftFrom >= 0)
+        moveModule (q, liftFrom, liftTo);
+    if (dragging && pickedUp.has_value())
+        unplugFrom (q, *pickedUp);
+    return q;
 }
 
 // Every cable of the patch as drawn: the plain chain as short links between neighbours,
-// branches arcing through the band, unused outputs running on to OUT, returns dashed.
+// everything else up into the sound tracks and down onto its jack, unused outputs running
+// on to OUT, returns dashed.
 void CableBand::rebuild()
 {
-    drawn = patch;
-    if (liftFrom >= 0)
-        moveModule (drawn, liftFrom, liftTo);
+    drawn = base();
+    if (dragging && previewFrom.has_value() && preview.has_value())
+        plugInto (drawn, *previewFrom, *preview);
     cables.clear();
     if (drawn.count == 0 || spans.size() < (size_t) drawn.count)
     {
         repaint();
         return;
     }
-    int branches = 0;
-    const auto arc = [&] (juce::Point<float> a, juce::Point<float> b)
-    {
-        const auto top = (float) modLanes + 3.0f + (float) (branches++ % 3) * 3.0f;
-        const auto dir = b.x >= a.x ? 1.0f : -1.0f;
-        juce::Path path;
-        path.startNewSubPath (a);
-        path.cubicTo (a.x + 8.0f * dir, a.y, a.x + 8.0f * dir, top, a.x + 16.0f * dir, top);
-        path.lineTo (b.x - 16.0f * dir, top);
-        path.cubicTo (b.x - 8.0f * dir, top, b.x - 8.0f * dir, b.y, b.x, b.y);
-        return path;
-    };
-    const auto straight = [] (juce::Point<float> a, juce::Point<float> b)
-    {
-        juce::Path path;
-        path.startNewSubPath (a);
-        path.lineTo (b);
-        return path;
-    };
 
     std::vector<bool> taken ((size_t) drawn.count, false);
+    const auto add = [&] (Jack from, Jack to, int tone, bool dashed, bool removable, bool straight)
+    {
+        Cable cable;
+        cable.from = from;
+        cable.to = to;
+        cable.tone = tone;
+        cable.dashed = dashed;
+        cable.removable = removable;
+        cable.track = straight ? -1 : 0;
+        cables.push_back (cable);
+    };
     for (int s = 0; s < drawn.count; ++s)
     {
         const auto& m = drawn.module (s);
         const Jack to { Kind::In, s };
         if (m.input == previousBlock)
         {
-            const Jack from = s == 0 ? Jack { Kind::Dry, -1 } : Jack { Kind::Out, s - 1 };
-            cables.push_back ({ from, to, Cable::plain, false, false, straight (centre (from), centre (to)) });
+            add (s == 0 ? Jack { Kind::Dry, -1 } : Jack { Kind::Out, s - 1 }, to, Cable::plain, false, false, true);
             if (s > 0)
                 taken[(size_t) s - 1] = true;
         }
         else if (m.input == dryInput)
         {
-            const Jack from { Kind::Dry, -1 };
-            cables.push_back ({ from, to, Cable::dry, false, true, arc (centre (from), centre (to)) });
+            add ({ Kind::Dry, -1 }, to, Cable::dry, false, true, false);
         }
         else
         {
             const auto b = blockOf (m.input);
             taken[(size_t) b] = true;
-            const Jack from { Kind::Out, b };
-            cables.push_back ({ from, to, b, false, true, arc (centre (from), centre (to)) });
+            add ({ Kind::Out, b }, to, b, false, true, false);
         }
     }
     // A Switch or Mix block's second sound: the dry input unless patched.
@@ -589,23 +706,19 @@ void CableBand::rebuild()
         if (b >= 0)
         {
             taken[(size_t) b] = true;
-            const Jack from { Kind::Out, b };
-            cables.push_back ({ from, to, b, false, true, arc (centre (from), centre (to)) });
+            add ({ Kind::Out, b }, to, b, false, true, false);
         }
         else
         {
-            const Jack from { Kind::Dry, -1 };
-            cables.push_back ({ from, to, Cable::dry, false, false, arc (centre (from), centre (to)) });
+            add ({ Kind::Dry, -1 }, to, Cable::dry, false, false, false);
         }
     }
     const Jack mix { Kind::Mix, -1 };
     for (int s = 0; s < drawn.count; ++s)
         if (! taken[(size_t) s])
         {
-            const Jack from { Kind::Out, s };
             const auto last = s == drawn.count - 1;
-            cables.push_back ({ from, mix, last ? Cable::plain : s, false, false,
-                                last ? straight (centre (from), centre (mix)) : arc (centre (from), centre (mix)) });
+            add ({ Kind::Out, s }, mix, last ? Cable::plain : s, false, false, last);
         }
     for (int s = 0; s < drawn.count; ++s)
     {
@@ -613,12 +726,118 @@ void CableBand::rebuild()
         if (m.type != Block::Feedback)
             continue;
         const auto b = blockOf (m.from);
-        const Jack from = b < 0 ? mix : Jack { Kind::Out, b };
-        cables.push_back ({ from, { Kind::Rtn, s }, b < 0 ? Cable::faint : b, true, b >= 0, arc (centre (from), centre ({ Kind::Rtn, s })) });
+        add (b < 0 ? mix : Jack { Kind::Out, b }, { Kind::Rtn, s }, b < 0 ? Cable::faint : b, true, b >= 0, false);
     }
+
+    // A track each, shortest runs lowest: a run shares a track only with runs from the same
+    // jack, or that don't overlap it.
+    struct Run { size_t cable; float lo, hi; };
+    std::vector<Run> runs;
+    for (size_t i = 0; i < cables.size(); ++i)
+        if (cables[i].track >= 0)
+        {
+            const auto a = centre (cables[i].from).x, b = centre (cables[i].to).x;
+            runs.push_back ({ i, juce::jmin (a, b), juce::jmax (a, b) });
+        }
+    std::stable_sort (runs.begin(), runs.end(), [] (const Run& a, const Run& b) { return a.hi - a.lo < b.hi - b.lo; });
+    std::vector<std::vector<Run>> tracks;
+    for (const auto& run : runs)
+    {
+        size_t k = 0;
+        for (; k < tracks.size(); ++k)
+            if (std::none_of (tracks[k].begin(), tracks[k].end(), [&] (const Run& t)
+                    { return cables[t.cable].from != cables[run.cable].from && t.lo < run.hi + 6.0f && run.lo < t.hi + 6.0f; }))
+                break;
+        if (k == tracks.size())
+            tracks.emplace_back();
+        tracks[k].push_back (run);
+        cables[run.cable].track = (int) k;
+    }
+    const auto pitch = tracks.size() <= 4 ? 4.0f : (float) (soundFloor - 4) / (float) (tracks.size() - 1);
+    const auto trackY = [&] (int k) { return (float) (modFloor + soundFloor + 6) - pitch * (float) k; };
+
+    // Cables onto one jack land side by side: from the left, the lower track further left;
+    // from the right, the other way round. So no two of them cross.
+    std::map<int, std::vector<size_t>> landing; // by IN jack slot, -1 for OUT
+    for (size_t i = 0; i < cables.size(); ++i)
+    {
+        auto& cable = cables[i];
+        cable.landX = centre (cable.to).x;
+        if (cable.track >= 0)
+            landing[cable.to.isInput() ? cable.to.slot : -1].push_back (i);
+    }
+    for (auto& [slot, onto] : landing)
+    {
+        juce::ignoreUnused (slot);
+        std::vector<size_t> left, right;
+        for (const auto i : onto)
+            (centre (cables[i].from).x <= centre (cables[i].to).x ? left : right).push_back (i);
+        std::sort (left.begin(), left.end(), [&] (size_t a, size_t b) { return cables[a].track < cables[b].track; });
+        std::sort (right.begin(), right.end(), [&] (size_t a, size_t b) { return cables[a].track > cables[b].track; });
+        left.insert (left.end(), right.begin(), right.end());
+        const auto n = (float) left.size();
+        const auto step = left.size() <= 2 ? 6.0f : 8.0f / (n - 1.0f);
+        for (size_t k = 0; k < left.size(); ++k)
+            cables[left[k]].landX += ((float) k - (n - 1.0f) * 0.5f) * step;
+    }
+
+    const auto top = (float) jackY - (float) jackSize * 0.5f;
+    for (auto& cable : cables)
+    {
+        const auto a = centre (cable.from), b = centre (cable.to);
+        if (cable.track < 0)
+            cable.points = { { a.x + 5.0f, a.y }, { b.x - 5.0f, b.y } };
+        else
+        {
+            const auto y = trackY (cable.track);
+            cable.points = { { a.x, top }, { a.x, y }, { cable.landX, y }, { cable.landX, top } };
+        }
+        cable.path = cablePath (cable.points);
+    }
+    // A way down breaks where another jack's cable runs across it.
+    for (auto& cable : cables)
+        for (size_t i = 1; i < cable.points.size(); ++i)
+        {
+            const auto p0 = cable.points[i - 1], p1 = cable.points[i];
+            if (std::abs (p0.x - p1.x) > 0.01f)
+                continue;
+            const auto low = juce::jmin (p0.y, p1.y), high = juce::jmax (p0.y, p1.y);
+            for (const auto& other : cables)
+            {
+                if (other.from == cable.from)
+                    continue;
+                for (size_t j = 1; j < other.points.size(); ++j)
+                {
+                    const auto q0 = other.points[j - 1], q1 = other.points[j];
+                    if (std::abs (q0.y - q1.y) < 0.01f && p0.x > juce::jmin (q0.x, q1.x) + 1.0f && p0.x < juce::jmax (q0.x, q1.x) - 1.0f
+                        && q0.y > low + 1.0f && q0.y < high - 1.0f)
+                        cable.gaps.push_back ({ p0.x, q0.y });
+                }
+            }
+        }
     if (selected >= (int) cables.size())
         selected = -1;
     repaint();
+}
+
+bool CableBand::lights (const Cable& cable) const
+{
+    if (dragging)
+        return preview.has_value() && previewFrom.has_value() && cable.from == *previewFrom && cable.to == *preview;
+    if (hoverCable >= 0 && hoverCable < (int) cables.size() && &cables[(size_t) hoverCable] == &cable)
+        return true;
+    if (! hover.has_value())
+        return false;
+    switch (hover->kind)
+    {
+        case Kind::In:  return cable.to.isInput() && cable.to.slot == hover->slot;
+        case Kind::Out: return cable.from == *hover;
+        case Kind::Dry: return cable.from.kind == Kind::Dry;
+        case Kind::Mix: return cable.to.kind == Kind::Mix || cable.from.kind == Kind::Mix;
+        case Kind::In2:
+        case Kind::Rtn: break;
+    }
+    return false;
 }
 
 void CableBand::paint (juce::Graphics& g)
@@ -627,62 +846,113 @@ void CableBand::paint (juce::Graphics& g)
     if (drawn.count == 0 || spans.size() < (size_t) drawn.count)
         return;
 
-    const auto lifting = liftFrom >= 0;
-    for (int i = 0; i < (int) cables.size(); ++i)
+    const auto fade = dimmed || anyLit();
+    const auto colourOf = [&] (const Cable& cable)
     {
-        const auto& cable = cables[(size_t) i];
-        if (pickedUp.has_value() && dragging && cable.removable && cable.to == *pickedUp)
-            continue; // in the hand
-        const auto width = i == selected ? 3.0f : i == hoverCable ? 2.5f : 1.5f;
-        g.setColour (cable.tone >= 0 ? p.block[(size_t) drawn.module (cable.tone).type]
-                     : cable.tone == Cable::dry ? p.text : cable.tone == Cable::faint ? p.dim : p.lineStrong);
-        if (cable.dashed)
+        return cable.tone >= 0 ? p.block[(size_t) drawn.module (cable.tone).type]
+             : cable.tone == Cable::dry ? p.text : cable.tone == Cable::faint ? p.dim : p.lineStrong;
+    };
+    for (const auto pass : { false, true }) // the lit ones on top
+        for (int i = 0; i < (int) cables.size(); ++i)
         {
-            juce::Path dashes;
-            const float pattern[] { 4.0f, 3.0f };
-            juce::PathStrokeType (width).createDashedStroke (dashes, cable.path, pattern, 2);
-            g.fillPath (dashes);
+            const auto& cable = cables[(size_t) i];
+            const auto lit = lights (cable);
+            if (lit != pass)
+                continue;
+            const auto width = i == selected ? 3.0f : lit ? 2.75f : 2.0f;
+            g.setColour (colourOf (cable).withMultipliedAlpha (fade && ! lit ? 0.22f : 1.0f));
+            const juce::Graphics::ScopedSaveState saved (g);
+            for (const auto at : cable.gaps)
+                g.excludeClipRegion (juce::Rectangle<float> (6.0f, 6.0f).withCentre (at).getSmallestIntegerContainer());
+            if (cable.dashed)
+            {
+                juce::Path dashes;
+                const float pattern[] { 4.0f, 3.0f };
+                juce::PathStrokeType (width).createDashedStroke (dashes, cable.path, pattern, 2);
+                if (grow < 1.0f)
+                    g.setOpacity (grow);
+                g.fillPath (dashes);
+            }
+            else if (grow < 1.0f)
+            {
+                // Drawn in from its source: one dash as long as the cable has grown.
+                juce::Path part;
+                const float pattern[] { juce::jmax (0.01f, cable.path.getLength() * grow), cable.path.getLength() + 1.0f };
+                juce::PathStrokeType (width).createDashedStroke (part, cable.path, pattern, 2);
+                g.fillPath (part);
+            }
+            else
+            {
+                g.strokePath (cable.path, juce::PathStrokeType (width));
+            }
         }
-        else
+
+    // A cable running out of view ends at the edge in an arrowhead.
+    if (! view.isEmpty())
+        for (const auto& cable : cables)
         {
-            g.strokePath (cable.path, juce::PathStrokeType (width));
+            g.setColour (colourOf (cable).withMultipliedAlpha (fade && ! lights (cable) ? 0.22f : 1.0f));
+            for (size_t i = 1; i < cable.points.size(); ++i)
+            {
+                const auto a = cable.points[i - 1], b = cable.points[i];
+                if (std::abs (a.y - b.y) > 0.01f)
+                    continue;
+                const auto lo = juce::jmin (a.x, b.x), hi = juce::jmax (a.x, b.x);
+                for (const auto edge : { view.getStart() + 1, view.getEnd() - 1 })
+                {
+                    const auto out = edge < view.getStart() + 2 ? -1.0f : 1.0f;
+                    if (lo < (float) edge && hi > (float) edge)
+                    {
+                        juce::Path arrow;
+                        arrow.addTriangle ((float) edge - out * 7.0f, a.y - 4.0f, (float) edge, a.y, (float) edge - out * 7.0f, a.y + 4.0f);
+                        g.fillPath (arrow);
+                    }
+                }
+            }
         }
-    }
 
     g.setFont (labelFont().withHeight (9.0f));
     g.setColour (p.dim);
     const auto dry = centre ({ Kind::Dry, -1 }), mix = centre ({ Kind::Mix, -1 });
-    g.drawText ("IN", juce::Rectangle<float> (dry.x - 14.0f, (float) height - 13.0f, 28.0f, 12.0f), juce::Justification::centred);
-    g.drawText ("OUT", juce::Rectangle<float> (mix.x - 14.0f, (float) height - 13.0f, 28.0f, 12.0f), juce::Justification::centred);
+    // Under their jacks: cables leave and land from above.
+    g.drawText ("IN", juce::Rectangle<float> (dry.x - 14.0f, (float) jackY + 8.0f, 28.0f, 12.0f), juce::Justification::centred);
+    g.drawText ("OUT", juce::Rectangle<float> (mix.x - 14.0f, (float) jackY + 8.0f, 28.0f, 12.0f), juce::Justification::centred);
 
-    // The jacks: outlined in the colour of what they carry, filled under the mouse, cyan
-    // where a cable in the hand would land, and on the block being moved.
+    // The jacks: outlined in the colour of what they carry, filled under the mouse, and cyan
+    // on the block being moved. While a cable is in the hand, every jack it could go to has
+    // a dashed cyan outline, solid under the mouse.
+    const auto lifting = liftFrom >= 0;
     const auto selectedCable = selected >= 0 ? &cables[(size_t) selected] : nullptr;
     for (const auto& jack : jacks())
     {
         const auto c = centre (jack);
         const auto box = juce::Rectangle<float> ((float) jackSize, (float) jackSize).withCentre (c);
-        const auto valid = dragging && dragSource.has_value() && hover.has_value() && *hover == jack && accepts (*dragSource, jack);
         const auto moving = lifting && jack.slot == liftTo && (jack.kind == Kind::In || jack.kind == Kind::Out);
-        const auto end = selectedCable != nullptr && (selectedCable->from == jack || selectedCable->to == jack);
+        const auto end = selectedCable != nullptr && (selectedCable->from == jack || (selectedCable->to.slot == jack.slot && selectedCable->to.isInput() == jack.isInput()));
         const auto edge = jack.slot < 0 ? p.text
                         : p.block[(size_t) drawn.module (jack.slot).type].withMultipliedAlpha (drawn.module (jack.slot).on ? 1.0f : 0.45f);
-        g.setColour (valid || moving ? p.cyan : hover.has_value() && *hover == jack && ! dragging ? p.text : p.ground);
+        g.setColour (moving ? p.cyan : hover.has_value() && *hover == jack && ! dragging ? p.text : p.ground);
         g.fillRect (box);
-        g.setColour (valid || moving ? p.cyan : end ? p.text : edge);
+        g.setColour (moving ? p.cyan : end ? p.text : edge);
         g.drawRect (box, end ? 2.0f : 1.5f);
-        if (jack.kind == Kind::Rtn)
+        if (dragging && dragSource.has_value() && jack != *dragSource && accepts (*dragSource, jack))
         {
-            g.setColour (p.dim);
-            g.drawText ("RTN", juce::Rectangle<float> (box.getX() - 26.0f, box.getY() - 1.0f, 24.0f, 12.0f), juce::Justification::centredRight);
-        }
-        if (jack.kind == Kind::In2)
-        {
-            g.setColour (p.dim);
-            g.drawText ("IN 2", juce::Rectangle<float> (box.getRight() + 3.0f, box.getY() - 1.0f, 30.0f, 12.0f), juce::Justification::centredLeft);
+            const auto over = hover.has_value() && *hover == jack;
+            const auto ring = box.expanded (4.0f);
+            g.setColour (p.cyan);
+            if (over)
+                g.drawRect (ring, 2.0f);
+            else
+            {
+                juce::Path outline, dashes;
+                outline.addRectangle (ring);
+                const float pattern[] { 3.0f, 2.0f };
+                juce::PathStrokeType (1.25f).createDashedStroke (dashes, outline, pattern, 2);
+                g.fillPath (dashes);
+            }
         }
     }
-    if (dragging && dragSource.has_value())
+    if (dragging && dragSource.has_value() && ! preview.has_value())
     {
         g.setColour (p.cyan);
         g.drawLine ({ centre (*dragSource), dragAt.toFloat() }, 1.5f);
@@ -711,6 +981,8 @@ void CableBand::mouseMove (const juce::MouseEvent& e)
 
 void CableBand::mouseExit (const juce::MouseEvent&)
 {
+    if (dragging)
+        return;
     hover.reset();
     hoverCable = -1;
     repaint();
@@ -721,20 +993,23 @@ void CableBand::mouseDown (const juce::MouseEvent& e)
     dragging = false;
     dragSource.reset();
     pickedUp.reset();
+    preview.reset();
+    previewFrom.reset();
     const auto jack = jackAt (e.getPosition());
     if (jack.has_value())
     {
         if (e.mods.isPopupMenu())
         {
-            if (jack->kind == Kind::In || jack->kind == Kind::In2 || jack->kind == Kind::Rtn)
+            if (jack->kind == Kind::In)
                 showMenu (jack->slot);
             return;
         }
-        // Grabbing the plugged end of a cable picks the cable up; anywhere else starts one.
-        const auto plugged = jack->kind == Kind::In || jack->kind == Kind::In2 || jack->kind == Kind::Rtn ? cableInto (*jack) : -1;
+        // Grabbing an IN picks up the cable plugged in nearest the mouse; anywhere else
+        // starts a new one.
+        const auto plugged = jack->kind == Kind::In ? cableInto (jack->slot, (float) e.x) : -1;
         if (plugged >= 0)
         {
-            pickedUp = jack;
+            pickedUp = cables[(size_t) plugged].to;
             dragSource = cables[(size_t) plugged].from;
         }
         else
@@ -758,37 +1033,48 @@ void CableBand::mouseDrag (const juce::MouseEvent& e)
     selected = -1;
     dragAt = e.getPosition();
     hover = jackAt (dragAt);
-    repaint();
+    preview.reset();
+    previewFrom.reset();
+    if (hover.has_value() && *hover != *dragSource && accepts (*dragSource, *hover))
+    {
+        const auto source = dragSource->isSource() ? *dragSource : *hover;
+        const auto into = dragSource->isSource() ? hover->slot : dragSource->slot;
+        preview = inputFor (base(), source, into);
+        previewFrom = source;
+    }
+    rebuild();
 }
 
-void CableBand::mouseUp (const juce::MouseEvent& e)
+void CableBand::mouseUp (const juce::MouseEvent&)
 {
-    const auto source = dragSource;
     const auto held = pickedUp;
     const auto wasDragging = dragging;
+    const auto into = preview;
+    const auto from = previewFrom;
     dragging = false;
     dragSource.reset();
     pickedUp.reset();
-    if (! wasDragging || ! source.has_value())
+    preview.reset();
+    previewFrom.reset();
+    if (wasDragging)
     {
-        repaint();
-        return;
-    }
-    const auto target = jackAt (e.getPosition());
-    if (held.has_value())
-    {
-        if (target.has_value() && *target == *held)
+        const auto putBack = held.has_value() && into.has_value() && *into == *held;
+        if (held.has_value() && ! putBack)
         {
-            repaint();
-            return; // put back where it was
+            auto q = patch;
+            unplugFrom (q, *held);
+            const auto& m = q.module (held->slot);
+            if (held->kind == Kind::In)
+                processor.setInput (held->slot, m.input);
+            else if (held->kind == Kind::In2)
+                processor.setSecond (held->slot, m.second);
+            else
+                processor.setReturn (held->slot, m.from);
         }
-        const auto index = cableInto (*held);
-        if (index >= 0)
-            unplug (cables[(size_t) index]);
+        if (into.has_value() && from.has_value() && ! putBack)
+            plug (*from, *into);
     }
-    if (target.has_value() && accepts (*source, *target))
-        plug (*source, *target);
-    repaint();
+    rebuild();
 }
 
 void CableBand::mouseDoubleClick (const juce::MouseEvent& e)
@@ -813,47 +1099,33 @@ void CableBand::focusLost (FocusChangeType)
     repaint();
 }
 
-// Whether a cable can run between two jacks, dragged either way round: the dry input or
-// an earlier block's OUT into a block's IN, or any block's OUT or the end of the chain
-// into a Feedback block's RTN.
+// Whether a cable can run between two jacks, dragged either way round: from the dry input,
+// a block's OUT or the end of the chain, into a block that would take it.
 bool CableBand::accepts (Jack a, Jack b) const
 {
     if (a.isSource() == b.isSource())
         return false;
     const auto& source = a.isSource() ? a : b;
     const auto& target = a.isSource() ? b : a;
-    if (target.kind == Kind::In || target.kind == Kind::In2)
-        return source.kind == Kind::Dry || (source.kind == Kind::Out && source.slot < target.slot);
-    if (target.kind == Kind::Rtn)
-        return source.kind == Kind::Out || source.kind == Kind::Mix;
-    return false;
+    return target.kind == Kind::In && inputFor (base(), source, target.slot).has_value();
 }
 
-void CableBand::plug (Jack a, Jack b)
+// source plugged in as input: In, In2 or Rtn of a block.
+void CableBand::plug (Jack source, Jack input)
 {
-    if (! accepts (a, b))
-        return;
-    const auto& source = a.isSource() ? a : b;
-    const auto& target = a.isSource() ? b : a;
-    if (target.kind == Kind::In)
-    {
-        const auto s = target.slot;
-        const auto route = source.kind == Kind::Dry ? (s == 0 ? previousBlock : dryInput)
-                         : source.slot == s - 1 ? previousBlock : fromBlock (source.slot);
-        processor.setInput (s, route);
-    }
-    else if (target.kind == Kind::In2)
-    {
-        processor.setSecond (target.slot, source.kind == Kind::Dry ? dryInput : fromBlock (source.slot));
-    }
-    else
-    {
-        processor.setReturn (target.slot, source.kind == Kind::Mix ? chainEnd : fromBlock (source.slot));
-    }
+    auto q = patch;
+    plugInto (q, source, input);
+    const auto& m = q.module (input.slot);
+    if (input.kind == Kind::In)
+        processor.setInput (input.slot, m.input);
+    else if (input.kind == Kind::In2)
+        processor.setSecond (input.slot, m.second);
+    else if (input.kind == Kind::Rtn)
+        processor.setReturn (input.slot, m.from);
 }
 
-// An IN always has a cable: pulled out, it goes back to the block before. A return goes
-// back to the end of the chain.
+// An IN always has a cable: pulled out, it goes back to the block before. A second sound
+// goes back to the dry input, and a return to the end of the chain.
 void CableBand::unplug (const Cable& cable)
 {
     if (! cable.removable)
@@ -885,8 +1157,11 @@ juce::String CableBand::getTooltip()
     const auto at = getMouseXYRelative();
     if (const auto jack = jackAt (at))
         return nameOf (*jack);
-    if (cableAt (at) >= 0)
-        return "Double-click or Delete removes";
+    if (const auto i = cableAt (at); i >= 0)
+    {
+        const auto& cable = cables[(size_t) i];
+        return nameOf (cable.from) + " to " + nameOf (cable.to) + ". Double-click or Delete removes";
+    }
     return {};
 }
 

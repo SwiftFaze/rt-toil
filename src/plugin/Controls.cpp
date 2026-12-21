@@ -289,13 +289,23 @@ void Dial::paint (juce::Graphics& g)
         hand (liveValue, radius - 2.0f, radius + 6.0f, 3.0f, p.red);
     }
 
-    // A ring says this knob takes the source in the hand, or is moved by the tile under the
-    // mouse.
+    // A ring says this knob is moved by the tile under the mouse, or would take the source
+    // in the hand: dashed, and solid while it's over this one.
     if (dropOver || lit || dropWanted())
     {
-        g.setColour (dropOver ? p.cyan : lit ? p.cyan.withAlpha (0.8f) : p.cyan.withAlpha (0.35f));
+        g.setColour (dropOver ? p.cyan : lit ? p.cyan.withAlpha (0.8f) : p.cyan);
         const auto ring = juce::jmin (radius + 7.0f, juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 1.5f);
-        g.drawEllipse (juce::Rectangle<float> (ring * 2.0f, ring * 2.0f).withCentre (centre), dropOver ? 2.5f : 1.5f);
+        const auto circle = juce::Rectangle<float> (ring * 2.0f, ring * 2.0f).withCentre (centre);
+        if (dropOver || lit)
+            g.drawEllipse (circle, dropOver ? 2.5f : 1.5f);
+        else
+        {
+            juce::Path outline, dashes;
+            outline.addEllipse (circle);
+            const float pattern[] { 3.0f, 2.5f };
+            juce::PathStrokeType (1.25f).createDashedStroke (dashes, outline, pattern, 2);
+            g.fillPath (dashes);
+        }
     }
 
     const auto active = isMouseOverOrDragging() && isEnabled() && valueText;

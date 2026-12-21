@@ -28,28 +28,33 @@ int movementIndex (float movement)
     return best;
 }
 
+// Two shelves, like the main page's: RANDOM (how it builds, and the blocks it can use),
+// then TAKES, 8px apart and 8px in from the head and the deck.
+constexpr int shelfGap = 8, kindRows = 3, kindsAcross = 7;
+constexpr int randomRows = 4 + kindRows;
+
 struct Areas
 {
-    juce::Rectangle<int> random, takes, kinds;
+    juce::Rectangle<int> random, takes;
 };
 
 Areas areasOf (juce::Rectangle<int> page)
 {
-    auto inner = page.withTrimmedTop (frameBarHeight).reduced (pad);
-    auto top = inner.removeFromTop (frameBarHeight + 8 + 4 * rowHeight + 8);
-    inner.removeFromTop (pad);
+    auto inner = page.reduced (0, shelfGap);
     Areas a;
-    a.random = top.removeFromLeft (560);
-    top.removeFromLeft (pad);
-    a.takes = top;
-    a.kinds = inner.removeFromTop (frameBarHeight + 8 + 3 * (buttonHeight + 8) + 4);
+    a.random = inner.removeFromTop (2 * pad + randomRows * rowHeight);
+    inner.removeFromTop (shelfGap);
+    a.takes = inner.removeFromTop (2 * pad + rowHeight);
     return a;
 }
 
-juce::Rectangle<int> body (juce::Rectangle<int> frame)
+// Right of the shelf's upright name, in from its edges.
+juce::Rectangle<int> body (juce::Rectangle<int> shelf)
 {
-    return frame.withTrimmedTop (frameBarHeight + 8).reduced (pad, 0);
+    return shelf.withTrimmedLeft (railLabelWidth).withTrimmedRight (pad).reduced (0, pad);
 }
+
+constexpr int labelColumn = labelWidth + 40;
 } // namespace
 
 //==============================================================================
@@ -154,7 +159,6 @@ void SettingsPage::KindToggle::paintButton (juce::Graphics& g, bool over, bool)
 
 SettingsPage::SettingsPage (Processor& p)
     : processor (p),
-      close (Icon::Cross, "Close (Esc)"),
       blocks (1, maxModules, "Blocks"),
       modulators (0, maxSources, "LFOs and envelopes"),
       movement ({ "Less", "Normal", "More" }, "Movement"),
@@ -165,8 +169,6 @@ SettingsPage::SettingsPage (Processor& p)
       openFolder ("Open", "Open in Explorer")
 {
     setWantsKeyboardFocus (true);
-    close.onClick = [this] { if (onClose) onClose(); };
-    addAndMakeVisible (close);
 
     blocks.setTooltip ("How many blocks Random builds");
     modulators.setTooltip ("How many LFOs and envelopes Random brings");
@@ -279,33 +281,30 @@ bool SettingsPage::keyPressed (const juce::KeyPress& key)
 void SettingsPage::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
-    drawFrame (g, p, getLocalBounds(), "SETTINGS");
+    g.fillAll (p.ground); // over the page under it
     const auto a = areasOf (getLocalBounds());
-    drawFrame (g, p, a.random, "RANDOM");
-    drawFrame (g, p, a.takes, "TAKES");
-    drawFrame (g, p, a.kinds, "BLOCKS RANDOM CAN USE");
+    drawRail (g, p, a.random, "RANDOM", RailEdge::Top);
+    drawRail (g, p, a.takes, "TAKES", RailEdge::Top);
 
     g.setFont (labelFont());
     g.setColour (p.dim);
     auto rows = body (a.random);
-    for (const auto* name : { "BLOCKS", "LFOS AND ENVELOPES", "MOVEMENT", "RANDOM PICKS" })
-        g.drawText (name, rows.removeFromTop (rowHeight).removeFromLeft (labelWidth + 40), juce::Justification::centredLeft, false);
+    for (const auto* name : { "BLOCKS", "LFOS AND ENVELOPES", "MOVEMENT", "RANDOM PICKS", "CAN USE" })
+        g.drawText (name, rows.removeFromTop (rowHeight).removeFromLeft (labelColumn), juce::Justification::centredLeft, false);
 
     auto takes = body (a.takes);
-    g.drawText ("SAVED IN", takes.removeFromTop (rowHeight), juce::Justification::centredLeft, false);
+    g.drawText ("SAVED IN", takes.removeFromLeft (labelColumn), juce::Justification::centredLeft, false);
+    takes.removeFromRight (2 * 100 + 8 + 16); // Change and Open
     g.setColour (p.text);
     g.setFont (font (Face::Text, 15.0f));
-    g.drawFittedText (takesPath, takes.removeFromTop (rowHeight), juce::Justification::centredLeft, 1, 0.8f);
+    g.drawFittedText (takesPath, takes, juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void SettingsPage::resized()
 {
-    auto bar = getLocalBounds().removeFromTop (frameBarHeight - 1);
-    close.setBounds (bar.removeFromRight (frameBarHeight).withSizeKeepingCentre (20, 20));
-
     const auto a = areasOf (getLocalBounds());
     auto rows = body (a.random);
-    const auto row = [&rows] { return rows.removeFromTop (rowHeight).withTrimmedLeft (labelWidth + 40).withSizeKeepingCentre (rows.getWidth() - labelWidth - 40, buttonHeight); };
+    const auto row = [&rows] { return rows.removeFromTop (rowHeight).withTrimmedLeft (labelColumn).withSizeKeepingCentre (rows.getWidth() - labelColumn, buttonHeight); };
     blocks.setBounds (row().withWidth (200));
     modulators.setBounds (row().withWidth (200));
     movement.setBounds (row().withWidth (300));
@@ -315,21 +314,20 @@ void SettingsPage::resized()
     picks.removeFromLeft (8);
     pickTime.setBounds (picks.removeFromLeft (120));
 
-    auto takes = body (a.takes);
-    takes.removeFromTop (2 * rowHeight);
-    auto buttons = takes.removeFromTop (buttonHeight);
-    changeFolder.setBounds (buttons.removeFromLeft (100));
-    buttons.removeFromLeft (8);
-    openFolder.setBounds (buttons.removeFromLeft (100));
-
-    auto grid = body (a.kinds);
-    constexpr int across = 7;
-    const auto cell = (grid.getWidth() - (across - 1) * 8) / across;
+    // The kinds, a 7 × 3 grid in the rows under CAN USE.
+    const auto grid = rows.withTrimmedLeft (labelColumn);
+    // Spread to the shelf's right edge exactly, so the last column lines up with Defaults.
+    const auto edge = [&grid] (int col) { return grid.getX() + col * (grid.getWidth() + 8) / kindsAcross; };
     for (size_t i = 0; i < kinds.size(); ++i)
     {
-        const auto col = (int) i % across, line = (int) i / across;
-        kinds[i]->setBounds (grid.getX() + col * (cell + 8), grid.getY() + line * (buttonHeight + 8), cell, buttonHeight);
+        const auto col = (int) i % kindsAcross, line = (int) i / kindsAcross;
+        kinds[i]->setBounds (edge (col), grid.getY() + line * rowHeight + (rowHeight - buttonHeight) / 2, edge (col + 1) - 8 - edge (col), buttonHeight);
     }
+
+    auto buttons = body (a.takes).withSizeKeepingCentre (body (a.takes).getWidth(), buttonHeight);
+    openFolder.setBounds (buttons.removeFromRight (100));
+    buttons.removeFromRight (8);
+    changeFolder.setBounds (buttons.removeFromRight (100));
 }
 
 } // namespace toil
