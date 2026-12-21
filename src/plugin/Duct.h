@@ -25,6 +25,7 @@ public:
     struct Run
     {
         juce::Path path;
+        juce::Path inRack; // its drops and turn-ins, clipped to the part of the rack in view
         juce::Colour colour;
         bool lit = false;                     // its tile is under the mouse
         std::vector<juce::Point<float>> ends; // where it plugs in
@@ -48,7 +49,7 @@ public:
     };
 
     // Everything in panel coordinates. Repaints only what changed.
-    void set (juce::Rectangle<int> trunk, juce::Rectangle<int> tray, std::vector<Run>, std::vector<Plug>, std::vector<Socket>);
+    void set (juce::Rectangle<int> rackView, juce::Rectangle<int> tray, std::vector<Run>, std::vector<Plug>, std::vector<Socket>);
 
     // The block under a point, and its outline, or -1.
     std::function<int (juce::Point<int>, juce::Rectangle<int>&)> blockAt;
@@ -71,7 +72,7 @@ private:
     int plugAt (juce::Point<int>) const;
     juce::Rectangle<int> drawnArea() const;
 
-    juce::Rectangle<int> trunk, tray;
+    juce::Rectangle<int> rackView, tray;
     std::vector<Run> runs;
     std::vector<Plug> plugs;
     int hoverPlug = -1;

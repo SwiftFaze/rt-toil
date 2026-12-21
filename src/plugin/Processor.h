@@ -57,6 +57,8 @@ public:
     void setModuleSwitch (int slot, int which, bool);
     void setMover (int slot, Knob, Mover, float amount);
     bool addModule (Block); // false when the chain is full
+    bool insertModule (const Module&, int at); // puts it before the block in slot at; false when full
+    bool duplicateModule (int slot);           // a copy, movement and all, straight after it; false when full
     void removeModule (int slot);
     void moveModule (int from, int to);
     void resetModule (int slot);         // knobs, switches and movers as on a new one
@@ -69,6 +71,7 @@ public:
     // Editing the LFOs and envelopes.
     void setSource (int index, const Source&);
     bool addSource (SourceKind);
+    int duplicateSource (int index); // a copy of its settings, added last; its index, or -1 when full
     void removeSource (int index); // what it moved goes still
     void setSourceMover (int index, int param, Mover, float amount);
 
@@ -81,6 +84,10 @@ public:
     // so Random leaves it alone.
     Movement movement (Global) const;
     void setMovement (Global, Movement);
+
+    //== The settings page. Saved for every instance.
+    RollSettings rollSettings() const;
+    void setRollSettings (const RollSettings&);
 
     //== The source
     void loadSample (const juce::File&, bool playWhenReady);
@@ -110,7 +117,12 @@ public:
 
     //== AudioProcessor
     void prepareToPlay (double sampleRate, int blockSize) override;
-    void releaseResources() override {}
+    void releaseResources() override { released = true; }
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    // Switched off in the host: bypassed, or deactivated (Live does either with a
+    // device's switch). The window says so.
+    bool isSwitchedOff() const { return hostBypassed.load() || released.load(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
@@ -164,6 +176,11 @@ private:
         std::atomic<float> amount { 0.0f };
     };
     std::array<MovementState, numGlobals> movements; // by Global
+    RollSettings rolling;                  // shared with the audio thread's rolls, under rollingLock
+    RollSettings rollingOnAudio;           // the audio thread's copy, kept if the lock is busy
+    mutable juce::SpinLock rollingLock;
+    void pickMorph();                      // before a roll: the morph and its time, if Random picks them
+    void dropMovementsOfGoneSources();
 
     std::atomic<float>* mixValue = nullptr;
     std::atomic<float>* outputValue = nullptr;
@@ -188,6 +205,7 @@ private:
     Engine engine;
     Patch held, overlay;
     bool overlayOn = false, overlayDirty = false, randomWasDown = false, wasPlaying = false;
+    std::atomic<bool> hostBypassed { false }, released { false };
     double lastPpq = 0.0;
     uint64_t idleRolls = 0;
 

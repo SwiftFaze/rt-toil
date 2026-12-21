@@ -7,15 +7,16 @@ namespace
 {
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
 constexpr int buttonSize = 28; // every button in the head and the deck
-constexpr int headHeight = 56, stripHeight = 116;
+constexpr int headHeight = 56, stripHeight = 100;
 constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
 constexpr int scrollBar = 6;
-constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 120;
+constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 136;
 constexpr int trayTop = modTop + modHeight; // the cable tray, under the MODULATION strip
-constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 100;
-constexpr int deckHeight = 72;
+constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 114;
+constexpr int deckHeight = 64;
+constexpr int frameBar = frameBarHeight; // a frame's title bar, as a block's
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
 constexpr int rackLeft = contentLeft, rackWidth = contentWidth;
 constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
@@ -46,11 +47,16 @@ Frames frames()
 // Where a frame's controls go: below its title, inside its rules.
 juce::Rectangle<int> inside (juce::Rectangle<int> frame)
 {
+    return frame.withTrimmedTop (frameBar + 4).withTrimmedBottom (4).reduced (8, 0);
+}
+
+// INPUT, in the head, has no room for a title bar: its name is set into the top rule.
+juce::Rectangle<int> insideRule (juce::Rectangle<int> frame)
+{
     return frame.withTrimmedTop (8).withTrimmedBottom (4).reduced (8, 0);
 }
 
-// A hairline box with its name set into the top rule.
-void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
+void drawRuleFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
 {
     const auto font = labelFont();
     const auto titleWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, title));
@@ -175,6 +181,7 @@ Panel::Panel (Processor& p)
       star (Icon::Star, "Add to favourites (F)"),
       list (Icon::List, "Favourites"),
       reset (Icon::Reset, "Clear all (Left arrow undoes)"),
+      gear (Icon::Gear, "Settings"),
       source ({ "Live", "Sample" }, "Source"),
       playSample (Icon::Play, "Play the sample"),
       capture ("Capture", "Record input as a sample"),
@@ -182,13 +189,13 @@ Panel::Panel (Processor& p)
       strip (p),
       reroll ("Reroll", "New settings, same blocks (E)"),
       reorder ("Reorder", "Same blocks, new order (O)"),
-      chainLock (Icon::Unlocked, "Lock blocks"),
+      chainLock (Icon::Unlocked, "Lock blocks from Random"),
       morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Transients"),
       mix (p, id::mix, "Mix"), output (p, id::output, "Output"),
       morph (morphNames, "Morph"),
       record ("Rec", "Record output as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
-      wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p)
+      wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p), settingsPage (p)
 {
     setLookAndFeel (&look);
     setWantsKeyboardFocus (true);
@@ -209,6 +216,8 @@ Panel::Panel (Processor& p)
     };
     list.onClick = [this] { showFavourites(); };
     reset.onClick = [this] { processor.reset(); };
+    gear.onClick = [this] { showSettings (! settingsPage.isVisible()); };
+    settingsPage.onClose = [this] { showSettings (false); };
 
     source.setTooltip ("Live input or a sample");
     source.onPick = [this] (int picked)
@@ -251,11 +260,14 @@ Panel::Panel (Processor& p)
     rack.setScrollBarThickness (scrollBar);
     rack.setSingleStepSizes (24, 24);
     rack.setViewedComponent (&rackHolder, false);
+    rack.onScroll = [this] { refresh(); }; // so the modulation cables move with the blocks
     rackHolder.addAndMakeVisible (addTile);
     rackHolder.addAndMakeVisible (cables);
     addAndMakeVisible (rack);
     addAndMakeVisible (addSourceTile);
     addAndMakeVisible (duct);
+    addChildComponent (settingsPage);
+    addChildComponent (switchedOff);
     duct.blockAt = [this] (juce::Point<int> at, juce::Rectangle<int>& outline)
     {
         const auto view = rack.getBounds().withHeight (rackHeight);
@@ -291,7 +303,7 @@ Panel::Panel (Processor& p)
     };
     globalChip (keepHitsChip, Global::KeepHits, "Transients modulation", {});
     for (auto* c : std::initializer_list<juce::Component*> {
-             &obi, &chevrons, &back, &forward, &star, &list, &reset, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
+             &obi, &chevrons, &back, &forward, &star, &list, &reset, &gear, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
              &reroll, &reorder, &chainLock, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &morph,
              &record, &playTake, &folder, &wave, &dragTile })
         addAndMakeVisible (c);
@@ -318,6 +330,13 @@ void Panel::setLight (bool light)
 
 void Panel::refresh()
 {
+    if (switchedOff.isVisible() != processor.isSwitchedOff())
+    {
+        switchedOff.setVisible (processor.isSwitchedOff());
+        switchedOff.toFront (false);
+        if (settingsPage.isVisible())
+            settingsPage.toFront (false);
+    }
     const auto patch = processor.shownPatch();
     const auto movers = processor.display().shownMovers();
     if (patch.number != shown.number)
@@ -356,7 +375,7 @@ void Panel::refresh()
     const auto chainLocked = processor.locks().chain;
     chainLock.setToggleState (chainLocked, juce::dontSendNotification);
     chainLock.setIcon (chainLocked ? Icon::Locked : Icon::Unlocked);
-    chainLock.setTooltip (chainLocked ? "Unlock blocks" : "Lock blocks from Random");
+    chainLock.setTooltip (chainLocked ? "Unlock blocks from Random" : "Lock blocks from Random");
     showMovement (mix, mixChip, Global::Mix, movers, names);
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
     showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
@@ -462,11 +481,20 @@ void Panel::rebuildPanes (const Patch& patch)
             tile.onPick = [this] (int picked) { pickSource (picked); };
             addAndMakeVisible (tile);
             addChildComponent (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
+            // Later, not from inside the click: picking rebuilds the panes, this one included.
+            lfoPanes.back()->onDuplicated = [safe = juce::Component::SafePointer<Panel> (this)] (int copy)
+            {
+                juce::MessageManager::callAsync ([safe, copy] { if (safe != nullptr) safe->pickSource (copy); });
+            };
         }
         layOutSources();
         repaint();
     }
     duct.toFront (false); // the cables run over the blocks and tiles
+    switchedOff.setVisible (processor.isSwitchedOff());
+    switchedOff.toFront (false);
+    if (settingsPage.isVisible())
+        settingsPage.toFront (false);
 }
 
 //==============================================================================
@@ -492,7 +520,7 @@ void Panel::paint (juce::Graphics& g)
     }
 
     const auto f = frames();
-    drawFrame (g, p, f.input, "INPUT");
+    drawRuleFrame (g, p, f.input, "INPUT");
     drawFrame (g, p, f.modulation, "MODULATION");
     drawFrame (g, p, f.random, "RANDOM");
     drawFrame (g, p, f.morph, "MORPH");
@@ -537,6 +565,30 @@ void Panel::layOutBlocks()
             spans.push_back ({ x, x + w });
         }
         x += w + CableBand::gap;
+    }
+    // A + in the gap before each block, level with the blocks' feet, where no cable runs.
+    // Not while a block is dragged, nor when the chain is full.
+    while (insertButtons.size() < panes.size())
+    {
+        const auto at = (int) insertButtons.size();
+        auto button = std::make_unique<IconButton> (Icon::Plus, "Add block here");
+        button->onClick = [this, at] { showAddBlockMenu (processor, *insertButtons[(size_t) at], at); };
+        rackHolder.addAndMakeVisible (*button);
+        insertButtons.push_back (std::move (button));
+    }
+    const auto showInserts = lifted == nullptr && panes.size() < (size_t) maxModules;
+    for (size_t k = 0; k < insertButtons.size(); ++k)
+    {
+        auto& button = *insertButtons[k];
+        button.setVisible (showInserts && k < spans.size());
+        if (k < spans.size())
+        {
+            constexpr auto size = BlockPane::iconSize;
+            const auto gapCentre = spans[k].getStart() - CableBand::gap / 2;
+            const auto footCentre = CableBand::height + BlockPane::height - BlockPane::footHeight / 2;
+            button.setBounds (gapCentre - size / 2, footCentre - size / 2, size, size);
+            button.toFront (false);
+        }
     }
     const auto addAt = panes.empty() ? 0 : x + CableBand::lead + gap;
     addTile.setBounds (addAt, CableBand::height, AddTile::width, BlockPane::height);
@@ -629,8 +681,8 @@ void Panel::updateDuct (const Patch& patch, int hovered)
             // Down from the band to the deepest row, breaking under every audio cable and
             // every lower lane that runs past.
             const auto bottom = origin.y + t.deepest + 1.0f;
-            run.path.startNewSubPath (t.x, lane);
-            run.path.lineTo (t.x, bottom);
+            run.inRack.startNewSubPath (t.x, lane);
+            run.inRack.lineTo (t.x, bottom);
             for (const auto y : audioAt (t.x))
                 if (y > lane && y < bottom)
                     run.gaps.push_back ({ t.x, y });
@@ -645,9 +697,9 @@ void Panel::updateDuct (const Patch& patch, int hovered)
                 if (! inView (plugX))
                     continue;
                 const auto alongY = origin.y + (float) socket.rowTop + 1.0f + 2.0f * (float) (shared++ % 3);
-                run.path.startNewSubPath (t.x, alongY);
-                run.path.lineTo (plugX, alongY);
-                run.path.lineTo (plugX, centre.y);
+                run.inRack.startNewSubPath (t.x, alongY);
+                run.inRack.lineTo (plugX, alongY);
+                run.inRack.lineTo (plugX, centre.y);
                 Duct::Plug plug;
                 plug.slot = t.pane->slot();
                 plug.knob = socket.knob;
@@ -712,7 +764,8 @@ void Panel::updateDuct (const Patch& patch, int hovered)
         }
         sockets.push_back (socket);
     }
-    duct.set ({}, tray, std::move (runs), std::move (plugs), std::move (sockets));
+    const juce::Rectangle<int> rackView (rack.getX(), rack.getY(), rack.getMaximumVisibleWidth(), rackHeight);
+    duct.set (rackView, tray, std::move (runs), std::move (plugs), std::move (sockets));
 }
 
 void Panel::showFollowMenu (int envelope)
@@ -766,6 +819,44 @@ void Panel::showTargetsOf (int index)
     refresh();
 }
 
+void SwitchedOff::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (p.ground.withAlpha (0.72f));
+    g.setColour (p.text);
+    g.setFont (font (Face::Display, 30.0f));
+    g.drawText ("BYPASSED", getLocalBounds(), juce::Justification::centred, false);
+}
+
+void Panel::showSettings (bool show)
+{
+    gear.setToggleState (show, juce::dontSendNotification);
+    duct.setVisible (! show); // the cables are drawn over everything, so they go while it's open
+    if (show)
+        settingsPage.show(); // over everything, the cables too
+    else
+    {
+        settingsPage.setVisible (false);
+        grabKeyboardFocus();
+    }
+}
+
+void Panel::scrollRackTo (int x)
+{
+    rack.setViewPosition (x, 0);
+    refresh();
+}
+
+void Panel::dragBlockTo (int slot, int x)
+{
+    refresh();
+    if (slot < 0 || slot >= (int) panes.size())
+        return;
+    liftBlock (*panes[(size_t) slot], x);
+    dropBlock();
+    refresh();
+}
+
 void Panel::liftBlock (BlockPane& pane, int x)
 {
     lifted = &pane;
@@ -773,22 +864,23 @@ void Panel::liftBlock (BlockPane& pane, int x)
     const auto w = pane.getWidth();
     pane.setTopLeftPosition (juce::jlimit (0, rackHolder.getWidth() - w, x), CableBand::height);
 
-    // The others make room as it passes over them: it goes before the first whose middle
-    // it hasn't reached.
-    const auto centre = pane.getBounds().getCentreX();
+    // The others make room as it passes over them. It swaps with a neighbour once its
+    // leading edge crosses that neighbour's middle, as drawn: the right edge going right,
+    // the left edge going left. So a wide block moves as soon as it covers half of a
+    // narrow one, whatever its own width. After a swap the neighbour's middle is behind
+    // that edge, so it doesn't flick back.
     std::vector<size_t> others;
     for (const auto i : screenOrder)
         if (panes[i].get() != &pane)
             others.push_back (i);
-    size_t at = 0;
-    int left = CableBand::lead + CableBand::gap;
-    for (; at < others.size(); ++at)
-    {
-        const auto ow = BlockPane::widthFor (panes[others[at]]->type(), folds[others[at]]);
-        if (centre < left + ow / 2)
-            break;
-        left += ow + CableBand::gap;
-    }
+    const auto middle = [&] (size_t k) { return panes[others[k]]->getBounds().getCentreX(); };
+    const auto was = (size_t) (std::find (screenOrder.begin(), screenOrder.end(), (size_t) pane.slot()) - screenOrder.begin());
+    auto at = was;
+    while (at > 0 && pane.getX() < middle (at - 1))
+        --at;
+    if (at == was) // not going left, so maybe right; a wide block's far edge is past both
+        while (at < others.size() && pane.getRight() > middle (at))
+            ++at;
     others.insert (others.begin() + (std::ptrdiff_t) at, (size_t) pane.slot());
     screenOrder = others;
     layOutBlocks();
@@ -816,19 +908,21 @@ void Panel::dropBlock()
 void Panel::resized()
 {
     duct.setBounds (getLocalBounds());
+    settingsPage.setBounds (contentLeft, headHeight, contentWidth, height - deckHeight - headHeight);
+    switchedOff.setBounds (contentLeft, headHeight, contentWidth, height - deckHeight - headHeight);
     obi.setBounds (0, 0, obiWidth, height - chevronHeight);
     chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
 
     const auto f = frames();
     constexpr auto buttonTop = (headHeight - buttonSize) / 2;
     auto x = contentLeft + 326;
-    for (auto* button : { &back, &forward, &star, &list, &reset })
+    for (auto* button : { &back, &forward, &star, &list, &reset, &gear })
     {
         button->setBounds (x, buttonTop, buttonSize, buttonSize);
         x += buttonSize + 6;
     }
 
-    auto input = inside (f.input);
+    auto input = insideRule (f.input);
     source.setBounds (input.removeFromLeft (152));
     input.removeFromLeft (6);
     playSample.setBounds (input.removeFromLeft (buttonSize));

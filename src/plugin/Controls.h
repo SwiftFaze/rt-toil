@@ -48,6 +48,7 @@ class Segments : public juce::Component,
 public:
     Segments (juce::StringArray names, const juce::String& title);
     void setSelected (int);
+    int getSelected() const { return selected; }
     std::function<void (int)> onPick;
 
     void paint (juce::Graphics&) override;

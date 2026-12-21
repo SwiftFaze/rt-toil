@@ -75,6 +75,7 @@ Processor::Processor (juce::File libraryFolder)
     keepHitsValue = state.getRawParameterValue (id::keepHits);
     randomValue = state.getRawParameterValue (id::random);
     morphValue = state.getRawParameterValue (id::morph);
+    rolling = rollingOnAudio = library.rollSettings();
     morphTimeValue = state.getRawParameterValue (id::morphTime);
     morphTimeParameter = state.getParameter (id::morphTime);
 
@@ -206,11 +207,47 @@ Patch Processor::findGoodRoll (const std::function<Patch (int)>& make)
     return patch;
 }
 
+RollSettings Processor::rollSettings() const
+{
+    const juce::SpinLock::ScopedLockType lock (rollingLock);
+    return rolling;
+}
+
+void Processor::setRollSettings (const RollSettings& s)
+{
+    {
+        const juce::SpinLock::ScopedLockType lock (rollingLock);
+        rolling = s;
+    }
+    library.setRollSettings (s);
+}
+
+// Before the sound changes: the morph it changes with, if Random picks it.
+void Processor::pickMorph()
+{
+    const auto set = [] (juce::RangedAudioParameter* p, float value)
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (value));
+        p->endChangeGesture();
+    };
+    if (library.rollsMorph())
+        set (state.getParameter (id::morph), (float) random.nextInt ((int) Morph::Melt + 1));
+    if (library.rollsMorphTime())
+    {
+        const auto r = random.nextFloat();
+        set (state.getParameter (id::morphTime), 0.05f + 2.5f * r * r); // mostly short
+    }
+}
+
 void Processor::roll()
 {
     const auto base = shownPatch();
     const auto locked = locks();
-    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked); }));
+    const auto settings = rollSettings();
+    pickMorph();
+    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked, settings); }));
+    dropMovementsOfGoneSources();
 }
 
 void Processor::reroll()
@@ -218,7 +255,22 @@ void Processor::reroll()
     const auto base = shownPatch();
     auto locked = locks();
     locked.chain = true;
-    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked); }));
+    const auto settings = rollSettings();
+    pickMorph();
+    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked, settings); }));
+    dropMovementsOfGoneSources();
+}
+
+// Mix, Morph time and Transients let go of an LFO a roll took away.
+void Processor::dropMovementsOfGoneSources()
+{
+    const auto count = shownPatch().sourceCount;
+    for (size_t g = 0; g < movements.size(); ++g)
+    {
+        const auto m = (Mover) movements[g].mover.load();
+        if (m != Mover::None && sourceOf (m) >= count)
+            setMovement ((Global) g, {});
+    }
 }
 
 void Processor::reorder()
@@ -241,7 +293,8 @@ void Processor::reorder()
 void Processor::rollOneModule (int slot)
 {
     const auto base = shownPatch();
-    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, slot); }));
+    const auto settings = rollSettings();
+    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, slot, settings); }));
 }
 
 void Processor::rollOneSource (int index)
@@ -313,18 +366,54 @@ void Processor::removeModule (int slot)
     lockBits = moveBits (lockBits, [slot] (int s) { return s < slot ? s : s == slot ? -1 : s - 1; });
 }
 
+namespace
+{
+// Where the block in slot s ends up when the one in from moves to to.
+int slotAfterMoving (int s, int from, int to)
+{
+    if (s == from) return to;
+    if (from < to && s > from && s <= to) return s - 1;
+    if (to < from && s >= to && s < from) return s + 1;
+    return s;
+}
+} // namespace
+
+bool Processor::insertModule (const Module& module, int at)
+{
+    auto added = false;
+    auto from = 0;
+    edit ([&] (Patch& p)
+    {
+        if (p.count >= maxModules)
+            return;
+        // Added at the end, then moved into place, so every cable is remapped as for a move.
+        from = p.count;
+        p.module (p.count++) = module;
+        at = juce::jlimit (0, from, at);
+        toil::moveModule (p, from, at);
+        added = true;
+    });
+    if (added && at != from)
+        lockBits = moveBits (lockBits, [from, at] (int s) { return slotAfterMoving (s, from, at); });
+    return added;
+}
+
+bool Processor::duplicateModule (int slot)
+{
+    const auto& p = shownPatch();
+    if (slot < 0 || slot >= p.count)
+        return false;
+    auto copy = p.module (slot);
+    copy.input = previousBlock; // it follows the original
+    return insertModule (copy, slot + 1);
+}
+
 void Processor::moveModule (int from, int to)
 {
     if (from == to)
         return;
     edit ([&] (Patch& p) { toil::moveModule (p, from, to); });
-    lockBits = moveBits (lockBits, [from, to] (int s)
-    {
-        if (s == from) return to;
-        if (from < to && s > from && s <= to) return s - 1;
-        if (to < from && s >= to && s < from) return s + 1;
-        return s;
-    });
+    lockBits = moveBits (lockBits, [from, to] (int s) { return slotAfterMoving (s, from, to); });
 }
 
 void Processor::resetModule (int slot)
@@ -424,6 +513,20 @@ bool Processor::addSource (SourceKind kind)
         source = {};
         source.kind = kind;
         added = true;
+    });
+    return added;
+}
+
+int Processor::duplicateSource (int index)
+{
+    auto added = -1;
+    edit ([&] (Patch& p)
+    {
+        if (index < 0 || index >= p.sourceCount || p.sourceCount >= maxSources)
+            return;
+        // Added last, so no other source changes its number and nothing needs remapping.
+        p.sources[(size_t) p.sourceCount] = p.sources[(size_t) index];
+        added = p.sourceCount++;
     });
     return added;
 }
@@ -598,10 +701,13 @@ void Processor::stopTake()
 
 void Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    // Preparing empties the engine's chains. Hosts do it again whenever the plugin is
+    // switched back on, so what was playing goes straight back in: a roll from
+    // automation too, which plays on until playback starts again as ever.
     engine.prepare (sampleRate);
+    engine.roll (overlayOn ? overlay : held, Morph::Cut, 0.0f);
     takeTransport.prepareToPlay (samplesPerBlock, sampleRate);
-    overlayOn = overlayDirty = false;
-    overlayIsShown = false;
+    released = false;
     wasPlaying = false;
     idleRolls = 0;
     randomWasDown = randomValue->load() > 0.5f;
@@ -696,7 +802,12 @@ void Processor::rollFromSong (const Transport& transport)
 {
     const auto slot = transport.playing ? (uint64_t) std::llround (transport.ppq * 4.0) : ++idleRolls;
     const auto rolled = (int) (hashOf (slot, transport.playing ? 21 : 22, 0) % (uint64_t) numRolls);
-    overlay = makeRoll (rolled, held, locks());
+    {
+        const juce::SpinLock::ScopedTryLockType lock (rollingLock);
+        if (lock.isLocked())
+            rollingOnAudio = rolling;
+    }
+    overlay = makeRoll (rolled, held, locks(), rollingOnAudio);
     overlayOn = overlayDirty = true;
     engine.roll (overlay, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
 }
@@ -722,8 +833,15 @@ void Processor::publishOverlay()
     overlayDirty = false;
 }
 
+void Processor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    hostBypassed = true;
+    AudioProcessor::processBlockBypassed (buffer, midi);
+}
+
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    hostBypassed = false;
     const juce::ScopedNoDenormals noDenormals;
     if (buffer.getNumChannels() < 2)
         return;

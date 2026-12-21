@@ -235,14 +235,14 @@ The window is a fixed 1280 × 800 canvas, scaled as a whole by the host window w
 | Band | Height | Holds |
 |---|---|---|
 | Head | 56 | Wordmark, catalogue number, back / forward / favourite / sounds / reset, the INPUT frame at the right |
-| Wave strip | 116 | What comes out, a lane per block, a tick per new sound |
+| Wave strip | 100 | What comes out, a lane per block, a tick per new sound |
 | Rack | 36 + 248, then a 6px scrollbar | The cable band over the block panes |
-| MODULATION | 120 | Source tiles at the left, the picked source's settings at the right |
+| MODULATION | 136 | Source tiles at the left, the picked source's settings at the right |
 | Cable tray | 20 | Modulation lanes running under the strip to the left margin |
-| RANDOM · MORPH · OUTPUT | 100 | Three frames, edge to edge, 8px apart |
-| Deck | 72 | Rec, clock, take wave, play, drag, folder |
+| RANDOM · MORPH · OUTPUT | 114 | Three frames, edge to edge, 8px apart |
+| Deck | 64 | Rec, clock, take wave, play, drag, folder |
 
-Frames are hairline rectangles with their title in mono set into the top rule. Bands are 8px apart. RANDOM and OUTPUT are as wide as their controls; MORPH takes the rest, with its Time knob at its right end.
+Frames are drawn like blocks: the ground, a hairline round it, and a raised 24px title bar with the name in mono, with no colour marker (block colours are for blocks). INPUT, in the 56px head, has no room for a bar, so its name is set into its top rule. Bands are 8px apart. RANDOM and OUTPUT are as wide as their controls; MORPH takes the rest, with its Time knob at its right end.
 
 ### Block grid
 - A block's **cells** are its knobs plus one cell for its switch stack, if it has switches.
@@ -250,12 +250,12 @@ Frames are hairline rectangles with their title in mono set into the top rule. B
 - **Width** = 8 + columns × 100 + 8 → 116 / 216 / 316. **Height** is 248 for every block: a 24px title bar, three 64px rows, an 8px edge and a 24px foot. Cells fill left to right, top to bottom.
 - A **switch stack** fills one cell: up to three outlined switches, at most 22px tall each, centred in the cell.
 - Folded, a block is a 28px strip.
-- Blocks sit 32px apart. The gap holds the left block's OUT jack, the link and the next block's IN jack, and it is where modulation cables come down.
+- Blocks sit 32px apart. The gap holds the left block's OUT jack, the link and the next block's IN jack, and it is where modulation cables come down. At its foot, level with the blocks' foot buttons, a 20px **+** adds a block in that place.
 
 ### Button sizes
 - **28px**: every button in the head, the INPUT and RANDOM frames and the deck (outline buttons as tall, as wide as their label needs).
 - **22px**: block switches.
-- **20px**: icon buttons in a block's foot and title bar (dice, lock, reset, fold, ×).
+- **20px**: icon buttons in a block's foot and title bar (dice, lock, duplicate, reset, fold, ×), in an LFO's title bar, and the **+** in each gap.
 
 ## Elevation & Depth
 
@@ -280,7 +280,7 @@ A run of outlined cells for one choice out of a few (Live/Sample, the five morph
 A knob with its name below, which turns into the value while it is touched. A moving knob shows the span it covers as an arc and a red tick where it is now. Double-click returns it to its starting value. Right-click for its sources and **New LFO** / **New envelope**.
 
 ### Block Pane (signature)
-A title bar (24px, raised) with the block colour's square marker, the name and **×**; click to switch the block on or off, drag to move it. Then the knob grid, the switch stack in the cell after the knobs, and a 24px foot with the dice and the lock at the left, the reset and **–** (fold) at the right. Switched off, everything but the title drops to 45%. Folded, it is a 28px strip: the open-out arrows at the foot, the marker and the name reading downwards; the strip is still the handle to drag it.
+A title bar (24px, raised) with the block colour's square marker, the name and **×**; click to switch the block on or off, drag to move it. Then the knob grid, the switch stack in the cell after the knobs, and a 24px foot with the dice and the lock at the left (Random's), and duplicate, reset and **–** (fold) at the right (the block's), 2px apart so five fit a one-column block. Switched off, everything but the title drops to 45%. Folded, it is a 28px strip: the open-out arrows at the foot, the marker and the name reading downwards; the strip is still the handle to drag it.
 
 ### Cable Band
 A 36px strip over the rack. Modulation lanes run along its top 18px, audio branches below them. The rack starts with an **IN** node (the dry input) and ends with **OUT** (the mix). Every block has an **IN** jack on its left and an **OUT** jack on its right, level with its title bar, outlined in its colour. The plain chain is a short hairline in the strong line colour from each OUT to the next IN. A block patched from elsewhere gets a cable arcing over the band in the colour of the sound it carries (bone for the dry input); outputs nothing else takes run on to OUT. Switch and Mix have a second jack, **IN 2**, on their top edge, dry by default; Feedback has **RTN**, drawn dashed. Drag OUT to IN to patch; pull a cable's IN end off to unplug; double-click a cable, or select it and press Delete, to remove it. While dragging, valid jacks and the line turn cyan.
@@ -292,10 +292,13 @@ Each LFO and envelope has its own lane. Its cyan cable leaves the bottom of its 
 Only under knobs no cable reaches: Mix, Transients, Morph Time, and the settings of an LFO or envelope. A drawn **+** when nothing moves it, otherwise the source's name over a thin bar for how far. Click for a menu of sources; drag up or down for depth.
 
 ### Add Tile
-An outlined 64px column at the end of the rack: a **+** with "ADD" below it. Its menu lists block names only, under mono headers: RHYTHM, PITCH AND TIME, DAMAGE, TONE, LEVEL AND SPACE, TWO SOUNDS.
+An outlined 64px column at the end of the rack: a **+** with "ADD" below it. The **+** in each gap between blocks opens the same menu and adds the block there. Neither shows while a block is dragged; the gap ones hide when the chain is full. The menu lists block names only, under mono headers: RHYTHM, PITCH AND TIME, DAMAGE, TONE, LEVEL AND SPACE, TWO SOUNDS.
 
 ### Modulation Strip
-Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock and **×**.
+Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock, duplicate and **×**. Duplicate adds a copy of the settings last and shows it.
+
+### Settings Page
+The gear (28px, in the head after reset) opens a page over everything between the head and the deck, drawn as one frame titled SETTINGS with **×** in its bar; Esc closes it too, and the cables are hidden while it's open. Inside, frames as everywhere else: RANDOM (ranges as "− 2 + TO − 5 +", Movement as a segment, Morph and Morph time as switches, Defaults), TAKES (the path in Archivo, Change, Open) and BLOCKS RANDOM CAN USE (a 7 × 3 grid in Add-menu order; each kind's colour square is filled while Random may use it, hollow and faint while not). Changes save at once; there is no OK.
 
 ### Menus
 Raised ground, a strong hairline frame, Archivo 15pt items, the highlighted item inverted. Every menu opens with a mono section header naming what it holds.

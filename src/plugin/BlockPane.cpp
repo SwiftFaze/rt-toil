@@ -30,7 +30,7 @@ void showLock (IconButton& lock, bool locked, const juce::String& what)
 {
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    lock.setTooltip (locked ? "Unlock " + what : "Lock " + what + " from Random");
+    lock.setTooltip ((locked ? "Unlock " : "Lock ") + what + " from Random");
 }
 
 namespace
@@ -171,7 +171,8 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
       dice (Icon::Dice, "Randomise this block"),
       lock (Icon::Unlocked, "Lock from Random"),
       reset (Icon::Reset, "Reset to default"),
-      fold (Icon::Minimise, "Minimise")
+      fold (Icon::Minimise, "Minimise"),
+      duplicate (Icon::Duplicate, "Duplicate")
 {
     power.onClick = [this] { processor.setModuleOn (index, ! on); };
     addAndMakeVisible (power);
@@ -220,7 +221,8 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         processor.resetModule (index);
     };
     fold.onClick = [this] { processor.setFolded (index, ! folded); };
-    for (auto* button : { &dice, &lock, &reset, &fold })
+    duplicate.onClick = [this] { processor.duplicateModule (index); };
+    for (auto* button : { &dice, &lock, &reset, &fold, &duplicate })
         addAndMakeVisible (button);
 }
 
@@ -256,6 +258,8 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
     if (index >= patch.count)
         return;
     const auto& m = patch.module (index);
+    duplicate.setEnabled (patch.count < maxModules);
+    duplicate.setTooltip (patch.count < maxModules ? "Duplicate" : "Chain full");
     const auto newName = moduleName (patch, index);
     if (on != m.on || name != newName)
     {
@@ -297,7 +301,7 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
     const auto locked = processor.locks().module[(size_t) index];
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    lock.setTooltip (locked ? "Unlock" : "Lock from Random");
+    lock.setTooltip (locked ? "Unlock from Random" : "Lock from Random");
 }
 
 // Minimised, only the power square, the name and the way back are left.
@@ -309,7 +313,7 @@ void BlockPane::showFolded()
     }
     for (auto& button : switches)
         button->setVisible (! folded);
-    for (auto* c : std::initializer_list<juce::Component*> { &remove, &dice, &lock, &reset })
+    for (auto* c : std::initializer_list<juce::Component*> { &remove, &dice, &lock, &reset, &duplicate })
         c->setVisible (! folded);
     fold.setIcon (folded ? Icon::Expand : Icon::Minimise);
     fold.setTooltip (folded ? "Expand" : "Minimise");
@@ -360,6 +364,8 @@ void BlockPane::resized()
     fold.setBounds (icon (foot.removeFromRight (iconSize)));
     foot.removeFromRight (2);
     reset.setBounds (icon (foot.removeFromRight (iconSize)));
+    foot.removeFromRight (2);
+    duplicate.setBounds (icon (foot.removeFromRight (iconSize)));
 
     const auto across = columnsFor (kind);
     const auto cellAt = [&] (int i)
@@ -935,40 +941,44 @@ void CableBand::showMenu (int slot)
 
 //==============================================================================
 
+void showAddBlockMenu (Processor& processor, juce::Component& target, int at)
+{
+    // Grouped by what they do to the sound, so the names are quick to scan.
+    struct Group { const char* name; std::initializer_list<Block> blocks; };
+    const Group groups[] {
+        { "RHYTHM", { Block::Cuts, Block::Roll, Block::Code, Block::Rewind } },
+        { "PITCH AND TIME", { Block::Slow, Block::Dive, Block::Delay, Block::Feedback, Block::Spiral } },
+        { "DAMAGE", { Block::Databend, Block::Distortion } },
+        { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal } },
+        { "LEVEL AND SPACE", { Block::Vca, Block::Boost, Block::Ott, Block::Split } },
+        { "TWO SOUNDS", { Block::Switch, Block::Mix } },
+    };
+    const auto full = processor.shownPatch().count >= maxModules;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&target.getLookAndFeel());
+    for (const auto& group : groups)
+    {
+        menu.addSectionHeader (group.name);
+        for (const auto type : group.blocks)
+        {
+            juce::PopupMenu::Item item (infoOf (type).name);
+            item.setID ((int) type + 1).setEnabled (! full);
+            menu.addItem (item);
+        }
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target),
+                        [&processor, at, safe = juce::Component::SafePointer<juce::Component> (&target)] (int picked)
+    {
+        if (safe != nullptr && picked > 0)
+            processor.insertModule (Module ((Block) (picked - 1)), at);
+    });
+}
+
 AddTile::AddTile (Processor& p)
     : processor (p),
       add (Icon::Plus, "Add block")
 {
-    add.onClick = [this, safe = juce::Component::SafePointer<AddTile> (this)]
-    {
-        // Grouped by what they do to the sound, so nine names are quick to scan.
-        struct Group { const char* name; std::initializer_list<Block> blocks; };
-        const Group groups[] {
-            { "RHYTHM", { Block::Cuts, Block::Roll, Block::Code, Block::Rewind } },
-            { "PITCH AND TIME", { Block::Slow, Block::Dive, Block::Delay, Block::Feedback, Block::Spiral } },
-            { "DAMAGE", { Block::Databend, Block::Distortion } },
-            { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal } },
-            { "LEVEL AND SPACE", { Block::Vca, Block::Boost, Block::Ott, Block::Split } },
-            { "TWO SOUNDS", { Block::Switch, Block::Mix } },
-        };
-        juce::PopupMenu menu;
-        menu.setLookAndFeel (&getLookAndFeel());
-        for (const auto& group : groups)
-        {
-            menu.addSectionHeader (group.name);
-            for (const auto type : group.blocks)
-            {
-                juce::PopupMenu::Item item (infoOf (type).name);
-                item.setID ((int) type + 1).setEnabled (! full);
-                menu.addItem (item);
-            }
-        }
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
-        {
-            if (safe != nullptr && picked > 0)
-                safe->processor.addModule ((Block) (picked - 1));
-        });
-    };
+    add.onClick = [this] { showAddBlockMenu (processor, add, maxModules); };
     addAndMakeVisible (add);
 }
 

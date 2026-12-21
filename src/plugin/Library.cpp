@@ -88,4 +88,46 @@ void Library::setTakesFolder (const juce::File& newFolder) { setSetting ("takes"
 bool Library::lightTheme() const { return load (settingsFile)->getBoolAttribute ("light"); }
 void Library::setLightTheme (bool light) { setSetting ("light", light ? "1" : "0"); }
 
+// Ranges as "2-5"; the kinds Random may not use as their ids, "cuts databend".
+RollSettings Library::rollSettings() const
+{
+    const auto file = load (settingsFile);
+    RollSettings s;
+    const auto range = [&] (const char* key, int& low, int& high, int lowest, int highest)
+    {
+        const auto text = file->getStringAttribute (key);
+        if (! text.containsChar ('-'))
+            return;
+        low = juce::jlimit (lowest, highest, text.upToFirstOccurrenceOf ("-", false, false).getIntValue());
+        high = juce::jlimit (low, highest, text.fromFirstOccurrenceOf ("-", false, false).getIntValue());
+    };
+    range ("blocks", s.minBlocks, s.maxBlocks, 1, maxModules);
+    range ("modulators", s.minModulators, s.maxModulators, 0, maxSources);
+    if (file->hasAttribute ("movement"))
+        s.movement = juce::jlimit (0.5f, 2.0f, (float) file->getDoubleAttribute ("movement"));
+    const auto never = juce::StringArray::fromTokens (file->getStringAttribute ("never"), " ", "");
+    for (size_t t = 0; t < blockInfo.size(); ++t)
+        s.allowed[t] = ! never.contains (blockInfo[t].id);
+    return s;
+}
+
+void Library::setRollSettings (const RollSettings& s)
+{
+    const auto file = load (settingsFile);
+    file->setAttribute ("blocks", juce::String (s.minBlocks) + "-" + juce::String (s.maxBlocks));
+    file->setAttribute ("modulators", juce::String (s.minModulators) + "-" + juce::String (s.maxModulators));
+    file->setAttribute ("movement", s.movement);
+    juce::StringArray never;
+    for (size_t t = 0; t < blockInfo.size(); ++t)
+        if (! s.allowed[t])
+            never.add (blockInfo[t].id);
+    file->setAttribute ("never", never.joinIntoString (" "));
+    save (settingsFile, *file);
+}
+
+bool Library::rollsMorph() const { return load (settingsFile)->getBoolAttribute ("rollMorph"); }
+void Library::setRollsMorph (bool on) { setSetting ("rollMorph", on ? "1" : "0"); }
+bool Library::rollsMorphTime() const { return load (settingsFile)->getBoolAttribute ("rollMorphTime"); }
+void Library::setRollsMorphTime (bool on) { setSetting ("rollMorphTime", on ? "1" : "0"); }
+
 } // namespace toil

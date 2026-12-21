@@ -5,9 +5,9 @@ namespace toil
 
 juce::Rectangle<int> Duct::drawnArea() const
 {
-    auto area = tray.getUnion (trunk);
+    auto area = tray;
     for (const auto& run : runs)
-        area = area.getUnion (run.path.getBounds().expanded (3.0f).getSmallestIntegerContainer());
+        area = area.getUnion (run.path.getBounds().getUnion (run.inRack.getBounds()).expanded (3.0f).getSmallestIntegerContainer());
     for (const auto& plug : plugs)
         area = area.getUnion (plug.box.expanded (40.0f, 4.0f).getSmallestIntegerContainer());
     for (const auto& socket : sockets)
@@ -15,11 +15,11 @@ juce::Rectangle<int> Duct::drawnArea() const
     return area;
 }
 
-void Duct::set (juce::Rectangle<int> newTrunk, juce::Rectangle<int> newTray, std::vector<Run> newRuns,
+void Duct::set (juce::Rectangle<int> newRackView, juce::Rectangle<int> newTray, std::vector<Run> newRuns,
                 std::vector<Plug> newPlugs, std::vector<Socket> newSockets)
 {
     const auto before = drawnArea();
-    trunk = newTrunk;
+    rackView = newRackView;
     tray = newTray;
     runs = std::move (newRuns);
     plugs = std::move (newPlugs);
@@ -55,6 +55,8 @@ void Duct::paint (juce::Graphics& g)
                 for (const auto gap : run.gaps)
                     g.excludeClipRegion (juce::Rectangle<float> (6.0f, 6.0f).withCentre (gap).getSmallestIntegerContainer());
                 g.strokePath (run.path, juce::PathStrokeType (run.lit ? 2.0f : 1.5f));
+                g.reduceClipRegion (rackView);
+                g.strokePath (run.inRack, juce::PathStrokeType (run.lit ? 2.0f : 1.5f));
             }
             for (const auto end : run.ends)
                 g.fillRect (juce::Rectangle<float> (6.0f, 3.0f).withCentre (end));

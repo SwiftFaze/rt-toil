@@ -25,7 +25,7 @@ enum class Face { Display, Text, Mono };
 juce::Font font (Face, float height, float spacing = 0.0f);
 inline juce::Font labelFont() { return font (Face::Mono, 11.0f, 0.06f); } // always set in capitals
 
-enum class Icon { Dice, Locked, Unlocked, Back, Forward, Star, StarFilled, List, Play, Stop, Folder, Plus, Reset, Cross, Minimise, Expand };
+enum class Icon { Dice, Locked, Unlocked, Back, Forward, Star, StarFilled, List, Play, Stop, Folder, Plus, Reset, Cross, Minimise, Expand, Duplicate, Minus, Gear };
 void drawIcon (juce::Graphics&, Icon, juce::Rectangle<float>, juce::Colour);
 
 class Look : public juce::LookAndFeel_V4
@@ -45,5 +45,10 @@ private:
 };
 
 const Palette& paletteOf (const juce::Component&);
+
+// A frame drawn like a block: the ground, a hairline round it, and a raised title bar
+// with the name in mono.
+inline constexpr int frameBarHeight = 24;
+void drawFrame (juce::Graphics&, const Palette&, juce::Rectangle<int>, const juce::String& title);
 
 } // namespace toil

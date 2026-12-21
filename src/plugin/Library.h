@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Parameters.h"
+#include "dsp/Roll.h"
 
 #include <vector>
 
@@ -24,6 +25,14 @@ public:
 
     bool lightTheme() const;
     void setLightTheme (bool);
+
+    // The settings page: how Random builds a sound, and whether it picks the morph.
+    RollSettings rollSettings() const;
+    void setRollSettings (const RollSettings&);
+    bool rollsMorph() const;
+    void setRollsMorph (bool);
+    bool rollsMorphTime() const;
+    void setRollsMorphTime (bool);
 
 private:
     std::unique_ptr<juce::XmlElement> load (const juce::String& name) const;

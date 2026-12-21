@@ -192,7 +192,7 @@ Span rangeFor (const Recipe& recipe, size_t knob)
     return usualRanges[knob];
 }
 
-void rollKnob (Module& m, size_t knob, const Recipe& recipe, Rng& rng, int sourceCount)
+void rollKnob (Module& m, size_t knob, const Recipe& recipe, Rng& rng, int sourceCount, float movement)
 {
     const auto span = rangeFor (recipe, knob);
     auto value = mapping::lerp (span.low, span.high, rng.uniform());
@@ -208,7 +208,7 @@ void rollKnob (Module& m, size_t knob, const Recipe& recipe, Rng& rng, int sourc
 
     m.mover[knob] = Mover::None;
     m.amount[knob] = 0.0f;
-    if (sourceCount > 0 && rng.uniform() < recipe.movement)
+    if (sourceCount > 0 && rng.uniform() < std::min (1.0f, recipe.movement * movement))
     {
         m.mover[knob] = moverOf (rng.range (0, sourceCount - 1));
         m.amount[knob] = 0.1f + 0.75f * rng.uniform() * rng.uniform();
@@ -238,10 +238,10 @@ void rollSwitches (Module& m, Rng& rng)
     }
 }
 
-void rollModuleSettings (Module& m, const Recipe& recipe, Rng& rng, int sourceCount)
+void rollModuleSettings (Module& m, const Recipe& recipe, Rng& rng, int sourceCount, float movement)
 {
     for (int k = m.firstKnob(); k < m.firstKnob() + m.knobCount(); ++k)
-        rollKnob (m, (size_t) k, recipe, rng, sourceCount);
+        rollKnob (m, (size_t) k, recipe, rng, sourceCount, movement);
     rollSwitches (m, rng);
 }
 
@@ -293,17 +293,25 @@ const Recipe& recipeFor (int number)
 }
 
 // A module of the given kind, rolled from number's recipe.
-Module freshModule (int number, Block type, uint64_t salt, int sourceCount)
+Module freshModule (int number, Block type, uint64_t salt, int sourceCount, float movement)
 {
     Rng rng (hashOf ((uint64_t) number, 107, salt * 16 + (uint64_t) type));
     Module m (type);
-    rollModuleSettings (m, recipeFor (number), rng, sourceCount);
+    rollModuleSettings (m, recipeFor (number), rng, sourceCount, movement);
     return m;
 }
 
 // The numbered sound, with base's sources.
-Patch fullRoll (int number, const Patch& base)
+Patch fullRoll (int number, const Patch& base, const RollSettings& settings)
 {
+    // Kinds the settings rule out never come up. With all of them ruled out, any may.
+    auto anyAllowed = false;
+    for (const auto a : settings.allowed)
+        anyAllowed = anyAllowed || a;
+    const auto allowed = [&] (B type) { return ! anyAllowed || settings.allowed[(size_t) type]; };
+    const auto minBlocks = std::clamp (settings.minBlocks, 1, maxModules);
+    const auto maxBlocks = std::clamp (settings.maxBlocks, minBlocks, maxModules);
+
     Rng rng (hashOf ((uint64_t) number, 101, 0));
     const auto& recipe = recipes[rng.range (0, numRecipes - 1)];
 
@@ -333,7 +341,7 @@ Patch fullRoll (int number, const Patch& base)
     std::array<B, maxModules> picked {};
     int count = 0;
     for (const auto type : order)
-        if (rng.uniform() < chanceOf (recipe, type) && count < maxModules)
+        if (rng.uniform() < chanceOf (recipe, type) && count < maxModules && allowed (type))
             picked[(size_t) count++] = type;
 
     // Now and then the same kind twice in a row, set differently.
@@ -349,18 +357,34 @@ Patch fullRoll (int number, const Patch& base)
         }
     }
 
-    // Two to five: add the likeliest missing kinds, or drop the least likely.
+    // Within the settings' range: add the likeliest missing kinds, or drop the least likely.
+    // With every allowed kind in already, one comes again.
     const auto has = [&] (B type) { return std::find (picked.begin(), picked.begin() + count, type) != picked.begin() + count; };
-    while (count < 2)
+    while (count < minBlocks)
     {
         auto best = order[0];
         auto bestChance = -1.0f;
         for (const auto type : order)
-            if (! has (type) && chanceOf (recipe, type) > 0.0f && recipe.chance[(size_t) type] > bestChance)
+            if (! has (type) && allowed (type) && chanceOf (recipe, type) > 0.0f && recipe.chance[(size_t) type] > bestChance)
             {
                 best = type;
                 bestChance = recipe.chance[(size_t) type];
             }
+        if (bestChance < 0.0f)
+            for (const auto type : order)
+                if (allowed (type) && ! has (type))
+                {
+                    best = type;
+                    bestChance = 0.0f;
+                    break;
+                }
+        if (bestChance < 0.0f) // every allowed kind is in: repeat the likeliest
+            for (const auto type : order)
+                if (allowed (type))
+                {
+                    best = type;
+                    break;
+                }
         // Keep the recipe's order: insert where it belongs.
         const auto rank = [&] (B type) { return std::find (order.begin(), order.end(), type) - order.begin(); };
         int at = count;
@@ -371,7 +395,7 @@ Patch fullRoll (int number, const Patch& base)
         picked[(size_t) at] = best;
         ++count;
     }
-    while (count > 5)
+    while (count > maxBlocks)
     {
         int weakest = 0;
         for (int i = 1; i < count; ++i)
@@ -397,7 +421,7 @@ Patch fullRoll (int number, const Patch& base)
     {
         auto& m = patch.module (i);
         m = Module (picked[(size_t) i]);
-        rollModuleSettings (m, recipe, rng, patch.sourceCount);
+        rollModuleSettings (m, recipe, rng, patch.sourceCount, settings.movement);
     }
 
     // Now and then a branch: a later block takes the dry sound, or an earlier block's,
@@ -413,9 +437,10 @@ Patch fullRoll (int number, const Patch& base)
         if (patch.module (i).type == B::Feedback && cables.uniform() < 0.3f)
             patch.module (i).from = fromBlock (cables.range (0, count - 1));
 
+    // Every slot, not just the ones in use, so a roll that brings more has their settings.
     Rng sourceRng (hashOf ((uint64_t) number, 104, 0));
-    for (int i = 0; i < patch.sourceCount; ++i)
-        rollSource (patch.sources[(size_t) i], sourceRng);
+    for (auto& source : patch.sources)
+        rollSource (source, sourceRng);
     return patch;
 }
 
@@ -434,7 +459,7 @@ void takeSettings (Module& module, const Module& target)
 
 // The module of target to take settings from for a module of base: the same kind, the
 // same number of times along, or a fresh one.
-Module counterpart (int number, const Patch& base, const Patch& target, int slot)
+Module counterpart (int number, const Patch& base, const Patch& target, int slot, float movement)
 {
     const auto type = base.module (slot).type;
     int seen = 0;
@@ -443,67 +468,173 @@ Module counterpart (int number, const Patch& base, const Patch& target, int slot
     for (int i = 0; i < target.count; ++i)
         if (target.module (i).type == type && seen-- == 0)
             return target.module (i);
-    auto fresh = freshModule (number, type, (uint64_t) slot, base.sourceCount);
+    auto fresh = freshModule (number, type, (uint64_t) slot, base.sourceCount, movement);
     fresh.on = base.module (slot).on;
     return fresh;
 }
 
 } // namespace
 
-Patch makeRoll (int number, const Patch& given, const Locks& locks)
+namespace
 {
-    // With nothing to move the knobs, a roll would sit still, so it brings an LFO and an
-    // envelope of its own. Once there are any, the ones you have are kept.
-    auto base = given;
-    if (base.sourceCount == 0)
+// Takes away every movement by a source past the last one.
+void dropMissingMovers (Patch& patch)
+{
+    const auto gone = [&] (Mover m) { return m != Mover::None && sourceOf (m) >= patch.sourceCount; };
+    for (int i = 0; i < patch.count; ++i)
     {
-        base.sourceCount = 2;
-        base.sources[0] = {};
-        base.sources[1] = {};
-        base.sources[1].kind = SourceKind::Envelope;
+        auto& m = patch.module (i);
+        for (size_t k = 0; k < m.mover.size(); ++k)
+            if (gone (m.mover[k]))
+            {
+                m.mover[k] = Mover::None;
+                m.amount[k] = 0.0f;
+            }
     }
-    const auto target = fullRoll (number, base);
+    for (auto& s : patch.sources)
+        for (size_t k = 0; k < s.mover.size(); ++k)
+            if (gone (s.mover[k]))
+            {
+                s.mover[k] = Mover::None;
+                s.amount[k] = 0.0f;
+            }
+}
+} // namespace
+
+Patch makeRoll (int number, const Patch& given, const Locks& locks, const RollSettings& settings)
+{
+    auto base = given;
+    auto anyLocked = false;
+    int lockedEnd = 0; // one past the last locked block
+    for (int i = 0; i < base.count; ++i)
+        if (locks.module[(size_t) i])
+        {
+            anyLocked = true;
+            lockedEnd = i + 1;
+        }
+    const auto keepsChain = locks.chain && base.count > 0;
+
+    // How many LFOs and envelopes, and which: the first is an LFO, the rest now and then
+    // an envelope. Locked ones stay as they are, and so do those a locked block is moved
+    // by, so there are always at least enough for them.
+    Rng sourceRng (hashOf ((uint64_t) number, 109, 0));
+    const auto fewest = std::clamp (settings.minModulators, 0, maxSources);
+    const auto most = std::clamp (settings.maxModulators, fewest, maxSources);
+    auto count = sourceRng.range (fewest, most);
+    std::array<SourceKind, maxSources> kinds {};
+    for (size_t i = 1; i < kinds.size(); ++i)
+        kinds[i] = sourceRng.uniform() < 0.3f ? SourceKind::Envelope : SourceKind::Lfo;
+    std::array<bool, maxSources> kept {};
+    for (int i = 0; i < base.sourceCount; ++i)
+        kept[(size_t) i] = locks.source[(size_t) i];
+    if (anyLocked)
+        for (int i = 0; i < base.count; ++i)
+            if (locks.module[(size_t) i])
+                for (const auto m : base.module (i).mover)
+                    if (m != Mover::None && sourceOf (m) < base.sourceCount)
+                        kept[(size_t) sourceOf (m)] = true;
+    for (int i = 0; i < maxSources; ++i)
+        if (kept[(size_t) i])
+            count = std::max (count, i + 1);
+    for (int i = 0; i < count; ++i)
+    {
+        auto& s = base.sources[(size_t) i];
+        if (i >= base.sourceCount)
+            s = {};
+        if (! kept[(size_t) i])
+            s.kind = kinds[(size_t) i];
+    }
+    base.sourceCount = count;
+
+    const auto target = fullRoll (number, base, settings);
 
     auto patch = base;
     patch.number = number;
-    auto anyLocked = locks.chain;
-    for (int i = 0; i < base.count; ++i)
-        anyLocked = anyLocked || locks.module[(size_t) i];
 
-    if (! anyLocked || base.count == 0)
+    if (keepsChain)
+    {
+        // The chain stays: each block that isn't locked takes new settings of its kind.
+        for (int i = 0; i < base.count; ++i)
+            if (! locks.module[(size_t) i])
+                takeSettings (patch.module (i), counterpart (number, base, target, i, settings.movement));
+    }
+    else if (anyLocked)
+    {
+        // A new chain around the locked blocks, each staying where it is: the rolled
+        // blocks fill the other places in order, keeping their cables to one another.
+        auto locked = 0;
+        for (int i = 0; i < lockedEnd; ++i)
+            locked += locks.module[(size_t) i] ? 1 : 0;
+        auto rolled = target;
+        const auto length = std::max (lockedEnd, std::min (maxModules, target.count + locked));
+        if (length - locked > rolled.count) // more places before the last locked block than Random built
+        {
+            auto more = settings;
+            more.minBlocks = more.maxBlocks = length - locked;
+            rolled = fullRoll (number, base, more);
+        }
+        std::array<int, maxModules> placeOf {};
+        for (int i = 0, j = 0; i < length && j < rolled.count; ++i)
+            if (i >= lockedEnd || ! locks.module[(size_t) i])
+                placeOf[(size_t) j++] = i;
+        const auto moved = [&] (Route r, Route otherwise)
+        {
+            const auto b = blockOf (r);
+            return b < 0 ? r : b < rolled.count ? fromBlock (placeOf[(size_t) b]) : otherwise;
+        };
+        patch.count = length;
+        for (int i = 0, j = 0; i < length; ++i)
+        {
+            if (i < lockedEnd && locks.module[(size_t) i])
+            {
+                patch.module (i) = base.module (i);
+                continue;
+            }
+            auto m = rolled.module (j++);
+            m.input = moved (m.input, previousBlock);
+            m.second = moved (m.second, dryInput);
+            m.from = moved (m.from, chainEnd);
+            patch.module (i) = m;
+        }
+        // A locked block's cables stay, if what they reach is still there.
+        for (int i = 0; i < length; ++i)
+        {
+            auto& m = patch.module (i);
+            if (blockOf (m.from) >= length)
+                m.from = chainEnd;
+        }
+    }
+    else
     {
         patch.count = target.count;
         for (int i = 0; i < target.count; ++i)
             patch.module (i) = target.module (i);
     }
-    else
-    {
-        // The chain stays: each block that isn't locked takes new settings of its kind.
-        for (int i = 0; i < base.count; ++i)
-            if (! locks.module[(size_t) i])
-                takeSettings (patch.module (i), counterpart (number, base, target, i));
 
+    if (keepsChain || anyLocked)
+    {
         // Something has to be switched on, or the roll would do nothing.
         auto anyOn = false;
         for (int i = 0; i < patch.count; ++i)
             anyOn = anyOn || patch.module (i).on;
         if (! anyOn)
             for (int i = 0; i < patch.count; ++i)
-                if (! locks.module[(size_t) i])
+                if (i >= base.count || ! locks.module[(size_t) i])
                     patch.module (i).on = true;
     }
 
     takeSources (patch, target, locks.source);
     fixEnvelopeInputs (patch);
+    dropMissingMovers (patch);
     return patch;
 }
 
-Patch rollModule (int number, const Patch& base, int slot)
+Patch rollModule (int number, const Patch& base, int slot, const RollSettings& settings)
 {
     auto patch = base;
     if (slot < 0 || slot >= base.count)
         return patch;
-    takeSettings (patch.module (slot), freshModule (number, base.module (slot).type, (uint64_t) slot + 100, base.sourceCount));
+    takeSettings (patch.module (slot), freshModule (number, base.module (slot).type, (uint64_t) slot + 100, base.sourceCount, settings.movement));
     patch.module (slot).on = true; // rolling a module means wanting to hear it
     return patch;
 }
@@ -515,7 +646,7 @@ Patch rollSource (int number, const Patch& base, int index)
     locked.fill (true);
     if (index >= 0 && index < maxSources)
         locked[(size_t) index] = false;
-    takeSources (patch, fullRoll (number, base), locked);
+    takeSources (patch, fullRoll (number, base, {}), locked);
     return patch;
 }
 

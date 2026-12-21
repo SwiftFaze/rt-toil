@@ -4,6 +4,7 @@
 // Writes demo WAVs and screenshots to the output folder. Never touches your favourites
 // or your takes folder.
 
+#include <set>
 #include "plugin/Editor.h"
 
 #include <algorithm>
@@ -285,7 +286,7 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
     processor.setModuleLocked (0, true);
     processor.roll();
     const auto kept = processor.shownPatch();
-    check (sameModule (kept.module (0), last.module (0)) && sameShape (kept, last), "a locked module survives Random, and so does the chain");
+    check (sameModule (kept.module (0), last.module (0)), "a locked block survives Random, in its place");
     processor.setModuleLocked (0, false);
 
     processor.setChainLocked (true);
@@ -294,18 +295,61 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
            "with the chain locked, Random keeps the modules and changes their settings");
     processor.setChainLocked (false);
 
+    RollSettings twoOrMore;
+    twoOrMore.minModulators = 2;
+    processor.setRollSettings (twoOrMore);
+    processor.roll();
     processor.setSourceLocked (1, true);
     const auto sourcesBefore = processor.shownPatch();
+    check (sourcesBefore.sourceCount >= 2, "there are two LFOs to lock and dice");
     processor.roll();
     const auto rolledSources = processor.shownPatch();
-    processor.rollOneSource (3);
+    processor.rollOneSource (0);
     const auto diced = processor.shownPatch();
-    auto onlyThree = diced.source (3) != rolledSources.source (3) && diced.source (0) == rolledSources.source (0) && sameShape (diced, rolledSources);
+    auto onlyThree = diced.source (0) != rolledSources.source (0) && diced.source (1) == rolledSources.source (1) && sameShape (diced, rolledSources);
     for (int i = 0; i < diced.count; ++i)
         onlyThree = onlyThree && sameModule (diced.module (i), rolledSources.module (i));
     check (rolledSources.source (1) == sourcesBefore.source (1) && onlyThree,
            "a locked LFO survives Random, and an LFO's dice change only that LFO");
     processor.setSourceLocked (1, false);
+    processor.setRollSettings ({});
+
+    // The settings page: Random keeps to it, it's saved, and Random can pick the morph.
+    {
+        RollSettings s;
+        s.minBlocks = s.maxBlocks = 6;
+        s.minModulators = s.maxModulators = 3;
+        s.allowed[(size_t) Block::Cuts] = false;
+        s.movement = 2.0f;
+        processor.setRollSettings (s);
+        check (processor.library.rollSettings() == s, "the Random settings are saved");
+        auto keepsTo = true;
+        for (int i = 0; i < 5; ++i)
+        {
+            processor.roll();
+            const auto& r = processor.shownPatch();
+            keepsTo = keepsTo && r.count == 6 && r.sourceCount == 3;
+            for (int b = 0; b < r.count; ++b)
+                keepsTo = keepsTo && r.module (b).type != Block::Cuts;
+        }
+        check (keepsTo, "Random keeps to the settings: six blocks, three LFOs and envelopes, no Cuts");
+
+        processor.library.setRollsMorph (true);
+        auto* morph = processor.getParameters()[0];
+        for (auto* candidate : processor.getParameters())
+            if (auto* named = dynamic_cast<juce::AudioProcessorParameterWithID*> (candidate); named != nullptr && named->getName (20) == "Morph")
+                morph = candidate;
+        std::set<float> morphs;
+        for (int i = 0; i < 20; ++i)
+        {
+            processor.roll();
+            morphs.insert (morph->getValue());
+        }
+        check (morphs.size() >= 3, "with Random picking the morph, rolls change it");
+        processor.library.setRollsMorph (false);
+        morph->setValueNotifyingHost (0.0f);
+        processor.setRollSettings ({});
+    }
 
     processor.library.toggleFavourite (kept);
     check (processor.library.isFavourite (kept) && processor.library.favourites().size() == 1, "a favourite is saved");
@@ -338,6 +382,29 @@ void checkAutomation (Processor& processor, const juce::AudioBuffer<float>& dry)
     processor.keepRoll();
     check (sameSound (processor.shownPatch(), rolled) && ! processor.isShowingAutomatedRoll(), "touching a knob keeps the automated roll");
     render (processor, dry);
+}
+
+// Live's device switch: off releases the plugin or bypasses it, on prepares it again.
+// The sound that was playing must still be playing after.
+void checkSwitchedOff (Processor& processor, const juce::AudioBuffer<float>& dry)
+{
+    auto muted = withSources();
+    muted.count = 1;
+    muted.module (0) = Module (Block::Vca);
+    muted.module (0).switches[0] = true; // muted
+    processor.recall (muted);
+    const auto before = render (processor, dry).audio;
+    processor.releaseResources();
+    check (processor.isSwitchedOff(), "switched off in the host, the window knows");
+    const auto after = render (processor, dry).audio;
+    check (! processor.isSwitchedOff(), "and knows when it's back on");
+    check (level (before) < -80.0f && level (after) < -80.0f, "switching the plugin off and on keeps the sound it was playing");
+    juce::AudioBuffer<float> block (2, blockSize);
+    juce::MidiBuffer midi;
+    processor.processBlockBypassed (block, midi);
+    const auto bypassed = processor.isSwitchedOff();
+    processor.processBlock (block, midi);
+    check (bypassed && ! processor.isSwitchedOff(), "bypassed in the host, the window knows that too");
 }
 
 void checkEditing (Processor& processor, const juce::AudioBuffer<float>& dry)
@@ -759,6 +826,7 @@ int main (int argc, char* argv[])
         checkEmptyStart (processor, dry);
         checkRolls (processor, dry, output);
         checkAutomation (processor, dry);
+        checkSwitchedOff (processor, dry);
         checkEditing (processor, dry);
         checkSaving (processor, scratch);
         checkSwitchesAndReset (processor);
@@ -782,6 +850,24 @@ int main (int argc, char* argv[])
         processor.recall (all);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-chain.png"));
+        {
+            // Scrolled partway, with LFOs moving blocks on both sides of the view's edges.
+            auto moved = all;
+            for (const auto slot : { 0, 3, 6, 7 })
+                if (slot < moved.count && blockInfo[(size_t) moved.module (slot).type].knobCount > 0)
+                {
+                    const auto knob = (size_t) blockInfo[(size_t) moved.module (slot).type].firstKnob;
+                    moved.module (slot).mover[knob] = moverOf (slot % 2);
+                    moved.module (slot).amount[knob] = 0.5f;
+                }
+            processor.recall (moved);
+            auto& scrolled = dynamic_cast<Editor&> (*editor).panel;
+            scrolled.refresh();
+            scrolled.scrollRackTo (300);
+            render (processor, dry, {}, false);
+            screenshot (*editor, output.getChildFile ("ui-scrolled.png"));
+            scrolled.scrollRackTo (0);
+        }
 
         // The block grid: one column for Spectral and VCA, three for Delay, and a
         // minimised Databend.
@@ -846,7 +932,72 @@ int main (int argc, char* argv[])
         panel.showTargetsOf (-1);
         panel.pickSource (0);
         screenshot (*editor, output.getChildFile ("ui-mix-moved.png"));
+        panel.showSettings (true);
+        screenshot (*editor, output.getChildFile ("ui-settings.png"));
+        panel.showSettings (false);
+        processor.releaseResources();
+        panel.refresh();
+        screenshot (*editor, output.getChildFile ("ui-bypassed.png"));
+        processor.prepareToPlay (sampleRate, blockSize);
+        panel.refresh();
         processor.setMovement (Global::Mix, {});
+
+        // Dragging a block past a neighbour moves it once its leading edge crosses the
+        // neighbour's middle, whatever its own width. Delay is 316 wide, OTT 116; the
+        // first block starts at 60, so OTT's middle is at 466 and Delay swaps once its
+        // left edge passes 150. Back the other way, OTT's middle is at 118.
+        {
+            const auto before = processor.shownPatch();
+            while (processor.shownPatch().count > 0)
+                processor.removeModule (0);
+            processor.addModule (Block::Delay);
+            processor.addModule (Block::Ott);
+            const auto order = [&processor] { const auto& p = processor.shownPatch(); return p.count == 2 && p.module (0).type == Block::Delay; };
+            panel.dragBlockTo (0, 140);
+            check (order(), "a wide block short of a narrow neighbour's middle stays put");
+            panel.dragBlockTo (0, 160);
+            check (! order(), "a wide block moves right once its right edge passes a narrow neighbour's middle");
+            panel.dragBlockTo (1, 130);
+            check (! order(), "a wide block short of a narrow neighbour's middle stays put, going left");
+            panel.dragBlockTo (1, 110);
+            check (order(), "a wide block moves left once its left edge passes a narrow neighbour's middle");
+
+            // A block added between two takes its place in the chain, and locks move with theirs.
+            processor.setModuleLocked (1, true);
+            processor.insertModule (Module (Block::Cuts), 1);
+            const auto& q = processor.shownPatch();
+            check (q.count == 3 && q.module (0).type == Block::Delay && q.module (1).type == Block::Cuts && q.module (2).type == Block::Ott
+                       && q.module (1).input == previousBlock && q.module (2).input == previousBlock,
+                   "a block added between two runs between them");
+            check (processor.locks().module[2] && ! processor.locks().module[1], "a lock stays with its block when one is added before it");
+            processor.setModuleLocked (2, false);
+
+            // Duplicating a block puts a copy, knobs and movement and all, straight after it.
+            {
+                auto edited = processor.shownPatch();
+                auto& delay = edited.module (0);
+                delay.value[(size_t) Knob::DelayTime] = 0.77f;
+                delay.mover[(size_t) Knob::DelayTime] = moverOf (0);
+                delay.amount[(size_t) Knob::DelayTime] = 0.4f;
+                processor.recall (edited);
+            }
+            processor.duplicateModule (0);
+            const auto& d = processor.shownPatch();
+            check (d.count == 4 && d.module (1).type == Block::Delay && d.module (1).input == previousBlock
+                       && d.module (1).value[(size_t) Knob::DelayTime] == 0.77f && d.module (1).mover[(size_t) Knob::DelayTime] == moverOf (0)
+                       && d.module (2).type == Block::Cuts,
+                   "a duplicated block comes straight after it, knobs and movement and all");
+
+            // Duplicating an LFO adds a copy of its settings last.
+            const auto sourcesBefore = processor.shownPatch().sourceCount;
+            check (sourcesBefore > 0 && sourcesBefore < maxSources, "there's an LFO to duplicate, and room for it");
+            const auto copy = processor.duplicateSource (0);
+            const auto& e = processor.shownPatch();
+            check (copy == sourcesBefore && e.sourceCount == sourcesBefore + 1 && e.source (copy) == e.source (0),
+                   "a duplicated LFO is a copy of its settings, added last");
+            processor.recall (before);
+            panel.refresh();
+        }
 
         checkSamplesAndTakes (processor, scratch);
         processor.loadSample (output.getChildFile ("00 Dry.wav"), true);

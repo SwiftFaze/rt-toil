@@ -108,7 +108,7 @@ private:
     IconButton remove;
     std::vector<Cell> cells;
     std::vector<std::unique_ptr<OutlineButton>> switches;
-    IconButton dice, lock, reset, fold;
+    IconButton dice, lock, reset, fold, duplicate;
 };
 
 // The patch cables, drawn over the rack. Every block has an IN jack in the gap to its left
@@ -191,6 +191,10 @@ private:
 };
 
 // The end of the chain: adds a block, and locks the chain so Random keeps its blocks.
+// The menu of blocks to add, grouped by what they do, under target. at is the slot the new
+// block takes; past the end adds it last.
+void showAddBlockMenu (Processor&, juce::Component& target, int at);
+
 class AddTile : public juce::Component
 {
 public:

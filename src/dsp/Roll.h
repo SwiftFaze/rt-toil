@@ -15,19 +15,37 @@ struct Locks
     std::array<bool, maxSources> source {};
 };
 
+// How Random builds a sound, from the settings page. The same number with the same
+// settings always gives the same sound.
+struct RollSettings
+{
+    int minBlocks = 2, maxBlocks = 5;         // 1 to 8
+    int minModulators = 1, maxModulators = 4; // LFOs and envelopes, 0 to 8
+    float movement = 1.0f;                     // how many knobs get moved, against the recipes: 0.5 to 2
+    std::array<bool, numBlockTypes> allowed;   // the kinds Random may use
+
+    RollSettings() { allowed.fill (true); }
+    bool operator== (const RollSettings& o) const
+    {
+        return minBlocks == o.minBlocks && maxBlocks == o.maxBlocks && minModulators == o.minModulators
+            && maxModulators == o.maxModulators && movement == o.movement && allowed == o.allowed;
+    }
+    bool operator!= (const RollSettings& o) const { return ! (*this == o); }
+};
+
 // Makes the sound with the given catalogue number. Each number starts from one of a
-// set of hand-tuned recipes, builds a chain of two to five modules from it and varies
-// it, so rolls sound designed and not just random. The sources (LFOs and envelopes)
-// stay the ones base has; only their settings are rolled. A base with none gets an LFO
-// and an envelope.
+// set of hand-tuned recipes, builds a chain of blocks from it and varies it, so rolls
+// sound designed and not just random. It rolls how many LFOs and envelopes there are,
+// and which, too.
 //
 // A locked chain, or any locked module, keeps base's chain: then only the settings of
 // the modules that aren't locked are rolled, and every cable stays. Locked sources come
-// through untouched. Never allocates, so the audio thread can roll too.
-Patch makeRoll (int number, const Patch& base, const Locks&);
+// through untouched, and so do those a locked module is moved by. Never allocates, so
+// the audio thread can roll too.
+Patch makeRoll (int number, const Patch& base, const Locks&, const RollSettings& = {});
 
 // New settings for a single module, which keeps its kind, place and cables.
-Patch rollModule (int number, const Patch& base, int slot);
+Patch rollModule (int number, const Patch& base, int slot, const RollSettings& = {});
 
 // New settings for one source.
 Patch rollSource (int number, const Patch& base, int index);

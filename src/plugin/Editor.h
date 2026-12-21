@@ -2,6 +2,7 @@
 
 #include "BlockPane.h"
 #include "Duct.h"
+#include "Settings.h"
 #include "LfoPane.h"
 #include "Waves.h"
 
@@ -32,6 +33,15 @@ private:
 };
 
 // Everything on screen, at a fixed size. The editor scales it.
+// Over the rack and the frames while the host has the plugin switched off. Clicks go
+// through: it can still be edited.
+class SwitchedOff : public juce::Component
+{
+public:
+    SwitchedOff() { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics&) override;
+};
+
 class Panel : public juce::Component,
               public juce::FileDragAndDropTarget,
               public juce::DragAndDropContainer,
@@ -47,6 +57,9 @@ public:
     void setLight (bool);
     void pickSource (int);       // shows that LFO's or envelope's settings in the strip
     void showTargetsOf (int);    // rings what a source moves, as if its tile were hovered; -1 stops
+    void dragBlockTo (int slot, int x); // for the host check: lift a block, put its left edge at x, drop it
+    void scrollRackTo (int x);          // for the host check: as if the rack's scrollbar were dragged
+    void showSettings (bool);           // the settings page, over the rack and the frames
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -91,7 +104,7 @@ private:
     Patch shown;
     bool shownIsFavourite = false;
 
-    IconButton back, forward, star, list, reset;
+    IconButton back, forward, star, list, reset, gear;
     Segments source;
     IconButton playSample;
     OutlineButton capture, load;
@@ -99,7 +112,21 @@ private:
 
     // The chain, scrolling sideways past five modules. Panes are by slot. While one is
     // being dragged, screenOrder says where each is shown.
-    juce::Viewport rack;
+    // The rack, which tells when it scrolls.
+    struct Rack : juce::Viewport
+    {
+        std::function<void()> onScroll;
+        void visibleAreaChanged (const juce::Rectangle<int>&) override
+        {
+            if (onScroll != nullptr && ! scrolling)
+            {
+                const juce::ScopedValueSetter<bool> busy (scrolling, true);
+                onScroll();
+            }
+        }
+        bool scrolling = false;
+    };
+    Rack rack;
     juce::Component rackHolder;
     std::vector<std::unique_ptr<BlockPane>> panes;
     // The MODULATION strip: a tile for each source, and the settings of the picked one.
@@ -112,6 +139,7 @@ private:
     std::vector<bool> folds;                  // which blocks are minimised, by slot
     std::vector<size_t> screenOrder;
     AddTile addTile;
+    std::vector<std::unique_ptr<IconButton>> insertButtons; // a + in the gap before each block
     CableBand cables;
     AddSourceTile addSourceTile;
     BlockPane* lifted = nullptr;
@@ -128,6 +156,8 @@ private:
     DragTile dragTile;
 
     std::unique_ptr<juce::FileChooser> chooser;
+    SwitchedOff switchedOff;
+    SettingsPage settingsPage;
     juce::TooltipWindow tooltips { this, 900 };
 };
 

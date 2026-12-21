@@ -17,15 +17,21 @@ favourite, and the circular arrow resets to the starting sound (Back undoes it).
 always gives a new sound, and builds the chain too, two to five blocks, the same kind more
 than once now and then. **Reroll** (`E`) keeps the blocks and their order and rolls only
 their settings; **Reorder** (`O`) keeps the blocks and their settings and shuffles their
-order. Each block has its own dice, a reset that puts its knobs back as on a new one, and a
-lock that keeps Random away; a locked block keeps the chain as it is. The lock in the
-RANDOM frame keeps the chain and rolls only the settings.
+order. Each block has its own dice, a reset that puts its knobs back as on a new one, a
+duplicate that puts a copy (knobs, switches and movement) straight after it, and a lock
+that keeps Random away: a locked block stays as it is, in its place, and Random builds a
+new chain around it. A locked LFO or envelope stays in its place the same way. The lock in
+the RANDOM frame keeps the whole chain and rolls only the settings.
+
+**Bypass.** Switched off or bypassed in the host, the window says BYPASSED, and switching
+back on carries on with the same sound.
 
 **Blocks.** A new instance starts empty: no blocks and no LFOs, so the sound passes
 through untouched until you add some or press Random. When there are no LFOs yet, Random
 brings an LFO and an envelope with it. A chain holds up to eight, run left
 to right. **+** at the end adds one, any kind,
-as often as you like, and **×** takes one out. Click a title to switch a block on or off,
+as often as you like, the small **+** between two blocks adds one there, and **×** takes
+one out. Click a title to switch a block on or off,
 drag it to move it along the chain, and **–** folds it down to a narrow strip (it still
 plays; the arrows open it out again). When the chain is wider than the window, the rack
 scrolls. Everything else stays on the same page.
@@ -81,8 +87,15 @@ threshold. An envelope follows the input, or any block: drag the socket under it
 the block, and a cable runs back from that block's OUT. Mix, Transients, Morph Time and
 the settings of an LFO or envelope have a chip under the knob instead of a cable, so one
 LFO can move another's rate. Click a tile's title to switch it off, which leaves its knobs
-where they are set. Random rolls the LFOs too, unless they're locked, but leaves them
+where they are set. Duplicate, in the settings' title, adds a copy of its settings. Random rolls the LFOs too, unless they're locked, but leaves them
 switched on or off as you set them, and each has its own dice.
+
+**Settings.** The gear in the head opens them, over the rack; × or Esc closes them. They
+are saved for every instance. **Random**: how many blocks it builds and how many LFOs and
+envelopes it brings (each a range), how many knobs it moves, and whether it picks the
+morph and the morph time too. **Blocks Random can use**: switch a kind off and Random
+never brings it (you can still add it with +). **Takes**: where they're saved. The same
+RT number with the same settings always gives the same sound.
 
 **Morph.** How one sound becomes the next: Cut is instant, Fade overlaps, Slide glides the
 knobs, Shred flips between the two faster and faster, Melt blends the spectrum. **Time**,

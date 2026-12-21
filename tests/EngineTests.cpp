@@ -625,20 +625,45 @@ TEST (rollAgain, "a catalogue number is always the same sound")
         CHECK (sameSound (makeRoll (n, withSources(), {}), makeRoll (n, rolled (n + 1).patch, {})));
 }
 
-TEST (locks, "a locked module is never touched, and keeps the chain as it is")
+TEST (locks, "a locked block stays as it is, where it is, and Random builds a new chain around it")
 {
+    int otherLengths = 0, otherShapes = 0;
     for (int n = 0; n < 200; ++n)
     {
-        const auto base = rolled (n + 500).patch;
+        auto base = rolled (n + 500).patch;
+        if (base.count < 2)
+            continue;
         Locks locks {};
         locks.module[1] = true;
         const auto next = makeRoll (n, base, locks);
-        CHECK (sameShape (next, base));
+        CHECK (next.count >= 2 && next.count <= maxModules);
         CHECK (sameModule (next.module (1), base.module (1)));
-        int changed = 0;
-        for (int i = 0; i < base.count; ++i)
-            changed += sameModule (next.module (i), base.module (i)) ? 0 : 1;
-        CHECK (changed > 0);
+        otherLengths += next.count != base.count ? 1 : 0;
+        otherShapes += sameShape (next, base) ? 0 : 1;
+        for (int i = 0; i < next.count; ++i)
+        {
+            const auto& m = next.module (i);
+            CHECK (blockOf (m.input) < i && blockOf (m.second) < i && blockOf (m.from) < next.count);
+        }
+    }
+    CHECK (otherLengths > 50 && otherShapes > 150);
+
+    // A lock far along keeps a chain at least that long, and two locks both stay put.
+    auto base = rolled (77).patch;
+    base.count = 7;
+    for (int i = 2; i < 7; ++i)
+        base.module (i) = Module (Block::Vca);
+    base.module (6) = Module (Block::Delay);
+    base.module (2) = Module (Block::Metal);
+    Locks locks {};
+    locks.module[2] = locks.module[6] = true;
+    RollSettings two;
+    two.minBlocks = two.maxBlocks = 2;
+    for (int n = 0; n < 50; ++n)
+    {
+        const auto next = makeRoll (n, base, locks, two);
+        CHECK (next.count == 7);
+        CHECK (sameModule (next.module (2), base.module (2)) && sameModule (next.module (6), base.module (6)));
     }
 }
 
@@ -1088,8 +1113,12 @@ TEST (lfoLocks, "Random leaves locked sources alone, and a source's dice change 
         Locks locks {};
         locks.source[1] = locks.source[4] = true;
         const auto next = makeRoll (n, base, locks);
-        CHECK (next.source (1) == base.source (1) && next.source (4) == base.source (4));
-        CHECK (next.sourceCount == base.sourceCount);
+        for (const auto i : { 1, 4 })
+            if (i < base.sourceCount)
+            {
+                CHECK (next.source (i) == base.source (i));
+                CHECK (next.sourceCount > i); // a locked source is never rolled away
+            }
 
         const auto diced = rollSource (n, base, 2);
         for (int i = 0; i < base.sourceCount; ++i)
@@ -1726,20 +1755,102 @@ TEST (feedbackRings, "Feedback keeps a sound going after it stops, and dies away
     CHECK (rms (ringing) > 1.0e-3f && rms (dry) < 1.0e-5f);
 }
 
-TEST (rollBringsSources, "Random on a patch with no LFOs brings an LFO and an envelope, and moves knobs with them")
+TEST (rollBringsSources, "Random rolls how many LFOs and envelopes there are, within the settings, and moves knobs with them")
 {
-    const auto roll = makeRoll (77, Patch {}, {});
-    CHECK (roll.sourceCount == 2 && roll.source (0).kind == SourceKind::Lfo && roll.source (1).kind == SourceKind::Envelope);
-    int moving = 0;
-    for (int n = 0; n < 20; ++n)
+    std::array<int, maxSources + 1> counts {};
+    int moving = 0, envelopes = 0;
+    for (int n = 0; n < 200; ++n)
     {
-        const auto r = makeRoll (n * 13 + 1, Patch {}, {});
+        const auto r = makeRoll (n * 13 + 1, n % 2 == 0 ? Patch {} : withSources(), {});
+        CHECK (r.sourceCount >= 1 && r.sourceCount <= 4);
+        CHECK (r.source (0).kind == SourceKind::Lfo);
+        ++counts[(size_t) r.sourceCount];
+        for (int i = 0; i < r.sourceCount; ++i)
+            envelopes += r.source (i).kind == SourceKind::Envelope ? 1 : 0;
         for (int i = 0; i < r.count; ++i)
             for (const auto m : r.module (i).mover)
+            {
                 moving += m != Mover::None ? 1 : 0;
+                CHECK (m == Mover::None || sourceOf (m) < r.sourceCount);
+            }
     }
-    CHECK (moving > 10);
-    CHECK (makeRoll (5, withSources(), {}).sourceCount == 5); // the ones you have stay
+    for (int c = 1; c <= 4; ++c)
+        CHECK (counts[(size_t) c] > 20); // not always two
+    CHECK (envelopes > 20 && moving > 200);
+
+    RollSettings six;
+    six.minModulators = six.maxModulators = 6;
+    CHECK (makeRoll (5, withSources(), {}, six).sourceCount == 6);
+    RollSettings none;
+    none.minModulators = none.maxModulators = 0;
+    const auto still = makeRoll (5, withSources(), {}, none);
+    CHECK (still.sourceCount == 0);
+    for (int i = 0; i < still.count; ++i)
+        for (const auto m : still.module (i).mover)
+            CHECK (m == Mover::None);
+}
+
+TEST (rollSettings, "Random keeps to the settings: how many blocks, which kinds, how much moves")
+{
+    RollSettings seven;
+    seven.minBlocks = seven.maxBlocks = 7;
+    RollSettings few;
+    few.minBlocks = 1;
+    few.maxBlocks = 2;
+    RollSettings noCuts;
+    noCuts.allowed[(size_t) Block::Cuts] = noCuts.allowed[(size_t) Block::Databend] = false;
+    RollSettings delays;
+    delays.allowed.fill (false);
+    delays.allowed[(size_t) Block::Delay] = true;
+    delays.minBlocks = 3;
+    RollSettings still, busy;
+    still.movement = 0.5f;
+    busy.movement = 2.0f;
+    int stillMoves = 0, busyMoves = 0;
+    const auto moves = [] (const Patch& p)
+    {
+        int n = 0;
+        for (int i = 0; i < p.count; ++i)
+            for (const auto m : p.module (i).mover)
+                n += m != Mover::None ? 1 : 0;
+        return n;
+    };
+    for (int n = 0; n < 300; ++n)
+    {
+        CHECK (makeRoll (n, withSources(), {}, seven).count == 7);
+        const auto f = makeRoll (n, withSources(), {}, few);
+        CHECK (f.count >= 1 && f.count <= 2);
+        const auto c = makeRoll (n, withSources(), {}, noCuts);
+        for (int i = 0; i < c.count; ++i)
+            CHECK (c.module (i).type != Block::Cuts && c.module (i).type != Block::Databend);
+        const auto d = makeRoll (n, withSources(), {}, delays);
+        CHECK (d.count >= 3);
+        for (int i = 0; i < d.count; ++i)
+            CHECK (d.module (i).type == Block::Delay);
+        stillMoves += moves (makeRoll (n, withSources(), {}, still));
+        busyMoves += moves (makeRoll (n, withSources(), {}, busy));
+    }
+    CHECK (busyMoves > stillMoves * 2);
+}
+
+TEST (lockedBlockKeepsItsSource, "a locked block keeps the LFO moving it, however few Random wants")
+{
+    auto base = withSources();
+    base.count = 2;
+    base.module (0) = Module (Block::Delay);
+    base.module (1) = Module (Block::Cuts);
+    base.module (0).mover[(size_t) Knob::DelayTime] = moverOf (3);
+    base.module (0).amount[(size_t) Knob::DelayTime] = 0.5f;
+    Locks locks {};
+    locks.module[0] = true;
+    RollSettings one;
+    one.minModulators = one.maxModulators = 1;
+    for (int n = 0; n < 50; ++n)
+    {
+        const auto next = makeRoll (n, base, locks, one);
+        CHECK (next.sourceCount >= 4 && next.source (3).kind == base.source (3).kind);
+        CHECK (next.module (0).mover[(size_t) Knob::DelayTime] == moverOf (3));
+    }
 }
 
 //== Patch cables
