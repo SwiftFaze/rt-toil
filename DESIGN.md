@@ -297,6 +297,9 @@ An outlined 64px column at the end of the rack: a **+** with "ADD" below it. The
 ### Modulation Strip
 Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock, duplicate and **×**. Duplicate adds a copy of the settings last and shows it.
 
+### Settings Page
+The gear (28px, in the head after reset) opens a page over everything between the head and the deck, drawn as one frame titled SETTINGS with **×** in its bar; Esc closes it too, and the cables are hidden while it's open. Inside, frames as everywhere else: RANDOM (ranges as "− 2 + TO − 5 +", Movement as a segment, Morph and Morph time as switches, Defaults), TAKES (the path in Archivo, Change, Open) and BLOCKS RANDOM CAN USE (a 7 × 3 grid in Add-menu order; each kind's colour square is filled while Random may use it, hollow and faint while not). Changes save at once; there is no OK.
+
 ### Menus
 Raised ground, a strong hairline frame, Archivo 15pt items, the highlighted item inverted. Every menu opens with a mono section header naming what it holds.
 

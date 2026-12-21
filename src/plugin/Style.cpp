@@ -121,6 +121,24 @@ void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> area, juce::
             g.drawRect (box (0.1f, 0.1f, 0.55f, 0.55f), line);
             g.fillRect (box (0.35f, 0.35f, 0.55f, 0.55f));
             break;
+        case Icon::Minus:
+            g.fillRect (box (0.1f, 0.45f, 0.8f, 0.1f));
+            break;
+        case Icon::Gear:
+        {
+            // A ring with eight square teeth.
+            const auto centre = at (0.5f, 0.5f);
+            g.drawEllipse (juce::Rectangle<float> (s * 0.5f, s * 0.5f).withCentre (centre), line);
+            for (int t = 0; t < 8; ++t)
+            {
+                const auto a = (float) t * juce::MathConstants<float>::twoPi / 8.0f;
+                juce::Path tooth;
+                tooth.addRectangle (-s * 0.07f, -s * 0.44f, s * 0.14f, s * 0.16f);
+                tooth.applyTransform (juce::AffineTransform::rotation (a).translated (centre));
+                g.fillPath (tooth);
+            }
+            break;
+        }
         case Icon::Expand:
             // Arrows out to both sides: the block opens back up.
             p.addTriangle (at (0.05f, 0.5f), at (0.35f, 0.25f), at (0.35f, 0.75f));
@@ -182,6 +200,20 @@ const Palette& paletteOf (const juce::Component& component)
         return look->palette();
     static const auto fallback = Palette::dark();
     return fallback;
+}
+
+void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
+{
+    g.setColour (p.ground);
+    g.fillRect (r);
+    g.setColour (p.raised);
+    g.fillRect (r.getX(), r.getY(), r.getWidth(), frameBarHeight);
+    g.setColour (p.line);
+    g.fillRect (r.getX(), r.getY() + frameBarHeight - 1, r.getWidth(), 1);
+    g.drawRect (r);
+    g.setColour (p.text);
+    g.setFont (labelFont());
+    g.drawText (title, r.getX() + 10, r.getY(), r.getWidth() - 20, frameBarHeight - 1, juce::Justification::centredLeft, false);
 }
 
 } // namespace toil

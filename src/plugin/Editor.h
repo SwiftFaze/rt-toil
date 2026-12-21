@@ -2,6 +2,7 @@
 
 #include "BlockPane.h"
 #include "Duct.h"
+#include "Settings.h"
 #include "LfoPane.h"
 #include "Waves.h"
 
@@ -49,6 +50,7 @@ public:
     void showTargetsOf (int);    // rings what a source moves, as if its tile were hovered; -1 stops
     void dragBlockTo (int slot, int x); // for the host check: lift a block, put its left edge at x, drop it
     void scrollRackTo (int x);          // for the host check: as if the rack's scrollbar were dragged
+    void showSettings (bool);           // the settings page, over the rack and the frames
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -93,7 +95,7 @@ private:
     Patch shown;
     bool shownIsFavourite = false;
 
-    IconButton back, forward, star, list, reset;
+    IconButton back, forward, star, list, reset, gear;
     Segments source;
     IconButton playSample;
     OutlineButton capture, load;
@@ -145,6 +147,7 @@ private:
     DragTile dragTile;
 
     std::unique_ptr<juce::FileChooser> chooser;
+    SettingsPage settingsPage;
     juce::TooltipWindow tooltips { this, 900 };
 };
 

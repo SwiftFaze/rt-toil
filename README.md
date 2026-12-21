@@ -86,6 +86,13 @@ LFO can move another's rate. Click a tile's title to switch it off, which leaves
 where they are set. Duplicate, in the settings' title, adds a copy of its settings. Random rolls the LFOs too, unless they're locked, but leaves them
 switched on or off as you set them, and each has its own dice.
 
+**Settings.** The gear in the head opens them, over the rack; × or Esc closes them. They
+are saved for every instance. **Random**: how many blocks it builds and how many LFOs and
+envelopes it brings (each a range), how many knobs it moves, and whether it picks the
+morph and the morph time too. **Blocks Random can use**: switch a kind off and Random
+never brings it (you can still add it with +). **Takes**: where they're saved. The same
+RT number with the same settings always gives the same sound.
+
 **Morph.** How one sound becomes the next: Cut is instant, Fade overlaps, Slide glides the
 knobs, Shred flips between the two faster and faster, Melt blends the spectrum. **Time**,
 in the same frame, sets how long it takes; it is read as each new sound starts.

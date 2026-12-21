@@ -16,7 +16,7 @@ constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight =
 constexpr int trayTop = modTop + modHeight; // the cable tray, under the MODULATION strip
 constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 114;
 constexpr int deckHeight = 64;
-constexpr int frameBar = BlockPane::barHeight; // a frame's title bar, as a block's
+constexpr int frameBar = frameBarHeight; // a frame's title bar, as a block's
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
 constexpr int rackLeft = contentLeft, rackWidth = contentWidth;
 constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
@@ -54,21 +54,6 @@ juce::Rectangle<int> inside (juce::Rectangle<int> frame)
 juce::Rectangle<int> insideRule (juce::Rectangle<int> frame)
 {
     return frame.withTrimmedTop (8).withTrimmedBottom (4).reduced (8, 0);
-}
-
-// Drawn like a block: ground, a hairline round it, and a raised title bar with the name.
-void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
-{
-    g.setColour (p.ground);
-    g.fillRect (r);
-    g.setColour (p.raised);
-    g.fillRect (r.getX(), r.getY(), r.getWidth(), frameBar);
-    g.setColour (p.line);
-    g.fillRect (r.getX(), r.getY() + frameBar - 1, r.getWidth(), 1);
-    g.drawRect (r);
-    g.setColour (p.text);
-    g.setFont (labelFont());
-    g.drawText (title, r.getX() + 10, r.getY(), r.getWidth() - 20, frameBar - 1, juce::Justification::centredLeft, false);
 }
 
 void drawRuleFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
@@ -196,6 +181,7 @@ Panel::Panel (Processor& p)
       star (Icon::Star, "Add to favourites (F)"),
       list (Icon::List, "Favourites"),
       reset (Icon::Reset, "Clear all (Left arrow undoes)"),
+      gear (Icon::Gear, "Settings"),
       source ({ "Live", "Sample" }, "Source"),
       playSample (Icon::Play, "Play the sample"),
       capture ("Capture", "Record input as a sample"),
@@ -209,7 +195,7 @@ Panel::Panel (Processor& p)
       morph (morphNames, "Morph"),
       record ("Rec", "Record output as a take"),
       playTake (Icon::Play, "Play the take"), folder (Icon::Folder, "Where takes are saved"),
-      wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p)
+      wave (p), dragTile (wave), addTile (p), cables (p), addSourceTile (p), settingsPage (p)
 {
     setLookAndFeel (&look);
     setWantsKeyboardFocus (true);
@@ -230,6 +216,8 @@ Panel::Panel (Processor& p)
     };
     list.onClick = [this] { showFavourites(); };
     reset.onClick = [this] { processor.reset(); };
+    gear.onClick = [this] { showSettings (! settingsPage.isVisible()); };
+    settingsPage.onClose = [this] { showSettings (false); };
 
     source.setTooltip ("Live input or a sample");
     source.onPick = [this] (int picked)
@@ -278,6 +266,7 @@ Panel::Panel (Processor& p)
     addAndMakeVisible (rack);
     addAndMakeVisible (addSourceTile);
     addAndMakeVisible (duct);
+    addChildComponent (settingsPage);
     duct.blockAt = [this] (juce::Point<int> at, juce::Rectangle<int>& outline)
     {
         const auto view = rack.getBounds().withHeight (rackHeight);
@@ -313,7 +302,7 @@ Panel::Panel (Processor& p)
     };
     globalChip (keepHitsChip, Global::KeepHits, "Transients modulation", {});
     for (auto* c : std::initializer_list<juce::Component*> {
-             &obi, &chevrons, &back, &forward, &star, &list, &reset, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
+             &obi, &chevrons, &back, &forward, &star, &list, &reset, &gear, &mixChip, &morphTimeChip, &source, &playSample, &capture, &load, &strip,
              &reroll, &reorder, &chainLock, &morphTime.dial, &keepHits.dial, &mix.dial, &output.dial, &morph,
              &record, &playTake, &folder, &wave, &dragTile })
         addAndMakeVisible (c);
@@ -818,6 +807,19 @@ void Panel::showTargetsOf (int index)
     refresh();
 }
 
+void Panel::showSettings (bool show)
+{
+    gear.setToggleState (show, juce::dontSendNotification);
+    duct.setVisible (! show); // the cables are drawn over everything, so they go while it's open
+    if (show)
+        settingsPage.show(); // over everything, the cables too
+    else
+    {
+        settingsPage.setVisible (false);
+        grabKeyboardFocus();
+    }
+}
+
 void Panel::scrollRackTo (int x)
 {
     rack.setViewPosition (x, 0);
@@ -885,13 +887,14 @@ void Panel::dropBlock()
 void Panel::resized()
 {
     duct.setBounds (getLocalBounds());
+    settingsPage.setBounds (contentLeft, headHeight, contentWidth, height - deckHeight - headHeight);
     obi.setBounds (0, 0, obiWidth, height - chevronHeight);
     chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
 
     const auto f = frames();
     constexpr auto buttonTop = (headHeight - buttonSize) / 2;
     auto x = contentLeft + 326;
-    for (auto* button : { &back, &forward, &star, &list, &reset })
+    for (auto* button : { &back, &forward, &star, &list, &reset, &gear })
     {
         button->setBounds (x, buttonTop, buttonSize, buttonSize);
         x += buttonSize + 6;

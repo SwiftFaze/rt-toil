@@ -85,6 +85,10 @@ public:
     Movement movement (Global) const;
     void setMovement (Global, Movement);
 
+    //== The settings page. Saved for every instance.
+    RollSettings rollSettings() const;
+    void setRollSettings (const RollSettings&);
+
     //== The source
     void loadSample (const juce::File&, bool playWhenReady);
     const LoadedSample* sample() const { return shownSample.get(); }
@@ -167,6 +171,11 @@ private:
         std::atomic<float> amount { 0.0f };
     };
     std::array<MovementState, numGlobals> movements; // by Global
+    RollSettings rolling;                  // shared with the audio thread's rolls, under rollingLock
+    RollSettings rollingOnAudio;           // the audio thread's copy, kept if the lock is busy
+    mutable juce::SpinLock rollingLock;
+    void pickMorph();                      // before a roll: the morph and its time, if Random picks them
+    void dropMovementsOfGoneSources();
 
     std::atomic<float>* mixValue = nullptr;
     std::atomic<float>* outputValue = nullptr;

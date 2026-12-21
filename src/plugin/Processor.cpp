@@ -75,6 +75,7 @@ Processor::Processor (juce::File libraryFolder)
     keepHitsValue = state.getRawParameterValue (id::keepHits);
     randomValue = state.getRawParameterValue (id::random);
     morphValue = state.getRawParameterValue (id::morph);
+    rolling = rollingOnAudio = library.rollSettings();
     morphTimeValue = state.getRawParameterValue (id::morphTime);
     morphTimeParameter = state.getParameter (id::morphTime);
 
@@ -206,11 +207,47 @@ Patch Processor::findGoodRoll (const std::function<Patch (int)>& make)
     return patch;
 }
 
+RollSettings Processor::rollSettings() const
+{
+    const juce::SpinLock::ScopedLockType lock (rollingLock);
+    return rolling;
+}
+
+void Processor::setRollSettings (const RollSettings& s)
+{
+    {
+        const juce::SpinLock::ScopedLockType lock (rollingLock);
+        rolling = s;
+    }
+    library.setRollSettings (s);
+}
+
+// Before the sound changes: the morph it changes with, if Random picks it.
+void Processor::pickMorph()
+{
+    const auto set = [] (juce::RangedAudioParameter* p, float value)
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (value));
+        p->endChangeGesture();
+    };
+    if (library.rollsMorph())
+        set (state.getParameter (id::morph), (float) random.nextInt ((int) Morph::Melt + 1));
+    if (library.rollsMorphTime())
+    {
+        const auto r = random.nextFloat();
+        set (state.getParameter (id::morphTime), 0.05f + 2.5f * r * r); // mostly short
+    }
+}
+
 void Processor::roll()
 {
     const auto base = shownPatch();
     const auto locked = locks();
-    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked); }));
+    const auto settings = rollSettings();
+    pickMorph();
+    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked, settings); }));
+    dropMovementsOfGoneSources();
 }
 
 void Processor::reroll()
@@ -218,7 +255,22 @@ void Processor::reroll()
     const auto base = shownPatch();
     auto locked = locks();
     locked.chain = true;
-    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked); }));
+    const auto settings = rollSettings();
+    pickMorph();
+    recall (findGoodRoll ([&] (int n) { return makeRoll (n, base, locked, settings); }));
+    dropMovementsOfGoneSources();
+}
+
+// Mix, Morph time and Transients let go of an LFO a roll took away.
+void Processor::dropMovementsOfGoneSources()
+{
+    const auto count = shownPatch().sourceCount;
+    for (size_t g = 0; g < movements.size(); ++g)
+    {
+        const auto m = (Mover) movements[g].mover.load();
+        if (m != Mover::None && sourceOf (m) >= count)
+            setMovement ((Global) g, {});
+    }
 }
 
 void Processor::reorder()
@@ -241,7 +293,8 @@ void Processor::reorder()
 void Processor::rollOneModule (int slot)
 {
     const auto base = shownPatch();
-    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, slot); }));
+    const auto settings = rollSettings();
+    recall (findGoodRoll ([&] (int n) { return rollModule (n, base, slot, settings); }));
 }
 
 void Processor::rollOneSource (int index)
@@ -746,7 +799,12 @@ void Processor::rollFromSong (const Transport& transport)
 {
     const auto slot = transport.playing ? (uint64_t) std::llround (transport.ppq * 4.0) : ++idleRolls;
     const auto rolled = (int) (hashOf (slot, transport.playing ? 21 : 22, 0) % (uint64_t) numRolls);
-    overlay = makeRoll (rolled, held, locks());
+    {
+        const juce::SpinLock::ScopedTryLockType lock (rollingLock);
+        if (lock.isLocked())
+            rollingOnAudio = rolling;
+    }
+    overlay = makeRoll (rolled, held, locks(), rollingOnAudio);
     overlayOn = overlayDirty = true;
     engine.roll (overlay, (Morph) juce::roundToInt (morphValue->load()), morphSeconds());
 }

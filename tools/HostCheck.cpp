@@ -4,6 +4,7 @@
 // Writes demo WAVs and screenshots to the output folder. Never touches your favourites
 // or your takes folder.
 
+#include <set>
 #include "plugin/Editor.h"
 
 #include <algorithm>
@@ -296,16 +297,54 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
 
     processor.setSourceLocked (1, true);
     const auto sourcesBefore = processor.shownPatch();
+    check (sourcesBefore.sourceCount >= 2, "there are two LFOs to lock and dice");
     processor.roll();
     const auto rolledSources = processor.shownPatch();
-    processor.rollOneSource (3);
+    processor.rollOneSource (0);
     const auto diced = processor.shownPatch();
-    auto onlyThree = diced.source (3) != rolledSources.source (3) && diced.source (0) == rolledSources.source (0) && sameShape (diced, rolledSources);
+    auto onlyThree = diced.source (0) != rolledSources.source (0) && diced.source (1) == rolledSources.source (1) && sameShape (diced, rolledSources);
     for (int i = 0; i < diced.count; ++i)
         onlyThree = onlyThree && sameModule (diced.module (i), rolledSources.module (i));
     check (rolledSources.source (1) == sourcesBefore.source (1) && onlyThree,
            "a locked LFO survives Random, and an LFO's dice change only that LFO");
     processor.setSourceLocked (1, false);
+
+    // The settings page: Random keeps to it, it's saved, and Random can pick the morph.
+    {
+        RollSettings s;
+        s.minBlocks = s.maxBlocks = 6;
+        s.minModulators = s.maxModulators = 3;
+        s.allowed[(size_t) Block::Cuts] = false;
+        s.movement = 2.0f;
+        processor.setRollSettings (s);
+        check (processor.library.rollSettings() == s, "the Random settings are saved");
+        auto keepsTo = true;
+        for (int i = 0; i < 5; ++i)
+        {
+            processor.roll();
+            const auto& r = processor.shownPatch();
+            keepsTo = keepsTo && r.count == 6 && r.sourceCount == 3;
+            for (int b = 0; b < r.count; ++b)
+                keepsTo = keepsTo && r.module (b).type != Block::Cuts;
+        }
+        check (keepsTo, "Random keeps to the settings: six blocks, three LFOs and envelopes, no Cuts");
+
+        processor.library.setRollsMorph (true);
+        auto* morph = processor.getParameters()[0];
+        for (auto* candidate : processor.getParameters())
+            if (auto* named = dynamic_cast<juce::AudioProcessorParameterWithID*> (candidate); named != nullptr && named->getName (20) == "Morph")
+                morph = candidate;
+        std::set<float> morphs;
+        for (int i = 0; i < 20; ++i)
+        {
+            processor.roll();
+            morphs.insert (morph->getValue());
+        }
+        check (morphs.size() >= 3, "with Random picking the morph, rolls change it");
+        processor.library.setRollsMorph (false);
+        morph->setValueNotifyingHost (0.0f);
+        processor.setRollSettings ({});
+    }
 
     processor.library.toggleFavourite (kept);
     check (processor.library.isFavourite (kept) && processor.library.favourites().size() == 1, "a favourite is saved");
@@ -864,6 +903,9 @@ int main (int argc, char* argv[])
         panel.showTargetsOf (-1);
         panel.pickSource (0);
         screenshot (*editor, output.getChildFile ("ui-mix-moved.png"));
+        panel.showSettings (true);
+        screenshot (*editor, output.getChildFile ("ui-settings.png"));
+        panel.showSettings (false);
         processor.setMovement (Global::Mix, {});
 
         // Dragging a block past a neighbour moves it once its leading edge crosses the

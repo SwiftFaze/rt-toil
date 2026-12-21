@@ -15,6 +15,7 @@ set(TOIL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/BlockPane.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Controls.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Duct.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Settings.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Editor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/LfoPane.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Library.cpp
