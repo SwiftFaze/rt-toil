@@ -538,6 +538,30 @@ void Panel::layOutBlocks()
         }
         x += w + CableBand::gap;
     }
+    // A + in the gap before each block, level with the blocks' feet, where no cable runs.
+    // Not while a block is dragged, nor when the chain is full.
+    while (insertButtons.size() < panes.size())
+    {
+        const auto at = (int) insertButtons.size();
+        auto button = std::make_unique<IconButton> (Icon::Plus, "Add block here");
+        button->onClick = [this, at] { showAddBlockMenu (processor, *insertButtons[(size_t) at], at); };
+        rackHolder.addAndMakeVisible (*button);
+        insertButtons.push_back (std::move (button));
+    }
+    const auto showInserts = lifted == nullptr && panes.size() < (size_t) maxModules;
+    for (size_t k = 0; k < insertButtons.size(); ++k)
+    {
+        auto& button = *insertButtons[k];
+        button.setVisible (showInserts && k < spans.size());
+        if (k < spans.size())
+        {
+            constexpr auto size = BlockPane::iconSize;
+            const auto gapCentre = spans[k].getStart() - CableBand::gap / 2;
+            const auto footCentre = CableBand::height + BlockPane::height - BlockPane::footHeight / 2;
+            button.setBounds (gapCentre - size / 2, footCentre - size / 2, size, size);
+            button.toFront (false);
+        }
+    }
     const auto addAt = panes.empty() ? 0 : x + CableBand::lead + gap;
     addTile.setBounds (addAt, CableBand::height, AddTile::width, BlockPane::height);
     rackHolder.setSize (juce::jmax (rack.getWidth(), addAt + AddTile::width), rackHeight);

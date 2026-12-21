@@ -113,6 +113,7 @@ private:
     std::vector<bool> folds;                  // which blocks are minimised, by slot
     std::vector<size_t> screenOrder;
     AddTile addTile;
+    std::vector<std::unique_ptr<IconButton>> insertButtons; // a + in the gap before each block
     CableBand cables;
     AddSourceTile addSourceTile;
     BlockPane* lifted = nullptr;

@@ -313,18 +313,44 @@ void Processor::removeModule (int slot)
     lockBits = moveBits (lockBits, [slot] (int s) { return s < slot ? s : s == slot ? -1 : s - 1; });
 }
 
+namespace
+{
+// Where the block in slot s ends up when the one in from moves to to.
+int slotAfterMoving (int s, int from, int to)
+{
+    if (s == from) return to;
+    if (from < to && s > from && s <= to) return s - 1;
+    if (to < from && s >= to && s < from) return s + 1;
+    return s;
+}
+} // namespace
+
+bool Processor::insertModule (const Module& module, int at)
+{
+    auto added = false;
+    auto from = 0;
+    edit ([&] (Patch& p)
+    {
+        if (p.count >= maxModules)
+            return;
+        // Added at the end, then moved into place, so every cable is remapped as for a move.
+        from = p.count;
+        p.module (p.count++) = module;
+        at = juce::jlimit (0, from, at);
+        toil::moveModule (p, from, at);
+        added = true;
+    });
+    if (added && at != from)
+        lockBits = moveBits (lockBits, [from, at] (int s) { return slotAfterMoving (s, from, at); });
+    return added;
+}
+
 void Processor::moveModule (int from, int to)
 {
     if (from == to)
         return;
     edit ([&] (Patch& p) { toil::moveModule (p, from, to); });
-    lockBits = moveBits (lockBits, [from, to] (int s)
-    {
-        if (s == from) return to;
-        if (from < to && s > from && s <= to) return s - 1;
-        if (to < from && s >= to && s < from) return s + 1;
-        return s;
-    });
+    lockBits = moveBits (lockBits, [from, to] (int s) { return slotAfterMoving (s, from, to); });
 }
 
 void Processor::resetModule (int slot)

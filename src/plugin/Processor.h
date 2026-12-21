@@ -57,6 +57,7 @@ public:
     void setModuleSwitch (int slot, int which, bool);
     void setMover (int slot, Knob, Mover, float amount);
     bool addModule (Block); // false when the chain is full
+    bool insertModule (const Module&, int at); // puts it before the block in slot at; false when full
     void removeModule (int slot);
     void moveModule (int from, int to);
     void resetModule (int slot);         // knobs, switches and movers as on a new one

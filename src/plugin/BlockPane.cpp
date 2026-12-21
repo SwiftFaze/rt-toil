@@ -935,40 +935,44 @@ void CableBand::showMenu (int slot)
 
 //==============================================================================
 
+void showAddBlockMenu (Processor& processor, juce::Component& target, int at)
+{
+    // Grouped by what they do to the sound, so the names are quick to scan.
+    struct Group { const char* name; std::initializer_list<Block> blocks; };
+    const Group groups[] {
+        { "RHYTHM", { Block::Cuts, Block::Roll, Block::Code, Block::Rewind } },
+        { "PITCH AND TIME", { Block::Slow, Block::Dive, Block::Delay, Block::Feedback, Block::Spiral } },
+        { "DAMAGE", { Block::Databend, Block::Distortion } },
+        { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal } },
+        { "LEVEL AND SPACE", { Block::Vca, Block::Boost, Block::Ott, Block::Split } },
+        { "TWO SOUNDS", { Block::Switch, Block::Mix } },
+    };
+    const auto full = processor.shownPatch().count >= maxModules;
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&target.getLookAndFeel());
+    for (const auto& group : groups)
+    {
+        menu.addSectionHeader (group.name);
+        for (const auto type : group.blocks)
+        {
+            juce::PopupMenu::Item item (infoOf (type).name);
+            item.setID ((int) type + 1).setEnabled (! full);
+            menu.addItem (item);
+        }
+    }
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (target),
+                        [&processor, at, safe = juce::Component::SafePointer<juce::Component> (&target)] (int picked)
+    {
+        if (safe != nullptr && picked > 0)
+            processor.insertModule (Module ((Block) (picked - 1)), at);
+    });
+}
+
 AddTile::AddTile (Processor& p)
     : processor (p),
       add (Icon::Plus, "Add block")
 {
-    add.onClick = [this, safe = juce::Component::SafePointer<AddTile> (this)]
-    {
-        // Grouped by what they do to the sound, so nine names are quick to scan.
-        struct Group { const char* name; std::initializer_list<Block> blocks; };
-        const Group groups[] {
-            { "RHYTHM", { Block::Cuts, Block::Roll, Block::Code, Block::Rewind } },
-            { "PITCH AND TIME", { Block::Slow, Block::Dive, Block::Delay, Block::Feedback, Block::Spiral } },
-            { "DAMAGE", { Block::Databend, Block::Distortion } },
-            { "TONE", { Block::Grains, Block::Spectral, Block::Sieve, Block::Metal } },
-            { "LEVEL AND SPACE", { Block::Vca, Block::Boost, Block::Ott, Block::Split } },
-            { "TWO SOUNDS", { Block::Switch, Block::Mix } },
-        };
-        juce::PopupMenu menu;
-        menu.setLookAndFeel (&getLookAndFeel());
-        for (const auto& group : groups)
-        {
-            menu.addSectionHeader (group.name);
-            for (const auto type : group.blocks)
-            {
-                juce::PopupMenu::Item item (infoOf (type).name);
-                item.setID ((int) type + 1).setEnabled (! full);
-                menu.addItem (item);
-            }
-        }
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [safe] (int picked)
-        {
-            if (safe != nullptr && picked > 0)
-                safe->processor.addModule ((Block) (picked - 1));
-        });
-    };
+    add.onClick = [this] { showAddBlockMenu (processor, add, maxModules); };
     addAndMakeVisible (add);
 }
 

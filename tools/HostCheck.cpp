@@ -867,6 +867,16 @@ int main (int argc, char* argv[])
             check (! order(), "a wide block short of a narrow neighbour's middle stays put, going left");
             panel.dragBlockTo (1, 110);
             check (order(), "a wide block moves left once its left edge passes a narrow neighbour's middle");
+
+            // A block added between two takes its place in the chain, and locks move with theirs.
+            processor.setModuleLocked (1, true);
+            processor.insertModule (Module (Block::Cuts), 1);
+            const auto& q = processor.shownPatch();
+            check (q.count == 3 && q.module (0).type == Block::Delay && q.module (1).type == Block::Cuts && q.module (2).type == Block::Ott
+                       && q.module (1).input == previousBlock && q.module (2).input == previousBlock,
+                   "a block added between two runs between them");
+            check (processor.locks().module[2] && ! processor.locks().module[1], "a lock stays with its block when one is added before it");
+            processor.setModuleLocked (2, false);
             processor.recall (before);
             panel.refresh();
         }

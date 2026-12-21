@@ -191,6 +191,10 @@ private:
 };
 
 // The end of the chain: adds a block, and locks the chain so Random keeps its blocks.
+// The menu of blocks to add, grouped by what they do, under target. at is the slot the new
+// block takes; past the end adds it last.
+void showAddBlockMenu (Processor&, juce::Component& target, int at);
+
 class AddTile : public juce::Component
 {
 public:

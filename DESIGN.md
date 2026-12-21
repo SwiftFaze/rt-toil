@@ -250,7 +250,7 @@ Frames are hairline rectangles with their title in mono set into the top rule. B
 - **Width** = 8 + columns × 100 + 8 → 116 / 216 / 316. **Height** is 248 for every block: a 24px title bar, three 64px rows, an 8px edge and a 24px foot. Cells fill left to right, top to bottom.
 - A **switch stack** fills one cell: up to three outlined switches, at most 22px tall each, centred in the cell.
 - Folded, a block is a 28px strip.
-- Blocks sit 32px apart. The gap holds the left block's OUT jack, the link and the next block's IN jack, and it is where modulation cables come down.
+- Blocks sit 32px apart. The gap holds the left block's OUT jack, the link and the next block's IN jack, and it is where modulation cables come down. At its foot, level with the blocks' foot buttons, a 20px **+** adds a block in that place.
 
 ### Button sizes
 - **28px**: every button in the head, the INPUT and RANDOM frames and the deck (outline buttons as tall, as wide as their label needs).
@@ -292,7 +292,7 @@ Each LFO and envelope has its own lane. Its cyan cable leaves the bottom of its 
 Only under knobs no cable reaches: Mix, Transients, Morph Time, and the settings of an LFO or envelope. A drawn **+** when nothing moves it, otherwise the source's name over a thin bar for how far. Click for a menu of sources; drag up or down for depth.
 
 ### Add Tile
-An outlined 64px column at the end of the rack: a **+** with "ADD" below it. Its menu lists block names only, under mono headers: RHYTHM, PITCH AND TIME, DAMAGE, TONE, LEVEL AND SPACE, TWO SOUNDS.
+An outlined 64px column at the end of the rack: a **+** with "ADD" below it. The **+** in each gap between blocks opens the same menu and adds the block there. Neither shows while a block is dragged; the gap ones hide when the chain is full. The menu lists block names only, under mono headers: RHYTHM, PITCH AND TIME, DAMAGE, TONE, LEVEL AND SPACE, TWO SOUNDS.
 
 ### Modulation Strip
 Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock and **×**.

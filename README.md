@@ -25,7 +25,8 @@ RANDOM frame keeps the chain and rolls only the settings.
 through untouched until you add some or press Random. When there are no LFOs yet, Random
 brings an LFO and an envelope with it. A chain holds up to eight, run left
 to right. **+** at the end adds one, any kind,
-as often as you like, and **×** takes one out. Click a title to switch a block on or off,
+as often as you like, the small **+** between two blocks adds one there, and **×** takes
+one out. Click a title to switch a block on or off,
 drag it to move it along the chain, and **–** folds it down to a narrow strip (it still
 plays; the arrows open it out again). When the chain is wider than the window, the rack
 scrolls. Everything else stays on the same page.
