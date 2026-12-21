@@ -23,12 +23,14 @@ struct RollSettings
     int minModulators = 1, maxModulators = 4; // LFOs and envelopes, 0 to 8
     float movement = 1.0f;                     // how many knobs get moved, against the recipes: 0.5 to 2
     std::array<bool, numBlockTypes> allowed;   // the kinds Random may use
+    bool cables = true; // Random wires cables: branches, returns, second inputs, what envelopes follow
 
     RollSettings() { allowed.fill (true); }
     bool operator== (const RollSettings& o) const
     {
         return minBlocks == o.minBlocks && maxBlocks == o.maxBlocks && minModulators == o.minModulators
-            && maxModulators == o.maxModulators && movement == o.movement && allowed == o.allowed;
+            && maxModulators == o.maxModulators && movement == o.movement && allowed == o.allowed
+            && cables == o.cables;
     }
     bool operator!= (const RollSettings& o) const { return ! (*this == o); }
 };

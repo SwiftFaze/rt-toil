@@ -146,11 +146,9 @@ components:
   cable-band:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.bone-dim}"
-    height: "36px"
-  cable-tray:
-    height: "20px"
+    height: "56px"
   plug:
-    size: "7px"
+    size: "13px x 10px"
   title-bar:
     backgroundColor: "{colors.ink-raised}"
     textColor: "{colors.bone}"
@@ -169,7 +167,7 @@ components:
 
 **Creative North Star: "The Obi Rack"**
 
-RT-TOIL is drawn the way Starve is: a 90s OVA cassette cover. Here the red obi down the left edge is not a label but the instrument's one big control. All of it is the Random button, set in vertical Archivo Expanded with "PRESS R" at its head, and closed at the foot by caution chevrons that switch between dark and light and crawl while the mouse is over them. Beside it the cover's spec panel becomes one page: the catalogue number (`RT 0427`) in display type, a wave strip showing what comes out, a rack of blocks wired with cables, the MODULATION strip, three framed groups of global controls, and a take deck along the foot with a red top rule while it records or plays.
+RT-TOIL is drawn the way Starve is: a 90s OVA cassette cover. Here the red obi down the left edge is not a label but the instrument's one big control. All of it is the Random button, set in vertical Archivo Expanded with "PRESS R" at its head, and closed at the foot by caution chevrons that switch between dark and light and crawl while the mouse is over them. Beside it the cover's spec panel becomes one page: the catalogue number (`RT 0427`) in display type, a wave strip showing what comes out, a rack of blocks wired with cables, the MODULATION shelf over the rack, a shelf of global controls under it, and a take deck along the foot with a red top rule while it records or plays.
 
 Everything is on that one page; there are no tabs. Each block is a panel with a mono title bar that is also its switch and its drag handle, knobs on a fixed grid, a stack of outlined switches where it has them, and a foot with its dice, lock, reset and fold. Audio and modulation are both cables, and both run the same way, so the patch can be read at a glance. The same drawing exists twice: dark on ink, light on bone paper, chosen with the chevrons. Both keep square corners, hairlines, outlined mono controls and a faint print grain over the flat areas.
 
@@ -179,7 +177,7 @@ The world rejects the plugin default of skeuomorphic metal, glowing LEDs, rounde
 - A full-height red obi (92px) that is the Random button, with chevrons at its foot for the theme.
 - A rack of block panes with an IN and OUT jack each, scrolling sideways when it's full, ending in an outlined **+** tile.
 - Modulation drawn as cyan cables from each LFO or envelope to a plug beside every knob it moves.
-- Controls that belong together sit in one titled frame: INPUT, MODULATION, RANDOM, MORPH, OUTPUT.
+- Controls that belong together sit on one named shelf: MODULATION, RANDOM, MORPH, OUTPUT (INPUT, in the head, is a hairline frame).
 - Every block kind has one colour, used only to show what it is doing: its title marker, its jacks, its cables, its lane and its share of the wave.
 - Producer terms, mono labels, no sentences in the window. Tooltips name things.
 - Square corners everywhere, no shadows.
@@ -236,13 +234,15 @@ The window is a fixed 1280 × 800 canvas, scaled as a whole by the host window w
 |---|---|---|
 | Head | 56 | Wordmark, catalogue number, back / forward / favourite / sounds / reset, the INPUT frame at the right |
 | Wave strip | 100 | What comes out, a lane per block, a tick per new sound |
-| Rack | 36 + 248, then a 6px scrollbar | The cable band over the block panes |
-| MODULATION | 136 | Source tiles at the left, the picked source's settings at the right |
-| Cable tray | 20 | Modulation lanes running under the strip to the left margin |
-| RANDOM · MORPH · OUTPUT | 114 | Three frames, edge to edge, 8px apart |
+| MODULATION | 120 | A shelf: source tiles at the left, the picked source's settings at the right, the outlets on its bottom edge |
+| Rack | 56 + 248 | The cable duct over the block panes; under it, in the 34px of air before the next shelf, the chain map |
+| RANDOM · MORPH · OUTPUT | 106, then 8 of air over the deck | One shelf in three parts, 8px apart; each knob, button and segment centred on it |
 | Deck | 64 | Rec, clock, take wave, play, drag, folder |
 
-Frames are drawn like blocks: the ground, a hairline round it, and a raised 24px title bar with the name in mono, with no colour marker (block colours are for blocks). INPUT, in the 56px head, has no room for a bar, so its name is set into its top rule. Bands are 8px apart. RANDOM and OUTPUT are as wide as their controls; MORPH takes the rest, with its Time knob at its right end.
+The rack sits between two **shelves**: MODULATION above it and RANDOM, MORPH and OUTPUT below. A shelf is raised, with no box: its name is set upright in mono at its left, reading up like the obi's, in a 28px column, and the edge that faces the rack is a strong line. MODULATION's bottom edge is also the duct's top wall. INPUT, in the 56px head, stays a hairline frame with its name set into its top rule. RANDOM and OUTPUT are as wide as their controls; MORPH takes the rest, with its Time knob at its right end. The settings page uses shelves too, with their names across the top.
+
+### Chain map
+When the chain is wider than the rack there is no scrollbar: under the rack, a 4px strip shows the whole chain as a segment per block in its colour, with a 1.5px bone bracket round the part in view. Drag the bracket, or click a block's segment to bring it into view. The mouse wheel over the rack scrolls it too.
 
 ### Block grid
 - A block's **cells** are its knobs plus one cell for its switch stack, if it has switches.
@@ -266,7 +266,7 @@ Flat. There are no shadows. Depth comes from three tones (sunk, ground, raised),
 
 ## Shapes
 
-Square corners on everything: panes, buttons, segments, menus, the wave, jacks, plugs. Icons are drawn as geometry in one weight (lines about a tenth of their size), never glyphs. Cables are straight runs with square corners, never curves, except the audio branches that arc over the band.
+Square corners on everything: panes, buttons, segments, menus, the wave, jacks, plugs. Icons are drawn as geometry in one weight (lines about a tenth of their size), never glyphs. Cables are straight runs, never curves, and every cable cuts its corners at 45 degrees (4px each way, less where a leg is short); a branch leaves its run at 45 degrees too.
 
 ## Components
 
@@ -280,13 +280,18 @@ A run of outlined cells for one choice out of a few (Live/Sample, the five morph
 A knob with its name below, which turns into the value while it is touched. A moving knob shows the span it covers as an arc and a red tick where it is now. Double-click returns it to its starting value. Right-click for its sources and **New LFO** / **New envelope**.
 
 ### Block Pane (signature)
-A title bar (24px, raised) with the block colour's square marker, the name and **×**; click to switch the block on or off, drag to move it. Then the knob grid, the switch stack in the cell after the knobs, and a 24px foot with the dice and the lock at the left (Random's), and duplicate, reset and **–** (fold) at the right (the block's), 2px apart so five fit a one-column block. Switched off, everything but the title drops to 45%. Folded, it is a 28px strip: the open-out arrows at the foot, the marker and the name reading downwards; the strip is still the handle to drag it.
+A title bar (24px, raised) with the block colour's square marker, the name and **×**; click to switch the block on or off, drag to move it. Then the knob grid (each knob 2px below the top of its cell, leaving a channel for the cables that turn in), the switch stack in the cell after the knobs, and a 24px raised foot, like the title bar, with the dice and the lock at the left (Random's), and duplicate, reset and **–** (fold) at the right (the block's), 2px apart so five fit a one-column block. Switched off, everything but the title drops to 45%. Folded, it is a 28px strip: the open-out arrows at the foot, the marker and the name reading downwards; the strip is still the handle to drag it.
+
+### Obi and the Roll
+Under the mouse, the obi shows no box: the chevrons at its foot crawl, and PRESS R sits on an ink tag in red. Held down, the obi turns ink with red letters. A roll (a click or R) plays for 650ms while the controls keep working: RANDOM spins like a slot reel and its letters land one by one from R to M, each settling with a small bounce; the catalogue number's digits roll like an odometer and land left to right; a red playhead sweeps the wave strip; and the cables draw themselves in from their outlets and jacks, the plugs fading in last. Another roll restarts it.
 
 ### Cable Band
-A 36px strip over the rack. Modulation lanes run along its top 18px, audio branches below them. The rack starts with an **IN** node (the dry input) and ends with **OUT** (the mix). Every block has an **IN** jack on its left and an **OUT** jack on its right, level with its title bar, outlined in its colour. The plain chain is a short hairline in the strong line colour from each OUT to the next IN. A block patched from elsewhere gets a cable arcing over the band in the colour of the sound it carries (bone for the dry input); outputs nothing else takes run on to OUT. Switch and Mix have a second jack, **IN 2**, on their top edge, dry by default; Feedback has **RTN**, drawn dashed. Drag OUT to IN to patch; pull a cable's IN end off to unplug; double-click a cable, or select it and press Delete, to remove it. While dragging, valid jacks and the line turn cyan.
+A 56px duct over the rack, in three floors: modulation tracks along the top 20px, sound tracks in the next 16px, and a 12px row along the bottom, over the jacks, that nothing runs along. The rack starts with an **IN** node (the dry input) and ends with **OUT** (the mix), each labelled underneath. Every block has one **IN** jack on its left and an **OUT** jack on its right, level with its title bar, outlined in its colour. The plain chain is a short line in the strong line colour from each OUT to the next IN. Every other cable goes up from its jack into a sound track of its own, along, and down onto the IN it feeds, in the colour of the sound it carries (bone for the dry input); outputs nothing else takes run on to OUT. Each cable keeps one track for its whole run, shared only with cables from the same jack or whose runs don't overlap, short runs nesting under long ones. All of a block's inputs land on its one IN jack, side by side and never crossing: a Switch or Mix block's second sound (dry by default), and a Feedback block's return, drawn dashed. Where a cable's way down passes another jack's run, the way down breaks. A cable to a block scrolled out of view ends at the rack's edge in an arrowhead.
+
+Drag from a jack to a jack to patch. While a cable is in the hand, every jack it could go to gets a dashed cyan outline, solid under the mouse, and over one the cable is drawn where it would run, with the rest dimmed. What it becomes depends on where it comes from: on a Switch or Mix block, a cable from an earlier block is its second sound; on a Feedback block, one from a later block or OUT is its return; anywhere else it is the input. Right-click an IN for a menu of all its inputs. Pull a cable's IN end off to unplug; double-click a cable, or select it and press Delete, to remove it. Hovering a jack lights every cable into or out of it and dims the rest.
 
 ### Modulation Cables and Plugs
-Each LFO and envelope has its own lane. Its cyan cable leaves the bottom of its tile, runs left along the **cable tray** under the MODULATION strip, climbs the left margin, runs right along the top of the cable band above the audio cables, comes down in the gap left of each block it moves, turns in above the knob's row and drops into a 7px square **plug** beside the knob. Lanes nest at every corner so none cross; where a lane passes under an audio cable or another lane, it breaks. No cable crosses a knob, a label or a title. Drag a plug up or down for depth (Shift for fine), double-click it to remove. Hovering a tile brightens its cables and dims the rest. An envelope that follows a block gets a cable in that block's colour running the same way back, from the block's OUT jack to an IN socket under the envelope's tile.
+Each LFO and envelope has a cyan **outlet**, an 8px jack on MODULATION's bottom edge under its tile, with a dot while it has cables. Its cable drops from there into a track of its own along the top of the duct, runs to the gap beside each block it moves (the left gap for the left half of the knobs, the right gap for the right-hand column), comes down it, turns in along the channel above the knob's row and drops onto a **plug**: a 13 × 10 cyan tag beside the knob, on the side it came from, with the source's short name (L1 to L8 for LFOs, E for an envelope, E1, E2 when there are several). In a gap, cables turning left come first, shallow rows nearest their block, then those turning right, deep rows furthest from theirs, so no turn-in crosses another cable's way down. The tracks are put in the order that gives the fewest crossings. Where a way down passes another cable's run, it breaks. No cable crosses a knob, a label or a title. Drag a plug up or down for depth (Shift for fine), double-click it to remove. Drag an outlet, or a tile's grip, onto a knob: every knob that would take it gets a dashed cyan ring, solid under the mouse, and over one the cable is drawn where it would run. Hovering a tile, an outlet or a plug lights that source's cable and dims the rest. An envelope has an **IN** socket beside its outlet; when it follows a block, a cable in that block's colour runs from the block's OUT jack up to it. Drag the IN onto any OUT, the dry input, or a block itself, and the cable is drawn there before you let go; click it for a menu, double-click it to follow the input again.
 
 ### Mover Chip
 Only under knobs no cable reaches: Mix, Transients, Morph Time, and the settings of an LFO or envelope. A drawn **+** when nothing moves it, otherwise the source's name over a thin bar for how far. Click for a menu of sources; drag up or down for depth.
@@ -298,7 +303,7 @@ An outlined 64px column at the end of the rack: a **+** with "ADD" below it. The
 Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock, duplicate and **×**. Duplicate adds a copy of the settings last and shows it.
 
 ### Settings Page
-The gear (28px, in the head after reset) opens a page over everything between the head and the deck, drawn as one frame titled SETTINGS with **×** in its bar; Esc closes it too, and the cables are hidden while it's open. Inside, frames as everywhere else: RANDOM (ranges as "− 2 + TO − 5 +", Movement as a segment, Morph and Morph time as switches, Defaults), TAKES (the path in Archivo, Change, Open) and BLOCKS RANDOM CAN USE (a 7 × 3 grid in Add-menu order; each kind's colour square is filled while Random may use it, hollow and faint while not). Changes save at once; there is no OK.
+The gear (28px, in the head after reset) opens a page over everything between the head and the deck, and stays lit while it's open; click it again or press Esc to close it. There is no title bar and no **×**. The cables are hidden while it's open. The page is two shelves, 8px apart and 8px in from the head and the deck, raised with a strong top line like the main page's, but with the name across the top in mono, the way a block's title reads, not upright: RANDOM (ranges as "− 2 + TO − 5 +", Movement as a segment, Morph, Morph time and Cables as switches, Defaults at the right, and CAN USE, a 7 × 3 grid of block kinds in Add-menu order, each kind's colour square filled while Random may use it, hollow and faint while not), then TAKES (the path in Archivo, Change and Open at the right). Cables, on by default, lets Random wire the chain: branches, Feedback returns, a Switch or Mix block's second sound, and what each envelope follows (only a block before every block it moves, so nothing feeds back). Off, Random builds a plain chain and leaves envelopes' cables alone. Changes save at once; there is no OK.
 
 ### Menus
 Raised ground, a strong hairline frame, Archivo 15pt items, the highlighted item inverted. Every menu opens with a mono section header naming what it holds.
@@ -309,10 +314,10 @@ Raised ground, a strong hairline frame, Archivo 15pt items, the highlighted item
 - **Do** use the term a producer already knows: Gain, Resonator, Euclid, Transients, Threshold, Dry/Wet.
 - **Do** keep tooltips to a name or a short phrase: "Randomise this block", "Lock from Random", "Output level".
 - **Do** let a toggle's tooltip say what a click will do now ("Lock Cuts from Random", "Unlock Cuts").
-- **Do** put controls that work together in one titled frame, and nothing else in it.
+- **Do** put controls that work together on one named shelf, and nothing else on it.
 - **Do** size a block by the grid rule; a block with two knobs is one column.
 - **Do** call them **blocks** everywhere the user can see, and **LFOs** and **envelopes** for what moves them.
-- **Do** keep the chevron crawl the only decorative motion; everything else changes at once.
+- **Do** keep motion to two things: the chevrons crawl while the obi or the chevrons are under the mouse, and a roll animates. Everything else changes at once.
 
 ### Don't:
 - **Don't** write a sentence in the window. No help text, no empty-state instructions.

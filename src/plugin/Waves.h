@@ -15,12 +15,14 @@ class SourceStrip : public juce::Component,
 public:
     explicit SourceStrip (Processor&);
     void setDropping (bool);
+    void setSweep (float); // a red playhead across it, 0 to 1, after a roll; negative for none
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
 private:
     Processor& processor;
     bool dropping = false;
+    float sweep = -1.0f;
 };
 
 // The recorded take. Click to play from there, drag to select a piece, scroll to zoom,

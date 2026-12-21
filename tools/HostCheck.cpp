@@ -309,7 +309,10 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
     auto onlyThree = diced.source (0) != rolledSources.source (0) && diced.source (1) == rolledSources.source (1) && sameShape (diced, rolledSources);
     for (int i = 0; i < diced.count; ++i)
         onlyThree = onlyThree && sameModule (diced.module (i), rolledSources.module (i));
-    check (rolledSources.source (1) == sourcesBefore.source (1) && onlyThree,
+    auto lockedBefore = sourcesBefore.source (1); // its cable goes if the block it followed did
+    if (blockOf (lockedBefore.envelope.input) >= rolledSources.count)
+        lockedBefore.envelope.input = dryInput;
+    check (rolledSources.source (1) == lockedBefore && onlyThree,
            "a locked LFO survives Random, and an LFO's dice change only that LFO");
     processor.setSourceLocked (1, false);
     processor.setRollSettings ({});
@@ -896,6 +899,46 @@ int main (int argc, char* argv[])
         processor.recall (patched);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-cables.png"));
+
+        // Many cables at once: five sources on ten knobs, two branches, an envelope following
+        // a block and a block running past the edge. Then the same a third of the way into
+        // a roll, with the cables drawing themselves in.
+        auto busy = withSources();
+        busy.count = 0;
+        for (const auto type : { Block::Spectral, Block::Cuts, Block::Databend, Block::Delay, Block::Switch, Block::Grains })
+            busy.module (busy.count++) = Module (type);
+        busy.module (2).folded = true;
+        busy.module (3).input = dryInput;
+        busy.module (4).input = fromBlock (2);
+        busy.module (4).second = fromBlock (3);
+        busy.sources[4].envelope.input = fromBlock (1);
+        const auto move = [&busy] (int slot, int nth, int source, float amount)
+        {
+            const auto knob = (size_t) (infoOf (busy.module (slot).type).firstKnob + nth);
+            busy.module (slot).mover[knob] = moverOf (source);
+            busy.module (slot).amount[knob] = amount;
+        };
+        move (0, 0, 0, 0.5f);
+        move (0, 2, 2, 0.4f);
+        move (1, 1, 1, 0.6f);
+        move (1, 4, 2, 0.3f);
+        move (2, 0, 3, 0.5f);
+        move (3, 0, 0, 0.4f);
+        move (3, 5, 1, 0.5f);
+        move (3, 7, 4, 0.7f);
+        move (4, 1, 2, 0.5f);
+        move (5, 0, 0, 0.5f);
+        processor.recall (busy);
+        render (processor, dry, {}, false);
+        screenshot (*editor, output.getChildFile ("ui-busy.png"));
+        {
+            auto& panel = dynamic_cast<Editor&> (*editor).panel;
+            check (panel.trackClashes() == 0, "no two sound cables share a track where their runs overlap");
+            check (panel.turnInCrossings() == 0, "no modulation cable turns in across another's way down");
+        }
+        dynamic_cast<Editor&> (*editor).panel.showRollAt (230.0);
+        screenshot (*editor, output.getChildFile ("ui-roll.png"));
+        dynamic_cast<Editor&> (*editor).panel.showRollAt (1.0e9);
         auto rest = withSources();
         rest.count = 0;
         for (const auto type : { Block::Sieve, Block::Dive, Block::Split, Block::Rewind, Block::Spiral, Block::Boost, Block::Ott })

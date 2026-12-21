@@ -28,28 +28,46 @@ int movementIndex (float movement)
     return best;
 }
 
+// Two shelves: RANDOM (how it builds, and the blocks it can use), then TAKES, 8px apart
+// and 8px in from the head and the deck. Raised, a strong line along the top, and the
+// name across the top in mono, the way a block's title reads.
+constexpr int nameHeight = 24;
+constexpr int shelfGap = 8, kindRows = 3, kindsAcross = 7;
+constexpr int randomRows = 4 + kindRows;
+
 struct Areas
 {
-    juce::Rectangle<int> random, takes, kinds;
+    juce::Rectangle<int> random, takes;
 };
 
 Areas areasOf (juce::Rectangle<int> page)
 {
-    auto inner = page.withTrimmedTop (frameBarHeight).reduced (pad);
-    auto top = inner.removeFromTop (frameBarHeight + 8 + 4 * rowHeight + 8);
-    inner.removeFromTop (pad);
+    auto inner = page.reduced (0, shelfGap);
     Areas a;
-    a.random = top.removeFromLeft (560);
-    top.removeFromLeft (pad);
-    a.takes = top;
-    a.kinds = inner.removeFromTop (frameBarHeight + 8 + 3 * (buttonHeight + 8) + 4);
+    a.random = inner.removeFromTop (nameHeight + pad + randomRows * rowHeight);
+    inner.removeFromTop (shelfGap);
+    a.takes = inner.removeFromTop (nameHeight + pad + rowHeight);
     return a;
 }
 
-juce::Rectangle<int> body (juce::Rectangle<int> frame)
+// Under the shelf's name, in from its edges.
+juce::Rectangle<int> body (juce::Rectangle<int> shelf)
 {
-    return frame.withTrimmedTop (frameBarHeight + 8).reduced (pad, 0);
+    return shelf.withTrimmedTop (nameHeight).withTrimmedBottom (pad).reduced (pad + 4, 0);
 }
+
+void drawShelf (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& name)
+{
+    g.setColour (p.raised);
+    g.fillRect (r);
+    g.setColour (p.lineStrong);
+    g.fillRect (r.removeFromTop (1));
+    g.setColour (p.text);
+    g.setFont (labelFont());
+    g.drawText (name, r.withHeight (nameHeight).reduced (pad + 4, 0), juce::Justification::centredLeft, false);
+}
+
+constexpr int labelColumn = labelWidth + 40;
 } // namespace
 
 //==============================================================================
@@ -154,25 +172,27 @@ void SettingsPage::KindToggle::paintButton (juce::Graphics& g, bool over, bool)
 
 SettingsPage::SettingsPage (Processor& p)
     : processor (p),
-      close (Icon::Cross, "Close (Esc)"),
       blocks (1, maxModules, "Blocks"),
       modulators (0, maxSources, "LFOs and envelopes"),
       movement ({ "Less", "Normal", "More" }, "Movement"),
       pickMorph ("Morph", "Random picks the morph"),
       pickTime ("Morph time", "Random picks the morph time"),
+      pickCables ("Cables", "Random wires cables: branches, returns, second inputs and what envelopes follow"),
       defaults ("Defaults", "Put Random back as it came"),
       changeFolder ("Change", "Choose a folder for takes"),
       openFolder ("Open", "Open in Explorer")
 {
     setWantsKeyboardFocus (true);
-    close.onClick = [this] { if (onClose) onClose(); };
-    addAndMakeVisible (close);
 
     blocks.setTooltip ("How many blocks Random builds");
     modulators.setTooltip ("How many LFOs and envelopes Random brings");
     movement.setTooltip ("How many knobs Random moves");
     blocks.onChange = modulators.onChange = [this] { save(); };
-    movement.onPick = [this] (int) { save(); };
+    movement.onPick = [this] (int picked)
+    {
+        movement.setSelected (picked); // Segments leaves the choosing to its owner
+        save();
+    };
     for (auto* c : std::initializer_list<juce::Component*> { &blocks, &modulators, &movement })
         addAndMakeVisible (c);
 
@@ -186,6 +206,11 @@ SettingsPage::SettingsPage (Processor& p)
         pickTime.setToggleState (! pickTime.getToggleState(), juce::dontSendNotification);
         processor.library.setRollsMorphTime (pickTime.getToggleState());
     };
+    pickCables.onClick = [this]
+    {
+        pickCables.setToggleState (! pickCables.getToggleState(), juce::dontSendNotification);
+        save();
+    };
     defaults.onClick = [this]
     {
         processor.setRollSettings ({});
@@ -193,7 +218,7 @@ SettingsPage::SettingsPage (Processor& p)
         processor.library.setRollsMorphTime (false);
         show();
     };
-    for (auto* b : { &pickMorph, &pickTime, &defaults })
+    for (auto* b : { &pickMorph, &pickTime, &pickCables, &defaults })
         addAndMakeVisible (b);
 
     for (const auto type : kindOrder)
@@ -238,6 +263,7 @@ void SettingsPage::show()
     movement.setSelected (movementIndex (s.movement));
     pickMorph.setToggleState (processor.library.rollsMorph(), juce::dontSendNotification);
     pickTime.setToggleState (processor.library.rollsMorphTime(), juce::dontSendNotification);
+    pickCables.setToggleState (s.cables, juce::dontSendNotification);
     for (auto& k : kinds)
         k->setToggleState (s.allowed[(size_t) k->type], juce::dontSendNotification);
     refreshTakes();
@@ -256,6 +282,7 @@ void SettingsPage::save()
     s.movement = movements[(size_t) juce::jlimit (0, (int) movements.size() - 1, movement.getSelected())];
     for (const auto& k : kinds)
         s.allowed[(size_t) k->type] = k->getToggleState();
+    s.cables = pickCables.getToggleState();
     processor.setRollSettings (s);
 }
 
@@ -279,33 +306,30 @@ bool SettingsPage::keyPressed (const juce::KeyPress& key)
 void SettingsPage::paint (juce::Graphics& g)
 {
     const auto& p = paletteOf (*this);
-    drawFrame (g, p, getLocalBounds(), "SETTINGS");
+    g.fillAll (p.ground); // over the page under it
     const auto a = areasOf (getLocalBounds());
-    drawFrame (g, p, a.random, "RANDOM");
-    drawFrame (g, p, a.takes, "TAKES");
-    drawFrame (g, p, a.kinds, "BLOCKS RANDOM CAN USE");
+    drawShelf (g, p, a.random, "RANDOM");
+    drawShelf (g, p, a.takes, "TAKES");
 
     g.setFont (labelFont());
     g.setColour (p.dim);
     auto rows = body (a.random);
-    for (const auto* name : { "BLOCKS", "LFOS AND ENVELOPES", "MOVEMENT", "RANDOM PICKS" })
-        g.drawText (name, rows.removeFromTop (rowHeight).removeFromLeft (labelWidth + 40), juce::Justification::centredLeft, false);
+    for (const auto* name : { "BLOCKS", "LFOS AND ENVELOPES", "MOVEMENT", "RANDOM PICKS", "CAN USE" })
+        g.drawText (name, rows.removeFromTop (rowHeight).removeFromLeft (labelColumn), juce::Justification::centredLeft, false);
 
     auto takes = body (a.takes);
-    g.drawText ("SAVED IN", takes.removeFromTop (rowHeight), juce::Justification::centredLeft, false);
+    g.drawText ("SAVED IN", takes.removeFromLeft (labelColumn), juce::Justification::centredLeft, false);
+    takes.removeFromRight (2 * 100 + 8 + 16); // Change and Open
     g.setColour (p.text);
     g.setFont (font (Face::Text, 15.0f));
-    g.drawFittedText (takesPath, takes.removeFromTop (rowHeight), juce::Justification::centredLeft, 1, 0.8f);
+    g.drawFittedText (takesPath, takes, juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void SettingsPage::resized()
 {
-    auto bar = getLocalBounds().removeFromTop (frameBarHeight - 1);
-    close.setBounds (bar.removeFromRight (frameBarHeight).withSizeKeepingCentre (20, 20));
-
     const auto a = areasOf (getLocalBounds());
     auto rows = body (a.random);
-    const auto row = [&rows] { return rows.removeFromTop (rowHeight).withTrimmedLeft (labelWidth + 40).withSizeKeepingCentre (rows.getWidth() - labelWidth - 40, buttonHeight); };
+    const auto row = [&rows] { return rows.removeFromTop (rowHeight).withTrimmedLeft (labelColumn).withSizeKeepingCentre (rows.getWidth() - labelColumn, buttonHeight); };
     blocks.setBounds (row().withWidth (200));
     modulators.setBounds (row().withWidth (200));
     movement.setBounds (row().withWidth (300));
@@ -314,22 +338,23 @@ void SettingsPage::resized()
     pickMorph.setBounds (picks.removeFromLeft (120));
     picks.removeFromLeft (8);
     pickTime.setBounds (picks.removeFromLeft (120));
+    picks.removeFromLeft (8);
+    pickCables.setBounds (picks.removeFromLeft (120));
 
-    auto takes = body (a.takes);
-    takes.removeFromTop (2 * rowHeight);
-    auto buttons = takes.removeFromTop (buttonHeight);
-    changeFolder.setBounds (buttons.removeFromLeft (100));
-    buttons.removeFromLeft (8);
-    openFolder.setBounds (buttons.removeFromLeft (100));
-
-    auto grid = body (a.kinds);
-    constexpr int across = 7;
-    const auto cell = (grid.getWidth() - (across - 1) * 8) / across;
+    // The kinds, a 7 × 3 grid in the rows under CAN USE.
+    const auto grid = rows.withTrimmedLeft (labelColumn);
+    // Spread to the shelf's right edge exactly, so the last column lines up with Defaults.
+    const auto edge = [&grid] (int col) { return grid.getX() + col * (grid.getWidth() + 8) / kindsAcross; };
     for (size_t i = 0; i < kinds.size(); ++i)
     {
-        const auto col = (int) i % across, line = (int) i / across;
-        kinds[i]->setBounds (grid.getX() + col * (cell + 8), grid.getY() + line * (buttonHeight + 8), cell, buttonHeight);
+        const auto col = (int) i % kindsAcross, line = (int) i / kindsAcross;
+        kinds[i]->setBounds (edge (col), grid.getY() + line * rowHeight + (rowHeight - buttonHeight) / 2, edge (col + 1) - 8 - edge (col), buttonHeight);
     }
+
+    auto buttons = body (a.takes).withSizeKeepingCentre (body (a.takes).getWidth(), buttonHeight);
+    openFolder.setBounds (buttons.removeFromRight (100));
+    buttons.removeFromRight (8);
+    changeFolder.setBounds (buttons.removeFromRight (100));
 }
 
 } // namespace toil

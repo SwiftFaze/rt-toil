@@ -424,18 +424,27 @@ Patch fullRoll (int number, const Patch& base, const RollSettings& settings)
         rollModuleSettings (m, recipe, rng, patch.sourceCount, settings.movement);
     }
 
-    // Now and then a branch: a later block takes the dry sound, or an earlier block's,
-    // so two paths play side by side. Feedback sometimes sends back a single block.
+    // With cables on, now and then a branch: a later block takes the dry sound, or an
+    // earlier block's, so two paths play side by side. Switch and Mix often take an earlier
+    // block as their second sound, and Feedback sometimes sends back a single block.
     Rng cables (hashOf ((uint64_t) number, 108, 0));
-    if (count >= 3 && cables.uniform() < 0.2f)
+    if (settings.cables)
     {
-        const auto at = cables.range (2, count - 1);
-        const auto take = cables.range (0, at - 2);
-        patch.module (at).input = cables.uniform() < 0.5f ? dryInput : fromBlock (take);
+        if (count >= 3 && cables.uniform() < 0.35f)
+        {
+            const auto at = cables.range (2, count - 1);
+            const auto take = cables.range (0, at - 2);
+            patch.module (at).input = cables.uniform() < 0.5f ? dryInput : fromBlock (take);
+        }
+        for (int i = 0; i < count; ++i)
+        {
+            const auto type = patch.module (i).type;
+            if (type == B::Feedback && cables.uniform() < 0.4f)
+                patch.module (i).from = fromBlock (cables.range (0, count - 1));
+            if ((type == B::Switch || type == B::Mix) && i >= 2 && cables.uniform() < 0.5f)
+                patch.module (i).second = fromBlock (cables.range (0, i - 2));
+        }
     }
-    for (int i = 0; i < count; ++i)
-        if (patch.module (i).type == B::Feedback && cables.uniform() < 0.3f)
-            patch.module (i).from = fromBlock (cables.range (0, count - 1));
 
     // Every slot, not just the ones in use, so a roll that brings more has their settings.
     Rng sourceRng (hashOf ((uint64_t) number, 104, 0));
@@ -624,6 +633,37 @@ Patch makeRoll (int number, const Patch& given, const Locks& locks, const RollSe
     }
 
     takeSources (patch, target, locks.source);
+    // With cables on, a new chain brings new cables for the envelopes too: about half
+    // follow a block, the rest the input. Only a block before every block the envelope
+    // moves, so nothing feeds back on itself and a bar plays the same however you got
+    // there. Kept sources keep theirs.
+    if (settings.cables && ! keepsChain)
+    {
+        // The first block each source moves, itself or through a source it moves.
+        std::array<int, maxSources> first {};
+        first.fill (patch.count);
+        for (int b = 0; b < patch.count; ++b)
+            for (const auto m : patch.module (b).mover)
+                if (m != Mover::None && sourceOf (m) < patch.sourceCount)
+                    first[(size_t) sourceOf (m)] = std::min (first[(size_t) sourceOf (m)], b);
+        for (int pass = 0; pass < maxSources; ++pass)
+            for (int j = 0; j < patch.sourceCount; ++j)
+                for (const auto m : patch.sources[(size_t) j].mover)
+                    if (m != Mover::None && sourceOf (m) < patch.sourceCount)
+                        first[(size_t) sourceOf (m)] = std::min (first[(size_t) sourceOf (m)], first[(size_t) j]);
+
+        Rng wires (hashOf ((uint64_t) number, 110, 0));
+        for (int i = 0; i < patch.sourceCount; ++i)
+        {
+            const auto follows = wires.uniform() < 0.5f;
+            const auto pick = wires.uniform();
+            auto& s = patch.sources[(size_t) i];
+            if (kept[(size_t) i] || s.kind != SourceKind::Envelope)
+                continue;
+            const auto before = first[(size_t) i]; // blocks it may follow: 0 to before - 1
+            s.envelope.input = follows && before > 0 ? fromBlock (std::min (before - 1, (int) (pick * (float) before))) : dryInput;
+        }
+    }
     fixEnvelopeInputs (patch);
     dropMissingMovers (patch);
     return patch;

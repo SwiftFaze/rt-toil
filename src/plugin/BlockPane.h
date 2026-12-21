@@ -50,9 +50,11 @@ public:
         float amount;
         juce::Point<int> centre;
         int radius, column;
-        int rowTop; // the top of its row: the space between knob rows, where its cable runs in
+        int rowTop; // the top of its row: the channel above its knobs, where its cable runs in
     };
     std::vector<Socket> sockets (const Patch&) const;
+    // The knob an LFO or envelope in the hand is over, if any.
+    std::optional<Knob> dropTarget() const;
     int slot() const { return index; }
     Block type() const { return kind; }
 
@@ -111,18 +113,31 @@ private:
     IconButton dice, lock, reset, fold, duplicate;
 };
 
-// The patch cables, drawn over the rack. Every block has an IN jack in the gap to its left
-// and an OUT jack in the gap to its right, level with its title; a Feedback block also has
-// a return jack (RTN) above it, and Switch and Mix a second input (IN 2). The rack starts at the dry input and ends at OUT, where
-// every block whose sound nothing else takes is mixed. Drag from a jack to a jack to patch.
-// Pull a cable off its IN or RTN end to unplug it, or click it and press Delete.
-// Only jacks and cables take the mouse; everything else goes to the blocks underneath.
+// The patch cables, drawn over the rack, in the duct above the blocks. The duct has three
+// floors: the modulation tracks along the top (the Duct draws those), the sound tracks under
+// them, and a row for the jacks' labels that nothing crosses. Every block has one IN jack in
+// the gap to its left and an OUT jack in the gap to its right, level with its title. All of
+// a block's inputs land on its IN jack: a Switch or Mix block's second sound and a Feedback
+// block's return too, side by side. The rack starts at the dry input and ends at OUT, where
+// every block whose sound nothing else takes is mixed.
+//
+// Each cable keeps one track for its whole run, shared only with cables from the same jack
+// or whose runs don't overlap; short runs nest under long ones. Every corner is cut at 45
+// degrees, and where one cable's way down passes another's run, the way down breaks.
+//
+// Drag from a jack to a jack to patch: every jack the cable could go to is outlined, and
+// over one the cable is drawn where it would run. What a cable becomes is decided by where
+// it comes from: on a Switch or Mix block, a cable from an earlier block is its second
+// sound; on a Feedback block, one from a later block (or OUT) is its return; anywhere else
+// it is the input. Pull a cable off its IN end to unplug it, or click it and press Delete.
+// Hovering a jack lights every cable into or out of it. Only jacks and cables take the
+// mouse; everything else goes to the blocks underneath.
 class CableBand : public juce::Component,
                   public juce::TooltipClient
 {
 public:
-    // The band above the blocks: modulation lanes along the top, then the audio branches.
-    static constexpr int height = 36, modLanes = 18;
+    static constexpr int modFloor = 20, soundFloor = 16, labelRow = 12;
+    static constexpr int height = modFloor + soundFloor + 8 + labelRow; // 56
     static constexpr int lead = 28;     // the dry input's place before the first block
     static constexpr int gap = 32;      // between blocks: an OUT jack, a link, an IN jack
     static constexpr int jackSize = 10;
@@ -133,9 +148,22 @@ public:
     // is its slot and liftedTo where it would land: the cables show the patch as dropping
     // it there would leave it.
     void setLayout (std::vector<juce::Range<int>> panes, int liftedFrom = -1, int liftedTo = -1);
-    // Where the audio cables cross a vertical line at x, so a modulation cable can break there.
+    // The part of the band in view, so a cable running out of it ends in an arrowhead.
+    void setView (juce::Range<int>);
+    // Where the sound cables run across a vertical line at x, so a modulation cable can
+    // break there.
     std::vector<float> crossings (float x) const;
     void refresh (const Patch&);
+    // Something outside the band is lit: every cable here fades.
+    void setDimmed (bool);
+    void setGrow (float); // after a roll, the cables draw themselves in, 0 to 1
+    bool anyLit() const;
+    // For the host check: how many pairs of cables from different jacks share a track where
+    // their runs overlap. Always 0.
+    int trackClashes() const;
+    // The OUT jack under the mouse: its slot, -2 for the dry input, or -1. An envelope's
+    // cable from there lights with it.
+    int hoveredOut() const;
 
     void paint (juce::Graphics&) override;
     bool hitTest (int x, int y) override;
@@ -150,7 +178,8 @@ public:
     juce::String getTooltip() override;
 
 private:
-    enum class Kind { Dry, In, In2, Out, Rtn, Mix }; // In2: a Switch or Mix block's second sound
+    // In2 and Rtn are where a cable plugs in, not jacks of their own: both land on the IN jack.
+    enum class Kind { Dry, In, In2, Out, Rtn, Mix };
     struct Jack
     {
         Kind kind = Kind::Dry;
@@ -158,6 +187,7 @@ private:
         bool operator== (const Jack& o) const { return kind == o.kind && slot == o.slot; }
         bool operator!= (const Jack& o) const { return ! (*this == o); }
         bool isSource() const { return kind == Kind::Dry || kind == Kind::Out || kind == Kind::Mix; }
+        bool isInput() const { return kind == Kind::In || kind == Kind::In2 || kind == Kind::Rtn; }
     };
     struct Cable
     {
@@ -165,29 +195,43 @@ private:
         Jack from, to;
         int tone = plain; // the slot of the block whose sound it carries, or one of the above
         bool dashed = false, removable = false;
+        int track = -1;   // -1: a straight link between neighbours
+        float landX = 0.0f;
+        std::vector<juce::Point<float>> points;
         juce::Path path;
+        std::vector<juce::Point<float>> gaps; // where another cable's run passes its way down
     };
 
-    juce::Point<float> centre (Jack) const;
+    juce::Point<float> centre (Jack) const; // In2 and Rtn: the IN jack
     std::vector<Jack> jacks() const;
     std::optional<Jack> jackAt (juce::Point<int>) const;
-    int cableAt (juce::Point<int>) const; // a cable that can be taken out, or -1
-    int cableInto (Jack) const;           // the removable cable plugged into an IN or RTN, or -1
+    int cableAt (juce::Point<int>) const;               // a cable that can be taken out, or -1
+    int cableInto (int slot, float nearX) const;        // the removable cable into a block nearest x, or -1
+    // What a cable from source into that block would be, in that patch: its input, second
+    // sound or return, or nothing when it can't go there.
+    static std::optional<Jack> inputFor (const Patch&, Jack source, int slot);
+    Patch base() const; // the patch as drawn under the cable in the hand
     void rebuild();
     bool accepts (Jack a, Jack b) const;
     void plug (Jack a, Jack b);
     void unplug (const Cable&);
+    static void plugInto (Patch&, Jack source, Jack input);
+    static void unplugFrom (Patch&, Jack input);
+    bool lights (const Cable&) const;
     void showMenu (int slot);
     juce::String nameOf (Jack) const;
 
     Processor& processor;
     Patch patch, drawn; // drawn is the patch as shown, with a lifted block where it would land
     std::vector<juce::Range<int>> spans;
+    juce::Range<int> view;
     std::vector<Cable> cables;
     std::optional<Jack> hover, dragSource, pickedUp;
+    std::optional<Jack> preview, previewFrom; // over a jack that takes it: where the cable in the hand would plug in, and from what
     int hoverCable = -1, selected = -1, liftFrom = -1, liftTo = -1;
     juce::Point<int> dragAt;
-    bool dragging = false;
+    bool dragging = false, dimmed = false;
+    float grow = 1.0f;
 };
 
 // The end of the chain: adds a block, and locks the chain so Random keeps its blocks.

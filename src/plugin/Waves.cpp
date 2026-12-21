@@ -3,6 +3,14 @@
 namespace toil
 {
 
+void SourceStrip::setSweep (float at)
+{
+    if (at == sweep)
+        return;
+    sweep = at;
+    repaint();
+}
+
 void SourceStrip::setDropping (bool isDropping)
 {
     dropping = isDropping;
@@ -108,6 +116,11 @@ void SourceStrip::paint (juce::Graphics& g)
         g.setFont (labelFont());
         g.drawText (text, area, juce::Justification::centred);
     };
+    if (sweep >= 0.0f && sweep <= 1.0f)
+    {
+        g.setColour (p.red);
+        g.fillRect (juce::Rectangle<float> (width * sweep - 1.0f, 0.0f, 2.0f, (float) area.getHeight()));
+    }
     g.setColour (dropping ? p.cyan : p.line);
     g.drawRect (area, dropping ? 2 : 1);
     if (dropping)
