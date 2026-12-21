@@ -1116,7 +1116,11 @@ TEST (lfoLocks, "Random leaves locked sources alone, and a source's dice change 
         for (const auto i : { 1, 4 })
             if (i < base.sourceCount)
             {
-                CHECK (next.source (i) == base.source (i));
+                // Unless it followed a block the new chain no longer has.
+                auto expected = base.source (i);
+                if (blockOf (expected.envelope.input) >= next.count)
+                    expected.envelope.input = dryInput;
+                CHECK (next.source (i) == expected);
                 CHECK (next.sourceCount > i); // a locked source is never rolled away
             }
 
@@ -1197,8 +1201,10 @@ TEST (envelopeInput, "an envelope follows the block it is patched to, and stays 
     removeModule (shorter, 0);
     CHECK (shorter.source (1).envelope.input == fromBlock (1));
 
-    // Random keeps the cable, unless the new chain is too short for it.
-    const auto rolled = makeRoll (7, patch, {});
+    // With cables off, Random keeps the cable, unless the new chain is too short for it.
+    RollSettings keep;
+    keep.cables = false;
+    const auto rolled = makeRoll (7, patch, {}, keep);
     CHECK (rolled.source (1).envelope.input == (rolled.count > 1 ? fromBlock (1) : dryInput));
 }
 
@@ -1975,4 +1981,45 @@ int main (int argc, char* argv[])
     if (argc > 1 && std::strcmp (argv[1], "stats") == 0)
         printStats();
     return failedTests;
+}
+
+TEST (rollCables, "with cables on Random wires branches, returns, second inputs and envelopes; off, only the plain chain")
+{
+    RollSettings on, off;
+    off.cables = false;
+    int branches = 0, seconds = 0, follows = 0;
+    for (int n = 0; n < 400; ++n)
+    {
+        const auto wired = makeRoll (n, withSources(), {}, on);
+        const auto plain = makeRoll (n, withSources(), {}, off);
+        for (int i = 0; i < wired.count; ++i)
+        {
+            const auto& m = wired.module (i);
+            branches += m.input != previousBlock ? 1 : 0;
+            seconds += hasSecondInput (m.type) && m.second != dryInput ? 1 : 0;
+        }
+        for (int i = 0; i < wired.sourceCount; ++i)
+            follows += wired.sources[(size_t) i].envelope.input != dryInput ? 1 : 0;
+        for (int i = 0; i < plain.count; ++i)
+        {
+            const auto& m = plain.module (i);
+            CHECK (m.input == previousBlock && m.second == dryInput && m.from == chainEnd);
+        }
+    }
+    CHECK (branches > 40 && seconds > 5 && follows > 40);
+
+    // An envelope Random wires follows only blocks before every block it moves.
+    for (int n = 0; n < 400; ++n)
+    {
+        const auto wired = makeRoll (n, withSources(), {}, on);
+        for (int i = 0; i < wired.sourceCount; ++i)
+        {
+            const auto followed = blockOf (wired.sources[(size_t) i].envelope.input);
+            if (followed < 0)
+                continue;
+            for (int b = 0; b <= followed && b < wired.count; ++b)
+                for (const auto m : wired.module (b).mover)
+                    CHECK (m != moverOf (i));
+        }
+    }
 }

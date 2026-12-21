@@ -105,6 +105,7 @@ RollSettings Library::rollSettings() const
     range ("modulators", s.minModulators, s.maxModulators, 0, maxSources);
     if (file->hasAttribute ("movement"))
         s.movement = juce::jlimit (0.5f, 2.0f, (float) file->getDoubleAttribute ("movement"));
+    s.cables = file->getBoolAttribute ("cables", true);
     const auto never = juce::StringArray::fromTokens (file->getStringAttribute ("never"), " ", "");
     for (size_t t = 0; t < blockInfo.size(); ++t)
         s.allowed[t] = ! never.contains (blockInfo[t].id);
@@ -117,6 +118,7 @@ void Library::setRollSettings (const RollSettings& s)
     file->setAttribute ("blocks", juce::String (s.minBlocks) + "-" + juce::String (s.maxBlocks));
     file->setAttribute ("modulators", juce::String (s.minModulators) + "-" + juce::String (s.maxModulators));
     file->setAttribute ("movement", s.movement);
+    file->setAttribute ("cables", s.cables);
     juce::StringArray never;
     for (size_t t = 0; t < blockInfo.size(); ++t)
         if (! s.allowed[t])

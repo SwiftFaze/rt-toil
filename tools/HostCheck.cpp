@@ -309,7 +309,10 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
     auto onlyThree = diced.source (0) != rolledSources.source (0) && diced.source (1) == rolledSources.source (1) && sameShape (diced, rolledSources);
     for (int i = 0; i < diced.count; ++i)
         onlyThree = onlyThree && sameModule (diced.module (i), rolledSources.module (i));
-    check (rolledSources.source (1) == sourcesBefore.source (1) && onlyThree,
+    auto lockedBefore = sourcesBefore.source (1); // its cable goes if the block it followed did
+    if (blockOf (lockedBefore.envelope.input) >= rolledSources.count)
+        lockedBefore.envelope.input = dryInput;
+    check (rolledSources.source (1) == lockedBefore && onlyThree,
            "a locked LFO survives Random, and an LFO's dice change only that LFO");
     processor.setSourceLocked (1, false);
     processor.setRollSettings ({});

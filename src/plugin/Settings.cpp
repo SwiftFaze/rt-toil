@@ -28,8 +28,10 @@ int movementIndex (float movement)
     return best;
 }
 
-// Two shelves, like the main page's: RANDOM (how it builds, and the blocks it can use),
-// then TAKES, 8px apart and 8px in from the head and the deck.
+// Two shelves: RANDOM (how it builds, and the blocks it can use), then TAKES, 8px apart
+// and 8px in from the head and the deck. Raised, a strong line along the top, and the
+// name across the top in mono, the way a block's title reads.
+constexpr int nameHeight = 24;
 constexpr int shelfGap = 8, kindRows = 3, kindsAcross = 7;
 constexpr int randomRows = 4 + kindRows;
 
@@ -42,16 +44,27 @@ Areas areasOf (juce::Rectangle<int> page)
 {
     auto inner = page.reduced (0, shelfGap);
     Areas a;
-    a.random = inner.removeFromTop (2 * pad + randomRows * rowHeight);
+    a.random = inner.removeFromTop (nameHeight + pad + randomRows * rowHeight);
     inner.removeFromTop (shelfGap);
-    a.takes = inner.removeFromTop (2 * pad + rowHeight);
+    a.takes = inner.removeFromTop (nameHeight + pad + rowHeight);
     return a;
 }
 
-// Right of the shelf's upright name, in from its edges.
+// Under the shelf's name, in from its edges.
 juce::Rectangle<int> body (juce::Rectangle<int> shelf)
 {
-    return shelf.withTrimmedLeft (railLabelWidth).withTrimmedRight (pad).reduced (0, pad);
+    return shelf.withTrimmedTop (nameHeight).withTrimmedBottom (pad).reduced (pad + 4, 0);
+}
+
+void drawShelf (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& name)
+{
+    g.setColour (p.raised);
+    g.fillRect (r);
+    g.setColour (p.lineStrong);
+    g.fillRect (r.removeFromTop (1));
+    g.setColour (p.text);
+    g.setFont (labelFont());
+    g.drawText (name, r.withHeight (nameHeight).reduced (pad + 4, 0), juce::Justification::centredLeft, false);
 }
 
 constexpr int labelColumn = labelWidth + 40;
@@ -164,6 +177,7 @@ SettingsPage::SettingsPage (Processor& p)
       movement ({ "Less", "Normal", "More" }, "Movement"),
       pickMorph ("Morph", "Random picks the morph"),
       pickTime ("Morph time", "Random picks the morph time"),
+      pickCables ("Cables", "Random wires cables: branches, returns, second inputs and what envelopes follow"),
       defaults ("Defaults", "Put Random back as it came"),
       changeFolder ("Change", "Choose a folder for takes"),
       openFolder ("Open", "Open in Explorer")
@@ -174,7 +188,11 @@ SettingsPage::SettingsPage (Processor& p)
     modulators.setTooltip ("How many LFOs and envelopes Random brings");
     movement.setTooltip ("How many knobs Random moves");
     blocks.onChange = modulators.onChange = [this] { save(); };
-    movement.onPick = [this] (int) { save(); };
+    movement.onPick = [this] (int picked)
+    {
+        movement.setSelected (picked); // Segments leaves the choosing to its owner
+        save();
+    };
     for (auto* c : std::initializer_list<juce::Component*> { &blocks, &modulators, &movement })
         addAndMakeVisible (c);
 
@@ -188,6 +206,11 @@ SettingsPage::SettingsPage (Processor& p)
         pickTime.setToggleState (! pickTime.getToggleState(), juce::dontSendNotification);
         processor.library.setRollsMorphTime (pickTime.getToggleState());
     };
+    pickCables.onClick = [this]
+    {
+        pickCables.setToggleState (! pickCables.getToggleState(), juce::dontSendNotification);
+        save();
+    };
     defaults.onClick = [this]
     {
         processor.setRollSettings ({});
@@ -195,7 +218,7 @@ SettingsPage::SettingsPage (Processor& p)
         processor.library.setRollsMorphTime (false);
         show();
     };
-    for (auto* b : { &pickMorph, &pickTime, &defaults })
+    for (auto* b : { &pickMorph, &pickTime, &pickCables, &defaults })
         addAndMakeVisible (b);
 
     for (const auto type : kindOrder)
@@ -240,6 +263,7 @@ void SettingsPage::show()
     movement.setSelected (movementIndex (s.movement));
     pickMorph.setToggleState (processor.library.rollsMorph(), juce::dontSendNotification);
     pickTime.setToggleState (processor.library.rollsMorphTime(), juce::dontSendNotification);
+    pickCables.setToggleState (s.cables, juce::dontSendNotification);
     for (auto& k : kinds)
         k->setToggleState (s.allowed[(size_t) k->type], juce::dontSendNotification);
     refreshTakes();
@@ -258,6 +282,7 @@ void SettingsPage::save()
     s.movement = movements[(size_t) juce::jlimit (0, (int) movements.size() - 1, movement.getSelected())];
     for (const auto& k : kinds)
         s.allowed[(size_t) k->type] = k->getToggleState();
+    s.cables = pickCables.getToggleState();
     processor.setRollSettings (s);
 }
 
@@ -283,8 +308,8 @@ void SettingsPage::paint (juce::Graphics& g)
     const auto& p = paletteOf (*this);
     g.fillAll (p.ground); // over the page under it
     const auto a = areasOf (getLocalBounds());
-    drawRail (g, p, a.random, "RANDOM", RailEdge::Top);
-    drawRail (g, p, a.takes, "TAKES", RailEdge::Top);
+    drawShelf (g, p, a.random, "RANDOM");
+    drawShelf (g, p, a.takes, "TAKES");
 
     g.setFont (labelFont());
     g.setColour (p.dim);
@@ -313,6 +338,8 @@ void SettingsPage::resized()
     pickMorph.setBounds (picks.removeFromLeft (120));
     picks.removeFromLeft (8);
     pickTime.setBounds (picks.removeFromLeft (120));
+    picks.removeFromLeft (8);
+    pickCables.setBounds (picks.removeFromLeft (120));
 
     // The kinds, a 7 × 3 grid in the rows under CAN USE.
     const auto grid = rows.withTrimmedLeft (labelColumn);

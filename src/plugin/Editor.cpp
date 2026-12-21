@@ -995,7 +995,8 @@ void Panel::updateDuct (const Patch& shownPatch, int hovered, int dragged)
                     run.arrows.push_back ({ { right ? viewRight - 1.0f : viewLeft + 1.0f, y }, right });
                     continue;
                 }
-                const auto tag = sourceName (patch, i).startsWith ("LFO") ? sourceName (patch, i).fromLastOccurrenceOf (" ", false, false)
+                // L1, L2 for LFOs and E, E1, E2 for envelopes, as their tiles are named.
+                const auto tag = sourceName (patch, i).startsWith ("LFO") ? "L" + sourceName (patch, i).fromLastOccurrenceOf (" ", false, false)
                                : "E" + sourceName (patch, i).fromFirstOccurrenceOf (" ", false, false);
                 for (const auto& t : d.turns)
                 {

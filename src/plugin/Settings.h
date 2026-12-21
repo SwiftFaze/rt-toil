@@ -61,7 +61,7 @@ private:
     Processor& processor;
     Range blocks, modulators;
     Segments movement;
-    OutlineButton pickMorph, pickTime, defaults;
+    OutlineButton pickMorph, pickTime, pickCables, defaults;
     std::vector<std::unique_ptr<KindToggle>> kinds;
     OutlineButton changeFolder, openFolder;
     juce::String takesPath;
