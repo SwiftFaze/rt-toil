@@ -7,15 +7,16 @@ namespace
 {
 constexpr int obiWidth = 92, chevronHeight = 72, pad = 16, gap = 8;
 constexpr int buttonSize = 28; // every button in the head and the deck
-constexpr int headHeight = 56, stripHeight = 116;
+constexpr int headHeight = 56, stripHeight = 100;
 constexpr int blocksTop = headHeight + stripHeight + gap;
 constexpr int rackHeight = CableBand::height + BlockPane::height; // the cables run along the top
 constexpr int panesTop = blocksTop + CableBand::height;
 constexpr int scrollBar = 6;
-constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 120;
+constexpr int modTop = blocksTop + rackHeight + scrollBar + 2 + gap, modHeight = 136;
 constexpr int trayTop = modTop + modHeight; // the cable tray, under the MODULATION strip
-constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 100;
-constexpr int deckHeight = 72;
+constexpr int globalsTop = trayTop + Duct::height, globalsHeight = 114;
+constexpr int deckHeight = 64;
+constexpr int frameBar = BlockPane::barHeight; // a frame's title bar, as a block's
 constexpr int contentLeft = obiWidth + pad, contentWidth = Panel::width - contentLeft - pad;
 constexpr int rackLeft = contentLeft, rackWidth = contentWidth;
 constexpr int cellWidth = 92, cellGap = 4, dialHeight = 70, chipHeight = 16;
@@ -46,11 +47,31 @@ Frames frames()
 // Where a frame's controls go: below its title, inside its rules.
 juce::Rectangle<int> inside (juce::Rectangle<int> frame)
 {
+    return frame.withTrimmedTop (frameBar + 4).withTrimmedBottom (4).reduced (8, 0);
+}
+
+// INPUT, in the head, has no room for a title bar: its name is set into the top rule.
+juce::Rectangle<int> insideRule (juce::Rectangle<int> frame)
+{
     return frame.withTrimmedTop (8).withTrimmedBottom (4).reduced (8, 0);
 }
 
-// A hairline box with its name set into the top rule.
+// Drawn like a block: ground, a hairline round it, and a raised title bar with the name.
 void drawFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
+{
+    g.setColour (p.ground);
+    g.fillRect (r);
+    g.setColour (p.raised);
+    g.fillRect (r.getX(), r.getY(), r.getWidth(), frameBar);
+    g.setColour (p.line);
+    g.fillRect (r.getX(), r.getY() + frameBar - 1, r.getWidth(), 1);
+    g.drawRect (r);
+    g.setColour (p.text);
+    g.setFont (labelFont());
+    g.drawText (title, r.getX() + 10, r.getY(), r.getWidth() - 20, frameBar - 1, juce::Justification::centredLeft, false);
+}
+
+void drawRuleFrame (juce::Graphics& g, const Palette& p, juce::Rectangle<int> r, const juce::String& title)
 {
     const auto font = labelFont();
     const auto titleWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (font, title));
@@ -498,7 +519,7 @@ void Panel::paint (juce::Graphics& g)
     }
 
     const auto f = frames();
-    drawFrame (g, p, f.input, "INPUT");
+    drawRuleFrame (g, p, f.input, "INPUT");
     drawFrame (g, p, f.modulation, "MODULATION");
     drawFrame (g, p, f.random, "RANDOM");
     drawFrame (g, p, f.morph, "MORPH");
@@ -876,7 +897,7 @@ void Panel::resized()
         x += buttonSize + 6;
     }
 
-    auto input = inside (f.input);
+    auto input = insideRule (f.input);
     source.setBounds (input.removeFromLeft (152));
     input.removeFromLeft (6);
     playSample.setBounds (input.removeFromLeft (buttonSize));

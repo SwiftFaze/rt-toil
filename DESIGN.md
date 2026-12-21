@@ -235,14 +235,14 @@ The window is a fixed 1280 × 800 canvas, scaled as a whole by the host window w
 | Band | Height | Holds |
 |---|---|---|
 | Head | 56 | Wordmark, catalogue number, back / forward / favourite / sounds / reset, the INPUT frame at the right |
-| Wave strip | 116 | What comes out, a lane per block, a tick per new sound |
+| Wave strip | 100 | What comes out, a lane per block, a tick per new sound |
 | Rack | 36 + 248, then a 6px scrollbar | The cable band over the block panes |
-| MODULATION | 120 | Source tiles at the left, the picked source's settings at the right |
+| MODULATION | 136 | Source tiles at the left, the picked source's settings at the right |
 | Cable tray | 20 | Modulation lanes running under the strip to the left margin |
-| RANDOM · MORPH · OUTPUT | 100 | Three frames, edge to edge, 8px apart |
-| Deck | 72 | Rec, clock, take wave, play, drag, folder |
+| RANDOM · MORPH · OUTPUT | 114 | Three frames, edge to edge, 8px apart |
+| Deck | 64 | Rec, clock, take wave, play, drag, folder |
 
-Frames are hairline rectangles with their title in mono set into the top rule. Bands are 8px apart. RANDOM and OUTPUT are as wide as their controls; MORPH takes the rest, with its Time knob at its right end.
+Frames are drawn like blocks: the ground, a hairline round it, and a raised 24px title bar with the name in mono, with no colour marker (block colours are for blocks). INPUT, in the 56px head, has no room for a bar, so its name is set into its top rule. Bands are 8px apart. RANDOM and OUTPUT are as wide as their controls; MORPH takes the rest, with its Time knob at its right end.
 
 ### Block grid
 - A block's **cells** are its knobs plus one cell for its switch stack, if it has switches.
