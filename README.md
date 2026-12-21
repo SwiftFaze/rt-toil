@@ -19,8 +19,12 @@ than once now and then. **Reroll** (`E`) keeps the blocks and their order and ro
 their settings; **Reorder** (`O`) keeps the blocks and their settings and shuffles their
 order. Each block has its own dice, a reset that puts its knobs back as on a new one, a
 duplicate that puts a copy (knobs, switches and movement) straight after it, and a lock
-that keeps Random away; a locked block keeps the chain as it is. The lock in the
-RANDOM frame keeps the chain and rolls only the settings.
+that keeps Random away: a locked block stays as it is, in its place, and Random builds a
+new chain around it. A locked LFO or envelope stays in its place the same way. The lock in
+the RANDOM frame keeps the whole chain and rolls only the settings.
+
+**Bypass.** Switched off or bypassed in the host, the window says BYPASSED, and switching
+back on carries on with the same sound.
 
 **Blocks.** A new instance starts empty: no blocks and no LFOs, so the sound passes
 through untouched until you add some or press Random. When there are no LFOs yet, Random

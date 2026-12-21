@@ -701,10 +701,13 @@ void Processor::stopTake()
 
 void Processor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    // Preparing empties the engine's chains. Hosts do it again whenever the plugin is
+    // switched back on, so what was playing goes straight back in: a roll from
+    // automation too, which plays on until playback starts again as ever.
     engine.prepare (sampleRate);
+    engine.roll (overlayOn ? overlay : held, Morph::Cut, 0.0f);
     takeTransport.prepareToPlay (samplesPerBlock, sampleRate);
-    overlayOn = overlayDirty = false;
-    overlayIsShown = false;
+    released = false;
     wasPlaying = false;
     idleRolls = 0;
     randomWasDown = randomValue->load() > 0.5f;
@@ -830,8 +833,15 @@ void Processor::publishOverlay()
     overlayDirty = false;
 }
 
+void Processor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    hostBypassed = true;
+    AudioProcessor::processBlockBypassed (buffer, midi);
+}
+
 void Processor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    hostBypassed = false;
     const juce::ScopedNoDenormals noDenormals;
     if (buffer.getNumChannels() < 2)
         return;

@@ -286,7 +286,7 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
     processor.setModuleLocked (0, true);
     processor.roll();
     const auto kept = processor.shownPatch();
-    check (sameModule (kept.module (0), last.module (0)) && sameShape (kept, last), "a locked module survives Random, and so does the chain");
+    check (sameModule (kept.module (0), last.module (0)), "a locked block survives Random, in its place");
     processor.setModuleLocked (0, false);
 
     processor.setChainLocked (true);
@@ -295,6 +295,10 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
            "with the chain locked, Random keeps the modules and changes their settings");
     processor.setChainLocked (false);
 
+    RollSettings twoOrMore;
+    twoOrMore.minModulators = 2;
+    processor.setRollSettings (twoOrMore);
+    processor.roll();
     processor.setSourceLocked (1, true);
     const auto sourcesBefore = processor.shownPatch();
     check (sourcesBefore.sourceCount >= 2, "there are two LFOs to lock and dice");
@@ -308,6 +312,7 @@ void checkRolls (Processor& processor, const juce::AudioBuffer<float>& dry, cons
     check (rolledSources.source (1) == sourcesBefore.source (1) && onlyThree,
            "a locked LFO survives Random, and an LFO's dice change only that LFO");
     processor.setSourceLocked (1, false);
+    processor.setRollSettings ({});
 
     // The settings page: Random keeps to it, it's saved, and Random can pick the morph.
     {
@@ -377,6 +382,29 @@ void checkAutomation (Processor& processor, const juce::AudioBuffer<float>& dry)
     processor.keepRoll();
     check (sameSound (processor.shownPatch(), rolled) && ! processor.isShowingAutomatedRoll(), "touching a knob keeps the automated roll");
     render (processor, dry);
+}
+
+// Live's device switch: off releases the plugin or bypasses it, on prepares it again.
+// The sound that was playing must still be playing after.
+void checkSwitchedOff (Processor& processor, const juce::AudioBuffer<float>& dry)
+{
+    auto muted = withSources();
+    muted.count = 1;
+    muted.module (0) = Module (Block::Vca);
+    muted.module (0).switches[0] = true; // muted
+    processor.recall (muted);
+    const auto before = render (processor, dry).audio;
+    processor.releaseResources();
+    check (processor.isSwitchedOff(), "switched off in the host, the window knows");
+    const auto after = render (processor, dry).audio;
+    check (! processor.isSwitchedOff(), "and knows when it's back on");
+    check (level (before) < -80.0f && level (after) < -80.0f, "switching the plugin off and on keeps the sound it was playing");
+    juce::AudioBuffer<float> block (2, blockSize);
+    juce::MidiBuffer midi;
+    processor.processBlockBypassed (block, midi);
+    const auto bypassed = processor.isSwitchedOff();
+    processor.processBlock (block, midi);
+    check (bypassed && ! processor.isSwitchedOff(), "bypassed in the host, the window knows that too");
 }
 
 void checkEditing (Processor& processor, const juce::AudioBuffer<float>& dry)
@@ -798,6 +826,7 @@ int main (int argc, char* argv[])
         checkEmptyStart (processor, dry);
         checkRolls (processor, dry, output);
         checkAutomation (processor, dry);
+        checkSwitchedOff (processor, dry);
         checkEditing (processor, dry);
         checkSaving (processor, scratch);
         checkSwitchesAndReset (processor);
@@ -906,6 +935,11 @@ int main (int argc, char* argv[])
         panel.showSettings (true);
         screenshot (*editor, output.getChildFile ("ui-settings.png"));
         panel.showSettings (false);
+        processor.releaseResources();
+        panel.refresh();
+        screenshot (*editor, output.getChildFile ("ui-bypassed.png"));
+        processor.prepareToPlay (sampleRate, blockSize);
+        panel.refresh();
         processor.setMovement (Global::Mix, {});
 
         // Dragging a block past a neighbour moves it once its leading edge crosses the

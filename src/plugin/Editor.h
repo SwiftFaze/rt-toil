@@ -33,6 +33,15 @@ private:
 };
 
 // Everything on screen, at a fixed size. The editor scales it.
+// Over the rack and the frames while the host has the plugin switched off. Clicks go
+// through: it can still be edited.
+class SwitchedOff : public juce::Component
+{
+public:
+    SwitchedOff() { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics&) override;
+};
+
 class Panel : public juce::Component,
               public juce::FileDragAndDropTarget,
               public juce::DragAndDropContainer,
@@ -147,6 +156,7 @@ private:
     DragTile dragTile;
 
     std::unique_ptr<juce::FileChooser> chooser;
+    SwitchedOff switchedOff;
     SettingsPage settingsPage;
     juce::TooltipWindow tooltips { this, 900 };
 };

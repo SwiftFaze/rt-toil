@@ -117,7 +117,12 @@ public:
 
     //== AudioProcessor
     void prepareToPlay (double sampleRate, int blockSize) override;
-    void releaseResources() override {}
+    void releaseResources() override { released = true; }
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    // Switched off in the host: bypassed, or deactivated (Live does either with a
+    // device's switch). The window says so.
+    bool isSwitchedOff() const { return hostBypassed.load() || released.load(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
@@ -200,6 +205,7 @@ private:
     Engine engine;
     Patch held, overlay;
     bool overlayOn = false, overlayDirty = false, randomWasDown = false, wasPlaying = false;
+    std::atomic<bool> hostBypassed { false }, released { false };
     double lastPpq = 0.0;
     uint64_t idleRolls = 0;
 

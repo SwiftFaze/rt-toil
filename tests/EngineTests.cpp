@@ -625,20 +625,45 @@ TEST (rollAgain, "a catalogue number is always the same sound")
         CHECK (sameSound (makeRoll (n, withSources(), {}), makeRoll (n, rolled (n + 1).patch, {})));
 }
 
-TEST (locks, "a locked module is never touched, and keeps the chain as it is")
+TEST (locks, "a locked block stays as it is, where it is, and Random builds a new chain around it")
 {
+    int otherLengths = 0, otherShapes = 0;
     for (int n = 0; n < 200; ++n)
     {
-        const auto base = rolled (n + 500).patch;
+        auto base = rolled (n + 500).patch;
+        if (base.count < 2)
+            continue;
         Locks locks {};
         locks.module[1] = true;
         const auto next = makeRoll (n, base, locks);
-        CHECK (sameShape (next, base));
+        CHECK (next.count >= 2 && next.count <= maxModules);
         CHECK (sameModule (next.module (1), base.module (1)));
-        int changed = 0;
-        for (int i = 0; i < base.count; ++i)
-            changed += sameModule (next.module (i), base.module (i)) ? 0 : 1;
-        CHECK (changed > 0);
+        otherLengths += next.count != base.count ? 1 : 0;
+        otherShapes += sameShape (next, base) ? 0 : 1;
+        for (int i = 0; i < next.count; ++i)
+        {
+            const auto& m = next.module (i);
+            CHECK (blockOf (m.input) < i && blockOf (m.second) < i && blockOf (m.from) < next.count);
+        }
+    }
+    CHECK (otherLengths > 50 && otherShapes > 150);
+
+    // A lock far along keeps a chain at least that long, and two locks both stay put.
+    auto base = rolled (77).patch;
+    base.count = 7;
+    for (int i = 2; i < 7; ++i)
+        base.module (i) = Module (Block::Vca);
+    base.module (6) = Module (Block::Delay);
+    base.module (2) = Module (Block::Metal);
+    Locks locks {};
+    locks.module[2] = locks.module[6] = true;
+    RollSettings two;
+    two.minBlocks = two.maxBlocks = 2;
+    for (int n = 0; n < 50; ++n)
+    {
+        const auto next = makeRoll (n, base, locks, two);
+        CHECK (next.count == 7);
+        CHECK (sameModule (next.module (2), base.module (2)) && sameModule (next.module (6), base.module (6)));
     }
 }
 

@@ -504,10 +504,15 @@ void dropMissingMovers (Patch& patch)
 Patch makeRoll (int number, const Patch& given, const Locks& locks, const RollSettings& settings)
 {
     auto base = given;
-    auto anyLocked = locks.chain;
+    auto anyLocked = false;
+    int lockedEnd = 0; // one past the last locked block
     for (int i = 0; i < base.count; ++i)
-        anyLocked = anyLocked || locks.module[(size_t) i];
-    const auto keepsChain = anyLocked && base.count > 0;
+        if (locks.module[(size_t) i])
+        {
+            anyLocked = true;
+            lockedEnd = i + 1;
+        }
+    const auto keepsChain = locks.chain && base.count > 0;
 
     // How many LFOs and envelopes, and which: the first is an LFO, the rest now and then
     // an envelope. Locked ones stay as they are, and so do those a locked block is moved
@@ -522,7 +527,7 @@ Patch makeRoll (int number, const Patch& given, const Locks& locks, const RollSe
     std::array<bool, maxSources> kept {};
     for (int i = 0; i < base.sourceCount; ++i)
         kept[(size_t) i] = locks.source[(size_t) i];
-    if (keepsChain)
+    if (anyLocked)
         for (int i = 0; i < base.count; ++i)
             if (locks.module[(size_t) i])
                 for (const auto m : base.module (i).mover)
@@ -546,26 +551,75 @@ Patch makeRoll (int number, const Patch& given, const Locks& locks, const RollSe
     auto patch = base;
     patch.number = number;
 
-    if (! anyLocked || base.count == 0)
-    {
-        patch.count = target.count;
-        for (int i = 0; i < target.count; ++i)
-            patch.module (i) = target.module (i);
-    }
-    else
+    if (keepsChain)
     {
         // The chain stays: each block that isn't locked takes new settings of its kind.
         for (int i = 0; i < base.count; ++i)
             if (! locks.module[(size_t) i])
                 takeSettings (patch.module (i), counterpart (number, base, target, i, settings.movement));
+    }
+    else if (anyLocked)
+    {
+        // A new chain around the locked blocks, each staying where it is: the rolled
+        // blocks fill the other places in order, keeping their cables to one another.
+        auto locked = 0;
+        for (int i = 0; i < lockedEnd; ++i)
+            locked += locks.module[(size_t) i] ? 1 : 0;
+        auto rolled = target;
+        const auto length = std::max (lockedEnd, std::min (maxModules, target.count + locked));
+        if (length - locked > rolled.count) // more places before the last locked block than Random built
+        {
+            auto more = settings;
+            more.minBlocks = more.maxBlocks = length - locked;
+            rolled = fullRoll (number, base, more);
+        }
+        std::array<int, maxModules> placeOf {};
+        for (int i = 0, j = 0; i < length && j < rolled.count; ++i)
+            if (i >= lockedEnd || ! locks.module[(size_t) i])
+                placeOf[(size_t) j++] = i;
+        const auto moved = [&] (Route r, Route otherwise)
+        {
+            const auto b = blockOf (r);
+            return b < 0 ? r : b < rolled.count ? fromBlock (placeOf[(size_t) b]) : otherwise;
+        };
+        patch.count = length;
+        for (int i = 0, j = 0; i < length; ++i)
+        {
+            if (i < lockedEnd && locks.module[(size_t) i])
+            {
+                patch.module (i) = base.module (i);
+                continue;
+            }
+            auto m = rolled.module (j++);
+            m.input = moved (m.input, previousBlock);
+            m.second = moved (m.second, dryInput);
+            m.from = moved (m.from, chainEnd);
+            patch.module (i) = m;
+        }
+        // A locked block's cables stay, if what they reach is still there.
+        for (int i = 0; i < length; ++i)
+        {
+            auto& m = patch.module (i);
+            if (blockOf (m.from) >= length)
+                m.from = chainEnd;
+        }
+    }
+    else
+    {
+        patch.count = target.count;
+        for (int i = 0; i < target.count; ++i)
+            patch.module (i) = target.module (i);
+    }
 
+    if (keepsChain || anyLocked)
+    {
         // Something has to be switched on, or the roll would do nothing.
         auto anyOn = false;
         for (int i = 0; i < patch.count; ++i)
             anyOn = anyOn || patch.module (i).on;
         if (! anyOn)
             for (int i = 0; i < patch.count; ++i)
-                if (! locks.module[(size_t) i])
+                if (i >= base.count || ! locks.module[(size_t) i])
                     patch.module (i).on = true;
     }
 

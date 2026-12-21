@@ -267,6 +267,7 @@ Panel::Panel (Processor& p)
     addAndMakeVisible (addSourceTile);
     addAndMakeVisible (duct);
     addChildComponent (settingsPage);
+    addChildComponent (switchedOff);
     duct.blockAt = [this] (juce::Point<int> at, juce::Rectangle<int>& outline)
     {
         const auto view = rack.getBounds().withHeight (rackHeight);
@@ -329,6 +330,13 @@ void Panel::setLight (bool light)
 
 void Panel::refresh()
 {
+    if (switchedOff.isVisible() != processor.isSwitchedOff())
+    {
+        switchedOff.setVisible (processor.isSwitchedOff());
+        switchedOff.toFront (false);
+        if (settingsPage.isVisible())
+            settingsPage.toFront (false);
+    }
     const auto patch = processor.shownPatch();
     const auto movers = processor.display().shownMovers();
     if (patch.number != shown.number)
@@ -483,6 +491,10 @@ void Panel::rebuildPanes (const Patch& patch)
         repaint();
     }
     duct.toFront (false); // the cables run over the blocks and tiles
+    switchedOff.setVisible (processor.isSwitchedOff());
+    switchedOff.toFront (false);
+    if (settingsPage.isVisible())
+        settingsPage.toFront (false);
 }
 
 //==============================================================================
@@ -807,6 +819,15 @@ void Panel::showTargetsOf (int index)
     refresh();
 }
 
+void SwitchedOff::paint (juce::Graphics& g)
+{
+    const auto& p = paletteOf (*this);
+    g.fillAll (p.ground.withAlpha (0.72f));
+    g.setColour (p.text);
+    g.setFont (font (Face::Display, 30.0f));
+    g.drawText ("BYPASSED", getLocalBounds(), juce::Justification::centred, false);
+}
+
 void Panel::showSettings (bool show)
 {
     gear.setToggleState (show, juce::dontSendNotification);
@@ -888,6 +909,7 @@ void Panel::resized()
 {
     duct.setBounds (getLocalBounds());
     settingsPage.setBounds (contentLeft, headHeight, contentWidth, height - deckHeight - headHeight);
+    switchedOff.setBounds (contentLeft, headHeight, contentWidth, height - deckHeight - headHeight);
     obi.setBounds (0, 0, obiWidth, height - chevronHeight);
     chevrons.setBounds (0, height - chevronHeight, obiWidth, chevronHeight);
 

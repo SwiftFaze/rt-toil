@@ -13,6 +13,21 @@ From Rob's first go with the redesign (2026-12-19):
 - [x] Duplicate: a button that copies a block (knobs, switches, its modulation) next to
       itself, and one that copies an LFO or envelope.
 
+From Rob's second go (2026-12-21):
+
+- [x] Lock tooltips say what they do: "Lock blocks from Random", "Lock Delay from Random".
+- [x] Random always brought two LFOs or envelopes. It now rolls how many, one to four.
+- [x] The Modulation, Output, Morph and Random frames have a title bar, like the blocks.
+- [x] A settings page (gear in the head): takes folder, how many blocks and LFOs Random
+      builds, how much it moves, whether it picks the morph and its time, and which block
+      kinds it may use. Saved for every instance.
+- [x] Scrolling the rack, the modulation cables going up the side no longer run over the
+      blocks.
+- [x] Bug: switching the plugin off in Live and on again reset the sound. It now carries on.
+- [x] BYPASSED over the window while the host has it switched off.
+- [x] A locked block stays in its place and Random builds a new chain around it, instead
+      of keeping the whole chain.
+
 ## 2. Waiting on Rob
 
 - [ ] Try it in Live and say which sounds are weak (RT numbers, or star them).
