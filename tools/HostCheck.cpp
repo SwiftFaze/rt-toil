@@ -848,6 +848,29 @@ int main (int argc, char* argv[])
         screenshot (*editor, output.getChildFile ("ui-mix-moved.png"));
         processor.setMovement (Global::Mix, {});
 
+        // Dragging a block past a neighbour moves it once its leading edge crosses the
+        // neighbour's middle, whatever its own width. Delay is 316 wide, OTT 116; the
+        // first block starts at 60, so OTT's middle is at 466 and Delay swaps once its
+        // left edge passes 150. Back the other way, OTT's middle is at 118.
+        {
+            const auto before = processor.shownPatch();
+            while (processor.shownPatch().count > 0)
+                processor.removeModule (0);
+            processor.addModule (Block::Delay);
+            processor.addModule (Block::Ott);
+            const auto order = [&processor] { const auto& p = processor.shownPatch(); return p.count == 2 && p.module (0).type == Block::Delay; };
+            panel.dragBlockTo (0, 140);
+            check (order(), "a wide block short of a narrow neighbour's middle stays put");
+            panel.dragBlockTo (0, 160);
+            check (! order(), "a wide block moves right once its right edge passes a narrow neighbour's middle");
+            panel.dragBlockTo (1, 130);
+            check (! order(), "a wide block short of a narrow neighbour's middle stays put, going left");
+            panel.dragBlockTo (1, 110);
+            check (order(), "a wide block moves left once its left edge passes a narrow neighbour's middle");
+            processor.recall (before);
+            panel.refresh();
+        }
+
         checkSamplesAndTakes (processor, scratch);
         processor.loadSample (output.getChildFile ("00 Dry.wav"), true);
         runMessages (400);

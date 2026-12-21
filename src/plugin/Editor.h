@@ -47,6 +47,7 @@ public:
     void setLight (bool);
     void pickSource (int);       // shows that LFO's or envelope's settings in the strip
     void showTargetsOf (int);    // rings what a source moves, as if its tile were hovered; -1 stops
+    void dragBlockTo (int slot, int x); // for the host check: lift a block, put its left edge at x, drop it
 
     void paint (juce::Graphics&) override;
     void resized() override;

@@ -7,7 +7,7 @@ Everything asked for so far, in the order it will be built. Updated 2026-12-18.
 From Rob's first go with the redesign (2026-12-19):
 
 - [ ] A **+** between blocks, to add one at that place in the chain, not only at the end.
-- [ ] Drag to reorder: a block should move once the mouse is past the middle of its
+- [x] Drag to reorder: a block should move once the mouse is past the middle of its
       neighbour, not all the way past it. Dragging Delay past OTT now means taking the
       mouse beyond OTT's far edge; with a wide block that feels broken.
 - [ ] Duplicate: a button that copies a block (knobs, switches, its modulation) next to

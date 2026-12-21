@@ -766,6 +766,16 @@ void Panel::showTargetsOf (int index)
     refresh();
 }
 
+void Panel::dragBlockTo (int slot, int x)
+{
+    refresh();
+    if (slot < 0 || slot >= (int) panes.size())
+        return;
+    liftBlock (*panes[(size_t) slot], x);
+    dropBlock();
+    refresh();
+}
+
 void Panel::liftBlock (BlockPane& pane, int x)
 {
     lifted = &pane;
@@ -773,22 +783,23 @@ void Panel::liftBlock (BlockPane& pane, int x)
     const auto w = pane.getWidth();
     pane.setTopLeftPosition (juce::jlimit (0, rackHolder.getWidth() - w, x), CableBand::height);
 
-    // The others make room as it passes over them: it goes before the first whose middle
-    // it hasn't reached.
-    const auto centre = pane.getBounds().getCentreX();
+    // The others make room as it passes over them. It swaps with a neighbour once its
+    // leading edge crosses that neighbour's middle, as drawn: the right edge going right,
+    // the left edge going left. So a wide block moves as soon as it covers half of a
+    // narrow one, whatever its own width. After a swap the neighbour's middle is behind
+    // that edge, so it doesn't flick back.
     std::vector<size_t> others;
     for (const auto i : screenOrder)
         if (panes[i].get() != &pane)
             others.push_back (i);
-    size_t at = 0;
-    int left = CableBand::lead + CableBand::gap;
-    for (; at < others.size(); ++at)
-    {
-        const auto ow = BlockPane::widthFor (panes[others[at]]->type(), folds[others[at]]);
-        if (centre < left + ow / 2)
-            break;
-        left += ow + CableBand::gap;
-    }
+    const auto middle = [&] (size_t k) { return panes[others[k]]->getBounds().getCentreX(); };
+    const auto was = (size_t) (std::find (screenOrder.begin(), screenOrder.end(), (size_t) pane.slot()) - screenOrder.begin());
+    auto at = was;
+    while (at > 0 && pane.getX() < middle (at - 1))
+        --at;
+    if (at == was) // not going left, so maybe right; a wide block's far edge is past both
+        while (at < others.size() && pane.getRight() > middle (at))
+            ++at;
     others.insert (others.begin() + (std::ptrdiff_t) at, (size_t) pane.slot());
     screenOrder = others;
     layOutBlocks();
