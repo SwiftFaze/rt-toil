@@ -283,9 +283,17 @@ LfoPane::LfoPane (Processor& p, int i, SourceKind k)
       remove (Icon::Cross, "Remove"),
       view (*this),
       dice (Icon::Dice, "Randomise"),
-      lock (Icon::Unlocked, "Lock from Random")
+      lock (Icon::Unlocked, "Lock from Random"),
+      duplicate (Icon::Duplicate, "Duplicate")
 {
     power.onClick = [this] { switchSource (processor, index); };
+    duplicate.onClick = [this]
+    {
+        const auto copy = processor.duplicateSource (index);
+        if (copy >= 0 && onDuplicated)
+            onDuplicated (copy);
+    };
+    addAndMakeVisible (duplicate);
     addAndMakeVisible (power);
     remove.onClick = [this] { processor.removeSource (index); };
     addAndMakeVisible (remove);
@@ -393,6 +401,8 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
     if (index >= shown.sourceCount)
         return;
     patch = shown;
+    duplicate.setEnabled (shown.sourceCount < maxSources);
+    duplicate.setTooltip (shown.sourceCount < maxSources ? "Duplicate" : "Full");
     live = sources.value[(size_t) mover()];
     if (isEnvelope())
         view.history[view.written++ % view.history.size()] = processor.display().shownLoudness (index);
@@ -468,6 +478,8 @@ void LfoPane::resized()
     };
     top.removeFromRight (2);
     place (remove, icon);
+    top.removeFromRight (6);
+    place (duplicate, icon);
     top.removeFromRight (6);
     place (lock, icon);
     place (dice, icon);

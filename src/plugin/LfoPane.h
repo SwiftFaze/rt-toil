@@ -67,6 +67,7 @@ public:
 
     void refresh (const Patch&, const Movers::Sources&);
     void setLit (Mover); // rings the settings moved by the tile under the mouse
+    std::function<void (int)> onDuplicated; // with the copy's index
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -110,7 +111,7 @@ private:
     std::vector<std::unique_ptr<Dial>> dials;
     std::vector<std::unique_ptr<MoverChip>> chips; // what moves each setting
     std::unique_ptr<OutlineButton> sync;
-    IconButton dice, lock;
+    IconButton dice, lock, duplicate;
 };
 
 // After the tiles: adds an LFO or an envelope.

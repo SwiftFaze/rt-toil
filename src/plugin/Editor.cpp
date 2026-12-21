@@ -462,6 +462,11 @@ void Panel::rebuildPanes (const Patch& patch)
             tile.onPick = [this] (int picked) { pickSource (picked); };
             addAndMakeVisible (tile);
             addChildComponent (*lfoPanes.emplace_back (std::make_unique<LfoPane> (processor, i, patch.source (i).kind)));
+            // Later, not from inside the click: picking rebuilds the panes, this one included.
+            lfoPanes.back()->onDuplicated = [safe = juce::Component::SafePointer<Panel> (this)] (int copy)
+            {
+                juce::MessageManager::callAsync ([safe, copy] { if (safe != nullptr) safe->pickSource (copy); });
+            };
         }
         layOutSources();
         repaint();

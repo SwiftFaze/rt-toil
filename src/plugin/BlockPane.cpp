@@ -171,7 +171,8 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
       dice (Icon::Dice, "Randomise this block"),
       lock (Icon::Unlocked, "Lock from Random"),
       reset (Icon::Reset, "Reset to default"),
-      fold (Icon::Minimise, "Minimise")
+      fold (Icon::Minimise, "Minimise"),
+      duplicate (Icon::Duplicate, "Duplicate")
 {
     power.onClick = [this] { processor.setModuleOn (index, ! on); };
     addAndMakeVisible (power);
@@ -220,7 +221,8 @@ BlockPane::BlockPane (Processor& p, int slot, Block type)
         processor.resetModule (index);
     };
     fold.onClick = [this] { processor.setFolded (index, ! folded); };
-    for (auto* button : { &dice, &lock, &reset, &fold })
+    duplicate.onClick = [this] { processor.duplicateModule (index); };
+    for (auto* button : { &dice, &lock, &reset, &fold, &duplicate })
         addAndMakeVisible (button);
 }
 
@@ -256,6 +258,8 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
     if (index >= patch.count)
         return;
     const auto& m = patch.module (index);
+    duplicate.setEnabled (patch.count < maxModules);
+    duplicate.setTooltip (patch.count < maxModules ? "Duplicate" : "Chain full");
     const auto newName = moduleName (patch, index);
     if (on != m.on || name != newName)
     {
@@ -309,7 +313,7 @@ void BlockPane::showFolded()
     }
     for (auto& button : switches)
         button->setVisible (! folded);
-    for (auto* c : std::initializer_list<juce::Component*> { &remove, &dice, &lock, &reset })
+    for (auto* c : std::initializer_list<juce::Component*> { &remove, &dice, &lock, &reset, &duplicate })
         c->setVisible (! folded);
     fold.setIcon (folded ? Icon::Expand : Icon::Minimise);
     fold.setTooltip (folded ? "Expand" : "Minimise");
@@ -360,6 +364,8 @@ void BlockPane::resized()
     fold.setBounds (icon (foot.removeFromRight (iconSize)));
     foot.removeFromRight (2);
     reset.setBounds (icon (foot.removeFromRight (iconSize)));
+    foot.removeFromRight (2);
+    duplicate.setBounds (icon (foot.removeFromRight (iconSize)));
 
     const auto across = columnsFor (kind);
     const auto cellAt = [&] (int i)

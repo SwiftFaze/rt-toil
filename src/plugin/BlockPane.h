@@ -108,7 +108,7 @@ private:
     IconButton remove;
     std::vector<Cell> cells;
     std::vector<std::unique_ptr<OutlineButton>> switches;
-    IconButton dice, lock, reset, fold;
+    IconButton dice, lock, reset, fold, duplicate;
 };
 
 // The patch cables, drawn over the rack. Every block has an IN jack in the gap to its left

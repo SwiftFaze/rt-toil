@@ -877,6 +877,30 @@ int main (int argc, char* argv[])
                    "a block added between two runs between them");
             check (processor.locks().module[2] && ! processor.locks().module[1], "a lock stays with its block when one is added before it");
             processor.setModuleLocked (2, false);
+
+            // Duplicating a block puts a copy, knobs and movement and all, straight after it.
+            {
+                auto edited = processor.shownPatch();
+                auto& delay = edited.module (0);
+                delay.value[(size_t) Knob::DelayTime] = 0.77f;
+                delay.mover[(size_t) Knob::DelayTime] = moverOf (0);
+                delay.amount[(size_t) Knob::DelayTime] = 0.4f;
+                processor.recall (edited);
+            }
+            processor.duplicateModule (0);
+            const auto& d = processor.shownPatch();
+            check (d.count == 4 && d.module (1).type == Block::Delay && d.module (1).input == previousBlock
+                       && d.module (1).value[(size_t) Knob::DelayTime] == 0.77f && d.module (1).mover[(size_t) Knob::DelayTime] == moverOf (0)
+                       && d.module (2).type == Block::Cuts,
+                   "a duplicated block comes straight after it, knobs and movement and all");
+
+            // Duplicating an LFO adds a copy of its settings last.
+            const auto sourcesBefore = processor.shownPatch().sourceCount;
+            check (sourcesBefore > 0 && sourcesBefore < maxSources, "there's an LFO to duplicate, and room for it");
+            const auto copy = processor.duplicateSource (0);
+            const auto& e = processor.shownPatch();
+            check (copy == sourcesBefore && e.sourceCount == sourcesBefore + 1 && e.source (copy) == e.source (0),
+                   "a duplicated LFO is a copy of its settings, added last");
             processor.recall (before);
             panel.refresh();
         }

@@ -345,6 +345,16 @@ bool Processor::insertModule (const Module& module, int at)
     return added;
 }
 
+bool Processor::duplicateModule (int slot)
+{
+    const auto& p = shownPatch();
+    if (slot < 0 || slot >= p.count)
+        return false;
+    auto copy = p.module (slot);
+    copy.input = previousBlock; // it follows the original
+    return insertModule (copy, slot + 1);
+}
+
 void Processor::moveModule (int from, int to)
 {
     if (from == to)
@@ -450,6 +460,20 @@ bool Processor::addSource (SourceKind kind)
         source = {};
         source.kind = kind;
         added = true;
+    });
+    return added;
+}
+
+int Processor::duplicateSource (int index)
+{
+    auto added = -1;
+    edit ([&] (Patch& p)
+    {
+        if (index < 0 || index >= p.sourceCount || p.sourceCount >= maxSources)
+            return;
+        // Added last, so no other source changes its number and nothing needs remapping.
+        p.sources[(size_t) p.sourceCount] = p.sources[(size_t) index];
+        added = p.sourceCount++;
     });
     return added;
 }

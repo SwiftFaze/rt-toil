@@ -58,6 +58,7 @@ public:
     void setMover (int slot, Knob, Mover, float amount);
     bool addModule (Block); // false when the chain is full
     bool insertModule (const Module&, int at); // puts it before the block in slot at; false when full
+    bool duplicateModule (int slot);           // a copy, movement and all, straight after it; false when full
     void removeModule (int slot);
     void moveModule (int from, int to);
     void resetModule (int slot);         // knobs, switches and movers as on a new one
@@ -70,6 +71,7 @@ public:
     // Editing the LFOs and envelopes.
     void setSource (int index, const Source&);
     bool addSource (SourceKind);
+    int duplicateSource (int index); // a copy of its settings, added last; its index, or -1 when full
     void removeSource (int index); // what it moved goes still
     void setSourceMover (int index, int param, Mover, float amount);
 

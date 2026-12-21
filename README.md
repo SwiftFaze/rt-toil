@@ -17,8 +17,9 @@ favourite, and the circular arrow resets to the starting sound (Back undoes it).
 always gives a new sound, and builds the chain too, two to five blocks, the same kind more
 than once now and then. **Reroll** (`E`) keeps the blocks and their order and rolls only
 their settings; **Reorder** (`O`) keeps the blocks and their settings and shuffles their
-order. Each block has its own dice, a reset that puts its knobs back as on a new one, and a
-lock that keeps Random away; a locked block keeps the chain as it is. The lock in the
+order. Each block has its own dice, a reset that puts its knobs back as on a new one, a
+duplicate that puts a copy (knobs, switches and movement) straight after it, and a lock
+that keeps Random away; a locked block keeps the chain as it is. The lock in the
 RANDOM frame keeps the chain and rolls only the settings.
 
 **Blocks.** A new instance starts empty: no blocks and no LFOs, so the sound passes
@@ -82,7 +83,7 @@ threshold. An envelope follows the input, or any block: drag the socket under it
 the block, and a cable runs back from that block's OUT. Mix, Transients, Morph Time and
 the settings of an LFO or envelope have a chip under the knob instead of a cable, so one
 LFO can move another's rate. Click a tile's title to switch it off, which leaves its knobs
-where they are set. Random rolls the LFOs too, unless they're locked, but leaves them
+where they are set. Duplicate, in the settings' title, adds a copy of its settings. Random rolls the LFOs too, unless they're locked, but leaves them
 switched on or off as you set them, and each has its own dice.
 
 **Morph.** How one sound becomes the next: Cut is instant, Fade overlaps, Slide glides the

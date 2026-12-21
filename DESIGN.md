@@ -255,7 +255,7 @@ Frames are hairline rectangles with their title in mono set into the top rule. B
 ### Button sizes
 - **28px**: every button in the head, the INPUT and RANDOM frames and the deck (outline buttons as tall, as wide as their label needs).
 - **22px**: block switches.
-- **20px**: icon buttons in a block's foot and title bar (dice, lock, reset, fold, ×).
+- **20px**: icon buttons in a block's foot and title bar (dice, lock, duplicate, reset, fold, ×), in an LFO's title bar, and the **+** in each gap.
 
 ## Elevation & Depth
 
@@ -280,7 +280,7 @@ A run of outlined cells for one choice out of a few (Live/Sample, the five morph
 A knob with its name below, which turns into the value while it is touched. A moving knob shows the span it covers as an arc and a red tick where it is now. Double-click returns it to its starting value. Right-click for its sources and **New LFO** / **New envelope**.
 
 ### Block Pane (signature)
-A title bar (24px, raised) with the block colour's square marker, the name and **×**; click to switch the block on or off, drag to move it. Then the knob grid, the switch stack in the cell after the knobs, and a 24px foot with the dice and the lock at the left, the reset and **–** (fold) at the right. Switched off, everything but the title drops to 45%. Folded, it is a 28px strip: the open-out arrows at the foot, the marker and the name reading downwards; the strip is still the handle to drag it.
+A title bar (24px, raised) with the block colour's square marker, the name and **×**; click to switch the block on or off, drag to move it. Then the knob grid, the switch stack in the cell after the knobs, and a 24px foot with the dice and the lock at the left (Random's), and duplicate, reset and **–** (fold) at the right (the block's), 2px apart so five fit a one-column block. Switched off, everything but the title drops to 45%. Folded, it is a 28px strip: the open-out arrows at the foot, the marker and the name reading downwards; the strip is still the handle to drag it.
 
 ### Cable Band
 A 36px strip over the rack. Modulation lanes run along its top 18px, audio branches below them. The rack starts with an **IN** node (the dry input) and ends with **OUT** (the mix). Every block has an **IN** jack on its left and an **OUT** jack on its right, level with its title bar, outlined in its colour. The plain chain is a short hairline in the strong line colour from each OUT to the next IN. A block patched from elsewhere gets a cable arcing over the band in the colour of the sound it carries (bone for the dry input); outputs nothing else takes run on to OUT. Switch and Mix have a second jack, **IN 2**, on their top edge, dry by default; Feedback has **RTN**, drawn dashed. Drag OUT to IN to patch; pull a cable's IN end off to unplug; double-click a cable, or select it and press Delete, to remove it. While dragging, valid jacks and the line turn cyan.
@@ -295,7 +295,7 @@ Only under knobs no cable reaches: Mix, Transients, Morph Time, and the settings
 An outlined 64px column at the end of the rack: a **+** with "ADD" below it. The **+** in each gap between blocks opens the same menu and adds the block there. Neither shows while a block is dragged; the gap ones hide when the chain is full. The menu lists block names only, under mono headers: RHYTHM, PITCH AND TIME, DAMAGE, TONE, LEVEL AND SPACE, TWO SOUNDS.
 
 ### Modulation Strip
-Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock and **×**.
+Source tiles (72px) at the left, one per LFO or envelope, then a 40px **+**. A tile shows its name and switch, a live view of its shape (or for an envelope, its level), and a grip to drag onto any knob. The picked tile's settings fill a pane at the right: the shape view, Rate / Smooth / Phase or Attack / Release / Threshold, Sync, dice, lock, duplicate and **×**. Duplicate adds a copy of the settings last and shows it.
 
 ### Menus
 Raised ground, a strong hairline frame, Archivo 15pt items, the highlighted item inverted. Every menu opens with a mono section header naming what it holds.

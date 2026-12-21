@@ -116,6 +116,11 @@ void drawIcon (juce::Graphics& g, Icon icon, juce::Rectangle<float> area, juce::
             // A bar at the foot: the block folds down to a strip.
             g.fillRect (box (0.15f, 0.7f, 0.7f, 0.12f));
             break;
+        case Icon::Duplicate:
+            // Two squares, one over the other: a copy.
+            g.drawRect (box (0.1f, 0.1f, 0.55f, 0.55f), line);
+            g.fillRect (box (0.35f, 0.35f, 0.55f, 0.55f));
+            break;
         case Icon::Expand:
             // Arrows out to both sides: the block opens back up.
             p.addTriangle (at (0.05f, 0.5f), at (0.35f, 0.25f), at (0.35f, 0.75f));
