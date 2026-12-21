@@ -48,6 +48,7 @@ public:
     void pickSource (int);       // shows that LFO's or envelope's settings in the strip
     void showTargetsOf (int);    // rings what a source moves, as if its tile were hovered; -1 stops
     void dragBlockTo (int slot, int x); // for the host check: lift a block, put its left edge at x, drop it
+    void scrollRackTo (int x);          // for the host check: as if the rack's scrollbar were dragged
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -100,7 +101,21 @@ private:
 
     // The chain, scrolling sideways past five modules. Panes are by slot. While one is
     // being dragged, screenOrder says where each is shown.
-    juce::Viewport rack;
+    // The rack, which tells when it scrolls.
+    struct Rack : juce::Viewport
+    {
+        std::function<void()> onScroll;
+        void visibleAreaChanged (const juce::Rectangle<int>&) override
+        {
+            if (onScroll != nullptr && ! scrolling)
+            {
+                const juce::ScopedValueSetter<bool> busy (scrolling, true);
+                onScroll();
+            }
+        }
+        bool scrolling = false;
+    };
+    Rack rack;
     juce::Component rackHolder;
     std::vector<std::unique_ptr<BlockPane>> panes;
     // The MODULATION strip: a tile for each source, and the settings of the picked one.

@@ -782,6 +782,24 @@ int main (int argc, char* argv[])
         processor.recall (all);
         render (processor, dry, {}, false);
         screenshot (*editor, output.getChildFile ("ui-chain.png"));
+        {
+            // Scrolled partway, with LFOs moving blocks on both sides of the view's edges.
+            auto moved = all;
+            for (const auto slot : { 0, 3, 6, 7 })
+                if (slot < moved.count && blockInfo[(size_t) moved.module (slot).type].knobCount > 0)
+                {
+                    const auto knob = (size_t) blockInfo[(size_t) moved.module (slot).type].firstKnob;
+                    moved.module (slot).mover[knob] = moverOf (slot % 2);
+                    moved.module (slot).amount[knob] = 0.5f;
+                }
+            processor.recall (moved);
+            auto& scrolled = dynamic_cast<Editor&> (*editor).panel;
+            scrolled.refresh();
+            scrolled.scrollRackTo (300);
+            render (processor, dry, {}, false);
+            screenshot (*editor, output.getChildFile ("ui-scrolled.png"));
+            scrolled.scrollRackTo (0);
+        }
 
         // The block grid: one column for Spectral and VCA, three for Delay, and a
         // minimised Databend.

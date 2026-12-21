@@ -30,7 +30,7 @@ void showLock (IconButton& lock, bool locked, const juce::String& what)
 {
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    lock.setTooltip (locked ? "Unlock " + what : "Lock " + what + " from Random");
+    lock.setTooltip ((locked ? "Unlock " : "Lock ") + what + " from Random");
 }
 
 namespace
@@ -301,7 +301,7 @@ void BlockPane::refresh (const Patch& patch, const Movers::Sources& movers)
     const auto locked = processor.locks().module[(size_t) index];
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    lock.setTooltip (locked ? "Unlock" : "Lock from Random");
+    lock.setTooltip (locked ? "Unlock from Random" : "Lock from Random");
 }
 
 // Minimised, only the power square, the name and the way back are left.

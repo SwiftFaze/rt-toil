@@ -447,7 +447,7 @@ void LfoPane::refresh (const Patch& shown, const Movers::Sources& sources)
     const auto locked = processor.locks().source[(size_t) index];
     lock.setToggleState (locked, juce::dontSendNotification);
     lock.setIcon (locked ? Icon::Locked : Icon::Unlocked);
-    lock.setTooltip (locked ? "Unlock" : "Lock from Random");
+    lock.setTooltip (locked ? "Unlock from Random" : "Lock from Random");
     view.repaint();
 }
 

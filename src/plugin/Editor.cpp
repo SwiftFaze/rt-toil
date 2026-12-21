@@ -182,7 +182,7 @@ Panel::Panel (Processor& p)
       strip (p),
       reroll ("Reroll", "New settings, same blocks (E)"),
       reorder ("Reorder", "Same blocks, new order (O)"),
-      chainLock (Icon::Unlocked, "Lock blocks"),
+      chainLock (Icon::Unlocked, "Lock blocks from Random"),
       morphTime (p, id::morphTime, "Time"), keepHits (p, id::keepHits, "Transients"),
       mix (p, id::mix, "Mix"), output (p, id::output, "Output"),
       morph (morphNames, "Morph"),
@@ -251,6 +251,7 @@ Panel::Panel (Processor& p)
     rack.setScrollBarThickness (scrollBar);
     rack.setSingleStepSizes (24, 24);
     rack.setViewedComponent (&rackHolder, false);
+    rack.onScroll = [this] { refresh(); }; // so the modulation cables move with the blocks
     rackHolder.addAndMakeVisible (addTile);
     rackHolder.addAndMakeVisible (cables);
     addAndMakeVisible (rack);
@@ -356,7 +357,7 @@ void Panel::refresh()
     const auto chainLocked = processor.locks().chain;
     chainLock.setToggleState (chainLocked, juce::dontSendNotification);
     chainLock.setIcon (chainLocked ? Icon::Locked : Icon::Unlocked);
-    chainLock.setTooltip (chainLocked ? "Unlock blocks" : "Lock blocks from Random");
+    chainLock.setTooltip (chainLocked ? "Unlock blocks from Random" : "Lock blocks from Random");
     showMovement (mix, mixChip, Global::Mix, movers, names);
     showMovement (morphTime, morphTimeChip, Global::MorphTime, movers, names);
     showMovement (keepHits, keepHitsChip, Global::KeepHits, movers, names);
@@ -658,8 +659,8 @@ void Panel::updateDuct (const Patch& patch, int hovered)
             // Down from the band to the deepest row, breaking under every audio cable and
             // every lower lane that runs past.
             const auto bottom = origin.y + t.deepest + 1.0f;
-            run.path.startNewSubPath (t.x, lane);
-            run.path.lineTo (t.x, bottom);
+            run.inRack.startNewSubPath (t.x, lane);
+            run.inRack.lineTo (t.x, bottom);
             for (const auto y : audioAt (t.x))
                 if (y > lane && y < bottom)
                     run.gaps.push_back ({ t.x, y });
@@ -674,9 +675,9 @@ void Panel::updateDuct (const Patch& patch, int hovered)
                 if (! inView (plugX))
                     continue;
                 const auto alongY = origin.y + (float) socket.rowTop + 1.0f + 2.0f * (float) (shared++ % 3);
-                run.path.startNewSubPath (t.x, alongY);
-                run.path.lineTo (plugX, alongY);
-                run.path.lineTo (plugX, centre.y);
+                run.inRack.startNewSubPath (t.x, alongY);
+                run.inRack.lineTo (plugX, alongY);
+                run.inRack.lineTo (plugX, centre.y);
                 Duct::Plug plug;
                 plug.slot = t.pane->slot();
                 plug.knob = socket.knob;
@@ -741,7 +742,8 @@ void Panel::updateDuct (const Patch& patch, int hovered)
         }
         sockets.push_back (socket);
     }
-    duct.set ({}, tray, std::move (runs), std::move (plugs), std::move (sockets));
+    const juce::Rectangle<int> rackView (rack.getX(), rack.getY(), rack.getMaximumVisibleWidth(), rackHeight);
+    duct.set (rackView, tray, std::move (runs), std::move (plugs), std::move (sockets));
 }
 
 void Panel::showFollowMenu (int envelope)
@@ -792,6 +794,12 @@ void Panel::pickSource (int index)
 void Panel::showTargetsOf (int index)
 {
     forcedTargets = index;
+    refresh();
+}
+
+void Panel::scrollRackTo (int x)
+{
+    rack.setViewPosition (x, 0);
     refresh();
 }
 
