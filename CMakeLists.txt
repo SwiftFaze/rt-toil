@@ -5,6 +5,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# The engine is linked into a shared library, the plugin.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 # Link the C++ runtime statically so the plugin loads on machines without it.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

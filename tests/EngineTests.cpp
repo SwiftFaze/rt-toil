@@ -478,6 +478,17 @@ TEST (metalNote, "Metal rings at the note on the knob, for longer as Ring goes u
     CHECK (rms (strike (a3, 0.9f).slice (second, second * 2)) > 10.0f * rms (strike (a3, 0.2f).slice (second, second * 2)));
 }
 
+TEST (lfoEdge, "every LFO shape stays between -1 and 1 a hair before a cycle ends, smoothed or not")
+{
+    for (int shape = 0; shape <= (int) LfoShape::SmoothRandom; ++shape)
+        for (const auto smooth : { 0.0f, 0.5f, 1.0f })
+            for (const auto cycles : { 1.0 - 1.0e-12, 8.0 - 1.0e-12, 1.0, 0.5 - 1.0e-12 })
+            {
+                const auto v = lfoShape ((LfoShape) shape, cycles, smooth, 7);
+                CHECK (std::isfinite (v) && std::abs (v) <= 1.0f);
+            }
+}
+
 //== What every sound has to obey
 
 TEST (rollsBehave, "400 rolls stay finite and under the limiter, with OTT flat out")
