@@ -5,7 +5,12 @@ namespace toil
 
 namespace
 {
+// A drive letter only means something on Windows: elsewhere it would name a folder in the working directory.
+#if JUCE_WINDOWS
 const juce::File preferredTakes { "R:\\MUSIC\\SAMPLES\\RT-TOIL" };
+#else
+const juce::File preferredTakes = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RT-TOIL");
+#endif
 constexpr auto favouritesFile = "Favourites.xml", settingsFile = "Settings.xml";
 }
 

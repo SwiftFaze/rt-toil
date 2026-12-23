@@ -37,7 +37,8 @@ inline float lfoShape (LfoShape shape, double cycles, float smooth, uint64_t see
         case LfoShape::SawDown:
         {
             const auto rise = 1.0f - edge;
-            auto v = t < rise ? -1.0f + 2.0f * t / rise : 1.0f - 2.0f * smoothstep ((t - rise) / edge);
+            // t can round up to a whole 1, and a hard edge has no length to divide by.
+            auto v = t < rise || edge <= 0.0f ? -1.0f + 2.0f * t / rise : 1.0f - 2.0f * smoothstep ((t - rise) / edge);
             return shape == LfoShape::SawUp ? v : -v;
         }
         case LfoShape::Square:

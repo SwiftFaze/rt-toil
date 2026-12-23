@@ -13,11 +13,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
-#include <immintrin.h>
 #include <memory>
 #include <new>
 #include <string>
 #include <vector>
+
+#if ! defined (__aarch64__)
+ #include <immintrin.h>
+#endif
 
 using namespace toil;
 
@@ -473,6 +476,17 @@ TEST (metalNote, "Metal rings at the note on the knob, for longer as Ring goes u
     const auto a3 = 33.0f / 60.0f; // MIDI 57, 220 Hz
     CHECK (near (pitchOf (strike (a3, 0.8f).slice (4000, 24000)), 220.0, 0.02));
     CHECK (rms (strike (a3, 0.9f).slice (second, second * 2)) > 10.0f * rms (strike (a3, 0.2f).slice (second, second * 2)));
+}
+
+TEST (lfoEdge, "every LFO shape stays between -1 and 1 a hair before a cycle ends, smoothed or not")
+{
+    for (int shape = 0; shape <= (int) LfoShape::SmoothRandom; ++shape)
+        for (const auto smooth : { 0.0f, 0.5f, 1.0f })
+            for (const auto cycles : { 1.0 - 1.0e-12, 8.0 - 1.0e-12, 1.0, 0.5 - 1.0e-12 })
+            {
+                const auto v = lfoShape ((LfoShape) shape, cycles, smooth, 7);
+                CHECK (std::isfinite (v) && std::abs (v) <= 1.0f);
+            }
 }
 
 //== What every sound has to obey
@@ -1966,10 +1980,23 @@ TEST (globalsMove, "an LFO can move Keep hits, and an OTT block's Amount")
 
 int main (int argc, char* argv[])
 {
-    _mm_setcsr (_mm_getcsr() | 0x8040); // no denormals, as in the plugin
-    int failedTests = 0;
+    // No denormals, as in the plugin.
+   #if defined (__aarch64__)
+    uint64_t fpcr = 0;
+    __asm__ volatile ("mrs %0, fpcr" : "=r" (fpcr));
+    __asm__ volatile ("msr fpcr, %0" : : "r" (fpcr | (uint64_t (1) << 24)));
+   #else
+    _mm_setcsr (_mm_getcsr() | 0x8040);
+   #endif
+    // "part 2 8" runs every eighth test, from the third, so ctest can run the parts side by side.
+    const auto inParts = argc > 3 && std::strcmp (argv[1], "part") == 0;
+    const auto part = inParts ? std::atoi (argv[2]) : 0, parts = inParts ? std::max (1, std::atoi (argv[3])) : 1;
+    int failedTests = 0, ran = 0, index = 0;
     for (const auto& test : registry())
     {
+        if (index++ % parts != part)
+            continue;
+        ++ran;
         const auto before = failures;
         test.body();
         const auto passed = failures == before;
@@ -1977,7 +2004,7 @@ int main (int argc, char* argv[])
         std::printf ("%s  %s\n", passed ? "ok  " : "FAIL", test.name.c_str());
         std::fflush (stdout);
     }
-    std::printf ("\n%d of %d tests passed\n", (int) registry().size() - failedTests, (int) registry().size());
+    std::printf ("\n%d of %d tests passed\n", ran - failedTests, ran);
     if (argc > 1 && std::strcmp (argv[1], "stats") == 0)
         printStats();
     return failedTests;

@@ -1,0 +1,113 @@
+name: Build
+
+# Every merge to main publishes a release with the VST3 for each platform.
+# Pull requests build and test the same way, without publishing.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-2022
+            configure: -G "Visual Studio 17 2022" -A x64
+          - name: macOS
+            os: macos-26
+            configure: -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          - name: Linux
+            os: ubuntu-24.04
+            configure: -DCMAKE_BUILD_TYPE=Release
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libasound2-dev libjack-jackd2-dev ladspa-sdk \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Configure
+        run: cmake -B build ${{ matrix.configure }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4 --target RtToil_VST3 toil_tests toil_hostcheck
+
+      - name: Engine tests
+        run: ctest --test-dir build -C Release --parallel 4 --output-on-failure
+
+      - name: Sign for local use
+        if: runner.os == 'macOS'
+        run: codesign --force --deep --sign - build/src/plugin/RtToil_artefacts/Release/VST3/RT-TOIL.vst3
+
+      - name: Host check
+        run: |
+          check=build/src/plugin/toil_hostcheck_artefacts/Release/toil_hostcheck
+          plugin=build/src/plugin/RtToil_artefacts/Release/VST3/RT-TOIL.vst3
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1600x1200x24" "$check" "$plugin" renders
+          else "$check" "$plugin" renders; fi
+
+      - name: Package
+        run: |
+          mkdir package
+          cp -R build/src/plugin/RtToil_artefacts/Release/VST3/RT-TOIL.vst3 package/
+          cp assets/fonts/OFL-*.txt package/
+          cd package
+          zip="../RT-TOIL-${{ matrix.name }}.zip"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$zip" .
+          else zip -ry "$zip" .; fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RT-TOIL-${{ matrix.name }}
+          path: RT-TOIL-${{ matrix.name }}.zip
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<NOTES
+          Unzip and copy \`RT-TOIL.vst3\` into your VST3 folder, then rescan plugins in your DAW.
+
+          - **Windows** (64-bit): \`C:\Program Files\Common Files\VST3\`
+          - **macOS** (11 or later, Apple Silicon and Intel): \`~/Library/Audio/Plug-Ins/VST3\`. The plugin isn't notarised, so after copying it run \`xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/RT-TOIL.vst3\`
+          - **Linux** (x86-64): \`~/.vst3\`
+
+          Source: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
+          NOTES
+          gh release create "build-$GITHUB_RUN_NUMBER" dist/*.zip \
+            --target "$GITHUB_SHA" --title "RT-TOIL build $GITHUB_RUN_NUMBER" \
+            --notes-file notes.md --generate-notes

@@ -455,7 +455,7 @@ void checkEditing (Processor& processor, const juce::AudioBuffer<float>& dry)
     check (isFinite (played), "a full chain of eight plays");
     processor.setInput (0, dryInput);
     processor.resetModule (0);
-    const auto& fresh = processor.shownPatch().module (0);
+    const auto fresh = processor.shownPatch().module (0);
     check (std::abs (fresh.value[(size_t) Knob::DelayFeedback] - knobInfo[(size_t) Knob::DelayFeedback].initial) < 1.0e-6f
            && ! fresh.switches[1] && fresh.mover[(size_t) Knob::DelayTime] == Mover::None && fresh.input == dryInput,
            "a block resets to its starting settings and keeps its cable");
