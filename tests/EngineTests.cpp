@@ -13,11 +13,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
-#include <immintrin.h>
 #include <memory>
 #include <new>
 #include <string>
 #include <vector>
+
+#if ! defined (__aarch64__)
+ #include <immintrin.h>
+#endif
 
 using namespace toil;
 
@@ -1966,10 +1969,23 @@ TEST (globalsMove, "an LFO can move Keep hits, and an OTT block's Amount")
 
 int main (int argc, char* argv[])
 {
-    _mm_setcsr (_mm_getcsr() | 0x8040); // no denormals, as in the plugin
-    int failedTests = 0;
+    // No denormals, as in the plugin.
+   #if defined (__aarch64__)
+    uint64_t fpcr = 0;
+    __asm__ volatile ("mrs %0, fpcr" : "=r" (fpcr));
+    __asm__ volatile ("msr fpcr, %0" : : "r" (fpcr | (uint64_t (1) << 24)));
+   #else
+    _mm_setcsr (_mm_getcsr() | 0x8040);
+   #endif
+    // "part 2 8" runs every eighth test, from the third, so ctest can run the parts side by side.
+    const auto inParts = argc > 3 && std::strcmp (argv[1], "part") == 0;
+    const auto part = inParts ? std::atoi (argv[2]) : 0, parts = inParts ? std::max (1, std::atoi (argv[3])) : 1;
+    int failedTests = 0, ran = 0, index = 0;
     for (const auto& test : registry())
     {
+        if (index++ % parts != part)
+            continue;
+        ++ran;
         const auto before = failures;
         test.body();
         const auto passed = failures == before;
@@ -1977,7 +1993,7 @@ int main (int argc, char* argv[])
         std::printf ("%s  %s\n", passed ? "ok  " : "FAIL", test.name.c_str());
         std::fflush (stdout);
     }
-    std::printf ("\n%d of %d tests passed\n", (int) registry().size() - failedTests, (int) registry().size());
+    std::printf ("\n%d of %d tests passed\n", ran - failedTests, ran);
     if (argc > 1 && std::strcmp (argv[1], "stats") == 0)
         printStats();
     return failedTests;

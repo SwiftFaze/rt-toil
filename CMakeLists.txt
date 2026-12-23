@@ -25,7 +25,12 @@ endif()
 enable_testing()
 add_executable(toil_tests tests/EngineTests.cpp)
 target_link_libraries(toil_tests PRIVATE toil_dsp)
-add_test(NAME engine COMMAND toil_tests)
+# In parts, so ctest --parallel can run them side by side.
+set(TOIL_TEST_PARTS 8)
+math(EXPR last_part "${TOIL_TEST_PARTS} - 1")
+foreach(part RANGE ${last_part})
+    add_test(NAME engine_${part} COMMAND toil_tests part ${part} ${TOIL_TEST_PARTS})
+endforeach()
 
 option(TOIL_PLUGIN "Build the plugin as well as the engine" ON)
 if(TOIL_PLUGIN)

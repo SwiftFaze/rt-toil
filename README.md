@@ -4,7 +4,10 @@ A glitch machine for making samples. Feed it a small idea, keep hitting **Random
 the chaos, and drag the good parts back into Live. It also works on a master: automate
 **Mix**.
 
-VST3 audio effect for Windows, built with JUCE.
+VST3 audio effect for Windows, macOS and Linux, built with JUCE.
+
+**[Download the latest build](https://github.com/SwiftFaze/rt-toil/releases/latest)**: unzip
+the one for your system into your VST3 folder.
 
 ## Using it
 
@@ -125,7 +128,7 @@ on the first run.
 ```
 cmake -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
-ctest --test-dir build -C Release
+ctest --test-dir build -C Release --parallel 4
 ```
 
 The plugin ends up in `build/src/plugin/RtToil_artefacts/Release/VST3`. To check it the way
@@ -134,6 +137,10 @@ a DAW would load it, and to get demo audio and screenshots:
 ```
 build/src/plugin/toil_hostcheck_artefacts/Release/toil_hostcheck <path to RT-TOIL.vst3> renders
 ```
+
+Every merge to `main` builds and tests the plugin on Windows, macOS and Linux and publishes
+the three zips as a GitHub release (`.github/workflows/build.yml`). Pull requests run the
+same build without publishing. Merges that only touch Markdown files are skipped.
 
 ## Design
 
